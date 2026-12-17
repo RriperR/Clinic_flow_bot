@@ -63,7 +63,7 @@ def create_shift_router(
         if not report_service:
             return ""
         try:
-            report_text = format_worker_shift_report(report_service.build_report_for_worker(worker))
+            report_text = format_worker_shift_report(await report_service.build_report_for_worker(worker))
         except Exception:
             logger.exception("Failed to build shift report for worker=%s", worker.id)
             return ""

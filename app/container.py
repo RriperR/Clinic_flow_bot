@@ -15,6 +15,7 @@ from app.application.shifts.use_case import ShiftService
 from app.application.surveys.flow_use_case import SurveyFlowService
 from app.application.surveys.scheduler_use_case import SurveyScheduler
 from app.config import load_settings
+from app.infrastructure.db.reports import worker_stats
 from app.infrastructure.db.repositories import (
     SqlAlchemyAdminRepository,
     SqlAlchemyAnswerRepository,
@@ -95,7 +96,7 @@ class Container:
             self.shift_repo,
             self.knowledge_base,
         )
-        self.worker_report = WorkerReportService(self.worker_repo)
+        self.worker_report = WorkerReportService(self.worker_repo, worker_stats)
         self.reports = ReportsService(
             self.worker_repo,
             self.survey_repo,
