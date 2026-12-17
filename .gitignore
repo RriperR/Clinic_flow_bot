@@ -12,3 +12,12 @@ app/images/
 logs/
 backups/
 *.dump
+
+web/node_modules/
+web/dist/
+!web/package.json
+!web/package-lock.json
+!web/tsconfig.json
+
+secrets/*
+!secrets/.gitkeep

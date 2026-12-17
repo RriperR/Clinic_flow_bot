@@ -1,0 +1,20 @@
+{
+  "name": "clinic-flow",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc --noEmit && vite build && node precache.mjs",
+    "dev": "vite"
+  },
+  "dependencies": {
+    "react": "^19",
+    "react-dom": "^19",
+    "lucide-react": "^0.545.0"
+  },
+  "devDependencies": {
+    "typescript": "^5.9",
+    "vite": "^7",
+    "@types/react": "^19",
+    "@types/react-dom": "^19"
+  }
+}
