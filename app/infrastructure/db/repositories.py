@@ -5,6 +5,7 @@ from sqlalchemy import delete, or_, select, text, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.application.registration.phone import normalize_phone
 from app.domain.entities import (
     AdminUser as AdminUserEntity,
     Answer as AnswerEntity,
@@ -184,17 +185,17 @@ class SqlAlchemyWorkerRepository(WorkerRepository):
             session.add(from_worker_entity(worker))
             await session.commit()
 
-    async def set_chat_id(self, worker_id: int, chat_id: str) -> bool:
-        async with async_session() as session:
-            existing_stmt = select(WorkerModel).where(WorkerModel.chat_id == chat_id)
-            result = await session.execute(existing_stmt)
-            if result.scalar_one_or_none():
-                return False
-
-            stmt = update(WorkerModel).where(WorkerModel.id == worker_id).values(chat_id=chat_id)
-            await session.execute(stmt)
-            await session.commit()
-            return True
+    async def bind_phone(self, phone: str, chat_id: str) -> int | None:
+        # Registration is infrequent. Serialize competing claims in a stable order.
+        async with async_session.begin() as session:
+            rows = (await session.scalars(select(WorkerModel).order_by(WorkerModel.id).with_for_update())).all()
+            if any(row.chat_id == chat_id for row in rows):
+                return None
+            matches = [row for row in rows if row.is_active and normalize_phone(row.phone) == phone]
+            if len(matches) != 1 or matches[0].chat_id:
+                return None
+            matches[0].chat_id = chat_id
+            return matches[0].id
 
     async def clear_chat_id(self, worker_id: int) -> bool:
         async with async_session() as session:

@@ -1,3 +1,4 @@
+from app.application.registration.phone import normalize_phone
 from app.application.registration.ports import WorkerRegistrationSync
 from app.domain.entities import Worker
 from app.domain.repositories import WorkerRepository
@@ -14,9 +15,14 @@ class RegistrationService:
     async def list_unregistered(self) -> list[Worker]:
         return list(await self.workers.list_unregistered())
 
-    async def set_chat_id(self, worker_id: int, chat_id: str) -> bool:
-        success = await self.workers.set_chat_id(worker_id, chat_id)
-        if success and self.sheets:
+    async def register_phone(self, telegram_id: int, number: str) -> bool:
+        phone = normalize_phone(number)
+        if not phone:
+            return False
+        chat_id = str(telegram_id)
+        worker_id = await self.workers.bind_phone(phone, chat_id)
+        success = worker_id is not None
+        if worker_id is not None and self.sheets:
             try:
                 worker = await self.workers.get_by_id(worker_id)
                 if worker:
