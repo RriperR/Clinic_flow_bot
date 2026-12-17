@@ -141,3 +141,34 @@ nav [aria-current] svg { background:var(--mint); stroke-width:2.2 }
 @media (min-width:540px) {
   nav { border-radius:22px 22px 0 0; border:1px solid var(--line) }
 }
+
+.summary,.reports fieldset { margin:18px 0; background:white; border:1px solid var(--line); padding:14px; border-radius:18px }
+.summary table { width:100%; border-collapse:collapse; text-align:center; font-size:14px; margin-bottom:12px }
+.summary th,.summary td { padding:12px 3px; border-bottom:1px solid var(--line) }
+.summary th:first-child,.reports li button { text-align:left }
+.summary thead { color:var(--teal) }
+.summary td { font-weight:700; font-size:16px }
+.reports fieldset label { display:flex; align-items:center; gap:10px; min-height:48px }
+.reports fieldset input { width:20px; height:20px; accent-color:var(--teal) }
+.reports li button { width:100% }
+.reports .primary { margin:12px 0 }
+.editor > label { display:grid; gap:5px; margin-top:15px; font-size:14px }
+.editor > label input { font:inherit; font-size:16px; width:100%; min-width:0; border:1px solid #becfca; border-radius:12px; padding:12px }
+.editor fieldset { min-width:0 }
+.primary + details { margin-top:12px }
+.active-shift { background:white; padding:18px; border-radius:var(--radius); margin:18px 0 }
+.active-shift p { margin:10px 0 }
+.choice { display:block; width:100%; text-align:left; color:var(--teal); border-bottom:1px solid var(--line) }
+.library article { padding:18px; background:white; border-radius:18px; margin:14px 0 }
+.library p { white-space:pre-wrap; color:var(--ink); margin:10px 0 }
+.library a { display:block; color:var(--teal); margin:12px 0 }
+.library img,.library video { width:100%; border-radius:16px; margin-top:10px }
+.library label { display:grid; min-width:0; gap:5px; margin-top:14px }
+.library label input,.library textarea { width:100%; min-width:0; padding:10px; font:inherit; border:1px solid var(--line); border-radius:10px }
+.library h2 { font-size:19px }
+@media (max-width:370px) { nav { padding-inline:4px } nav a { font-size:11px } nav svg { width:44px } }
+.quizzes { overflow-wrap:anywhere }
+.quizzes h2,.quizzes p { margin:16px 0 }
+.quizzes fieldset { min-width:0 }
+.quizzes textarea,.quizzes fieldset input[type=text] { font:inherit; width:100%; min-width:0; height:auto; padding:10px; border:1px solid var(--line); border-radius:10px }
+.quizzes input[type=radio],.quizzes input[type=checkbox] { flex-shrink:0 }

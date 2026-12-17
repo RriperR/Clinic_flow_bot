@@ -8,8 +8,8 @@ export function Home({ data }: { data: Profile }) {
     <p className="role">{data.role || 'Сотрудник'}</p>
     <NextShift shift={data.shifts[0]}/>
     <div className="stats">
-      <article><CalendarRange/><b>{data.week}</b><small>Смен за неделю</small></article>
-      <article><CalendarDays/><b>{data.month}</b><small>Смен за месяц</small></article>
+      <article><CalendarRange/><b>{data.week}</b><small>Смен за 7 дней</small></article>
+      <article><CalendarDays/><b>{data.month}</b><small>Смен за 30 дней</small></article>
     </div>
     {data.shifts.length > 1 && <>
       <div className="heading"><h2>Дальше по графику</h2>

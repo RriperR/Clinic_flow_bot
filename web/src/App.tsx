@@ -1,20 +1,29 @@
+import { Quizzes } from './pages/Quizzes'
 import { useEffect, useState } from 'react'
-import { CalendarDays, House, UserRound, WifiOff } from 'lucide-react'
+import { BarChart3, BookOpen, CalendarDays, House, UserRound, WifiOff } from 'lucide-react'
+import { ActiveShift } from './components/ActiveShift'
 import { Brand } from './components/Brand'
 import { ShiftList } from './components/Shifts'
 import { useSession } from './hooks/useSession'
 import { useInstall } from './hooks/useInstall'
+import { Reports } from './pages/Reports'
+import { Directory } from './pages/Directory'
 import { Home } from './pages/Home'
+import { Knowledge } from './pages/Knowledge'
 import { Login } from './pages/Login'
 import { ProfilePage, initials } from './pages/ProfilePage'
 
 const tabs = [
   { id: 'home', title: 'Главная', icon: House },
   { id: 'shifts', title: 'Смены', icon: CalendarDays },
+  { id: 'knowledge', title: 'Знания', icon: BookOpen },
+  { id: 'reports', title: 'Отчёты', icon: BarChart3 },
   { id: 'profile', title: 'Профиль', icon: UserRound },
 ]
 
 function currentTab() {
+  if (location.hash === '#tests') return 'tests'
+  if (location.hash === '#directory') return 'directory'
   return tabs.find(tab => '#' + tab.id === location.hash)?.id ?? 'home'
 }
 
@@ -47,12 +56,17 @@ export function App() {
       <a href="#profile" aria-label="Открыть профиль" className="avatar">{initials(profile.name)}</a>
     </header>
     {notice}
-    {tab === 'home' && <Home data={profile}/>}
+    {tab === 'directory' && profile.can_view_team && <Directory admin={profile.can_manage_roles}/>}
+    {(tab === 'home' || (tab === 'directory' && !profile.can_view_team)) && <Home data={profile}/>}
     {tab === 'shifts' && <>
       <h1>Мои смены</h1>
+      {(profile.roles.includes('assistant') || profile.can_manage_roles) && <ActiveShift refresh={refresh}/>}
       <p className="role">Ближайшие смены по графику</p>
       <ShiftList shifts={profile.shifts}/>
     </>}
+    {tab === 'tests' && <Quizzes manager={profile.can_view_team}/>}
+    {tab === 'knowledge' && <Knowledge edit={profile.can_view_team}/>}
+    {tab === 'reports' && <Reports profile={profile} refresh={refresh}/>}
     {tab === 'profile' && <ProfilePage user={profile} logout={logout} installation={installation}/>}
     <nav aria-label="Основное меню">
       {tabs.map(({ id, title, icon: Icon }) =>
