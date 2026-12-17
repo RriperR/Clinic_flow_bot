@@ -33,6 +33,7 @@ from app.domain.repositories import (
     WorkerRepository,
 )
 from app.domain.shifts.value_objects import ShiftImportRow
+from app.domain.workers.roles import MAIN_BRANCH
 from app.infrastructure.db.mappers import (
     from_admin_entity,
     from_answer_entity,
@@ -72,6 +73,7 @@ from app.infrastructure.db.models import (
     Shift as ShiftModel,
     Survey as SurveyModel,
     Worker as WorkerModel,
+    WorkerRole,
 )
 
 
@@ -170,6 +172,10 @@ class SqlAlchemyWorkerRepository(WorkerRepository):
                 stmt = stmt.where(self._active_clause())
             result = await session.execute(stmt)
             return [to_worker_entity(item) for item in result.scalars().all()]
+
+    async def has_position(self, worker_id: int, role: str) -> bool:
+        async with async_session() as session:
+            return await session.get(WorkerRole, (worker_id, MAIN_BRANCH, role)) is not None
 
     async def list_unregistered(self):
         async with async_session() as session:
@@ -425,16 +431,13 @@ class SqlAlchemyShiftRepository(ShiftRepository):
 
     async def remove_assistant(self, assistant_id: int, date: date_cls, shift_type: str) -> None:
         async with _session_scope(self._session) as (session, owns):
-            stmt = (
-                update(ShiftModel)
-                .where(
-                    ShiftModel.assistant_id == assistant_id,
-                    ShiftModel.date == date,
-                    ShiftModel.type == shift_type,
-                )
-                .values(assistant_id=None, assistant_name=None)
+            criteria = (
+                ShiftModel.assistant_id == assistant_id,
+                ShiftModel.date == date,
+                ShiftModel.type == shift_type,
             )
-            await session.execute(stmt)
+            await session.execute(delete(ShiftModel).where(*criteria, ShiftModel.manual.is_(True)))
+            await session.execute(update(ShiftModel).where(*criteria).values(assistant_id=None, assistant_name=None))
             if owns:
                 await session.commit()
 

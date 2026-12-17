@@ -7,18 +7,21 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
+from app import staff
 from app.web_auth import router
 
 app = FastAPI(title="Clinic Flow")
 
 
 app.include_router(router)
+app.include_router(staff.router)
+app.add_api_route("/api/auth/me", staff.me, methods=["GET"])
 development = os.getenv("APP_ENV") == "development"
 
 
 @app.middleware("http")
 async def auth_headers(request: Request, call_next):
-    if not request.url.path.startswith("/api/auth/"):
+    if not request.url.path.startswith("/api/"):
         return await call_next(request)
     if request.method == "POST" and request.headers.get("x-clinic-flow") != "1":
         return JSONResponse({}, status_code=403)

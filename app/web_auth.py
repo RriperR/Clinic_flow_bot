@@ -3,7 +3,6 @@ import hmac
 import logging
 import secrets
 import time
-from datetime import date
 
 import httpx
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Request, Response
@@ -13,7 +12,7 @@ from sqlalchemy import delete, select
 from app.application.registration.phone import normalize_phone
 from app.config import BotSettings
 from app.infrastructure.db.auth import login_worker, telegram_identity, unique_worker
-from app.infrastructure.db.models import Account, async_session, LoginCode, LoginIdentity, Shift, WebSession, Worker
+from app.infrastructure.db.models import Account, async_session, LoginCode, LoginIdentity, WebSession, Worker
 
 router = APIRouter(prefix="/api/auth")
 TOKEN = BotSettings().token
@@ -127,33 +126,16 @@ async def verify(data: Verification, response: Response):
     raise HTTPException(401)
 
 
-@router.get("/me")
-async def me(request: Request):
+async def current_employee(request: Request):
     token = request.cookies.get(COOKIE)
-    if not token:
-        raise HTTPException(401)
-    async with async_session.begin() as db:
-        session = await db.get(WebSession, session_hash(token))
-        if session and session.expires > time.time():
-            worker = await valid_worker(db, await db.get(LoginIdentity, session.identity_id))
-            if worker:
-                stmt = (
-                    select(Shift)
-                    .where(Shift.assistant_id == worker.id, Shift.date >= date.today())
-                    .order_by(Shift.date, Shift.type.desc(), Shift.id)
-                    .limit(10)
-                )
-                shifts = (await db.scalars(stmt)).all()
-                return {
-                    "name": worker.full_name,
-                    "role": worker.speciality,
-                    "week": worker.shifts_week,
-                    "month": worker.shifts_month,
-                    "shifts": [
-                        {"doctor": shift.doctor_name, "room": shift.cabinet, "day": shift.date, "type": shift.type}
-                        for shift in shifts
-                    ],
-                }
+    if token:
+        async with async_session() as db:
+            session = await db.get(WebSession, session_hash(token))
+            if session and session.expires > time.time():
+                worker = await valid_worker(db, await db.get(LoginIdentity, session.identity_id))
+                if worker:
+                    yield db, worker
+                    return
     raise HTTPException(401)
 
 

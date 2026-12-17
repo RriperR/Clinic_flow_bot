@@ -1,0 +1,195 @@
+from datetime import date
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel
+from sqlalchemy import delete, select, text
+
+from app.application.registration.phone import normalize_phone
+from app.config import BotSettings
+from app.domain.workers.roles import MAIN_BRANCH, Position
+from app.infrastructure.db.models import AdminUser, Shift, Worker, WorkerRole
+from app.infrastructure.db.reports import reports_for_staff
+from app.web_auth import current_employee
+
+router = APIRouter(prefix="/api/staff")
+employee_dependency = Depends(current_employee)
+
+
+class Assignment(BaseModel):
+    roles: set[Position]
+
+
+async def positions(db, worker_id):
+    return sorted(
+        await db.scalars(
+            select(WorkerRole.role).where(WorkerRole.worker_id == worker_id, WorkerRole.branch_id == MAIN_BRANCH)
+        )
+    )
+
+
+async def access(db, worker):
+    admin = worker.chat_id in BotSettings().admin_chat_ids or bool(
+        await db.scalar(select(AdminUser.id).where(AdminUser.chat_id == worker.chat_id))
+    )
+    roles = await positions(db, worker.id)
+    return {
+        "roles": roles,
+        "can_manage_roles": admin,
+        "can_view_team": admin or Position.HEAD_NURSE in roles,
+    }
+
+
+@router.get("")
+async def list_staff(employee=employee_dependency):
+    db, actor = employee
+    permissions = await access(db, actor)
+    if not permissions["can_view_team"]:
+        raise HTTPException(403)
+    workers = await db.scalars(select(Worker).where(Worker.is_active.is_(True)).order_by(Worker.full_name))
+    reports = await reports_for_staff(db)
+    by_worker = {}
+    for item in await db.scalars(select(WorkerRole).where(WorkerRole.branch_id == MAIN_BRANCH)):
+        by_worker.setdefault(item.worker_id, []).append(item.role)
+    return [
+        {
+            "id": worker.id,
+            "name": worker.full_name,
+            "roles": sorted(by_worker.get(worker.id, [])),
+            "report": reports[worker.id],
+        }
+        for worker in workers
+    ]
+
+
+@router.post("/{worker_id}/roles")
+async def assign_roles(worker_id: int, data: Assignment, employee=employee_dependency):
+    db, actor = employee
+    if not (await access(db, actor))["can_manage_roles"]:
+        raise HTTPException(403)
+    target = await db.get(Worker, worker_id, with_for_update=True)
+    if not target or not target.is_active:
+        raise HTTPException(404)
+    await replace_roles(db, worker_id, data.roles)
+    await db.commit()
+    return sorted(data.roles)
+
+
+async def me(employee=employee_dependency):
+    db, worker = employee
+    stmt = (
+        select(Shift)
+        .where(Shift.assistant_id == worker.id, Shift.date >= date.today())
+        .order_by(Shift.date, Shift.type.desc(), Shift.id)
+        .limit(10)
+    )
+    shifts = (await db.scalars(stmt)).all()
+    report = (await reports_for_staff(db))[worker.id]
+    return {
+        **await access(db, worker),
+        "report": report,
+        "name": worker.full_name,
+        "role": worker.speciality,
+        "week": report["shifts_week"],
+        "month": report["shifts_month"],
+        "shifts": [
+            {"doctor": shift.doctor_name, "room": shift.cabinet, "day": shift.date, "type": shift.type}
+            for shift in shifts
+        ],
+    }
+
+
+class StaffData(BaseModel):
+    name: str
+    phone: str
+    speciality: str = ""
+    roles: set[Position]
+
+
+async def editable(db, actor, target, roles):
+    rights = await access(db, actor)
+    if not rights["can_view_team"]:
+        raise HTTPException(403)
+    if target and target.id == actor.id:
+        raise HTTPException(403, "Нельзя менять собственную запись")
+    if target and (await access(db, target))["can_manage_roles"]:
+        raise HTTPException(403, "Сначала снимите права администратора")
+    if not rights["can_manage_roles"] and (
+        Position.HEAD_NURSE in roles or (target and Position.HEAD_NURSE in await positions(db, target.id))
+    ):
+        raise HTTPException(403, "Только администратор может менять старших медсестёр")
+
+
+@router.get("/directory")
+async def directory(employee=employee_dependency):
+    db, actor = employee
+    if not (await access(db, actor))["can_view_team"]:
+        raise HTTPException(403)
+    workers = await db.scalars(select(Worker).order_by(Worker.full_name))
+    by_worker = {}
+    for item in await db.scalars(select(WorkerRole).where(WorkerRole.branch_id == MAIN_BRANCH)):
+        by_worker.setdefault(item.worker_id, []).append(item.role)
+    return [
+        {
+            "id": w.id,
+            "name": w.full_name,
+            "speciality": w.speciality,
+            "phone": w.phone,
+            "active": w.is_active,
+            "roles": by_worker.get(w.id, []),
+            "self": actor.id == w.id,
+        }
+        for w in workers
+    ]
+
+
+@router.post("/directory")
+@router.post("/directory/{worker_id}")
+async def save_worker(data: StaffData, employee=employee_dependency, worker_id: int | None = None):
+    db, actor = employee
+    await editable(db, actor, None, data.roles)
+    phone = normalize_phone(data.phone)
+    if not phone or not data.name.strip() or len(data.speciality) > 255:
+        raise HTTPException(422, "Проверьте имя, специальность и номер телефона")
+    if db.get_bind().dialect.name == "postgresql":
+        await db.execute(text("SELECT pg_advisory_xact_lock(:phone)"), {"phone": int(phone)})
+    target = await db.get(Worker, worker_id, with_for_update=True) if worker_id is not None else None
+    if worker_id is not None and not target:
+        raise HTTPException(404)
+    await editable(db, actor, target, data.roles)
+    for other_id, other_phone in await db.execute(select(Worker.id, Worker.phone)):
+        if other_id != worker_id and normalize_phone(other_phone) == phone:
+            raise HTTPException(409, "Номер уже есть в справочнике")
+    if not target:
+        target = Worker(is_active=True)
+        db.add(target)
+    elif not target.is_active:
+        raise HTTPException(409, "Сначала восстановите сотрудника")
+    if normalize_phone(target.phone) != phone:
+        target.chat_id = None
+    target.full_name = data.name.strip()
+    target.speciality = data.speciality.strip() or None
+    target.phone = phone
+    await db.flush()
+    await replace_roles(db, target.id, data.roles)
+    await db.commit()
+    return {"ok": True}
+
+
+@router.post("/directory/{worker_id}/toggle")
+async def change_status(worker_id: int, active: bool, employee=employee_dependency):
+    db, actor = employee
+    await editable(db, actor, None, set())
+    target = await db.get(Worker, worker_id, with_for_update=True)
+    if not target:
+        raise HTTPException(404)
+    await editable(db, actor, target, set())
+    target.is_active = active
+    if not active:
+        target.chat_id = None
+    await db.commit()
+    return {"ok": True}
+
+
+async def replace_roles(db, worker_id, roles):
+    await db.execute(delete(WorkerRole).where(WorkerRole.worker_id == worker_id, WorkerRole.branch_id == MAIN_BRANCH))
+    db.add_all(WorkerRole(worker_id=worker_id, branch_id=MAIN_BRANCH, role=role) for role in roles)
