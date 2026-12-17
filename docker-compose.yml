@@ -52,6 +52,9 @@ services:
   web:
     <<: *backend
     command: python -m app.web
+    volumes:
+      - ./app:/code/app:ro
+      - uploads:/code/uploads
     ports:
       - "127.0.0.1:8148:8148"
     healthcheck:
@@ -77,4 +80,5 @@ services:
 
 volumes:
   pgdata:
+  uploads:
   logs:

@@ -13,3 +13,5 @@ backups
 *.dump
 *.sql
 secrets
+
+uploads

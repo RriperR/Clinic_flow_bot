@@ -7,7 +7,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from app import staff, web_shifts
+from app import staff, web_knowledge, web_quizzes, web_shifts
 from app.web_auth import router
 
 app = FastAPI(title="Clinic Flow")
@@ -15,7 +15,9 @@ app = FastAPI(title="Clinic Flow")
 
 app.include_router(router)
 app.include_router(staff.router)
+app.include_router(web_knowledge.router)
 app.include_router(web_shifts.router)
+app.include_router(web_quizzes.router)
 app.add_api_route("/api/auth/me", staff.me, methods=["GET"])
 development = os.getenv("APP_ENV") == "development"
 

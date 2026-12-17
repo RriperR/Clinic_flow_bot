@@ -4,7 +4,7 @@ from datetime import date, timedelta
 import httpx
 from app import web_auth
 from app.infrastructure.db import repositories
-from app.infrastructure.db.models import Account, Base, Shift, Worker
+from app.infrastructure.db.models import Account, AdminUser, Base, Shift, Worker
 from app.web import app
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
@@ -15,6 +15,7 @@ def test_web_login(monkeypatch):
 
 
 async def login_scenario(monkeypatch):
+    monkeypatch.setenv("ADMIN_CHAT_IDS", "")
     engine = create_async_engine("sqlite+aiosqlite://")
     sessions = async_sessionmaker(engine)
     async with engine.begin() as conn:
@@ -73,6 +74,70 @@ async def login_scenario(monkeypatch):
         assert profile.json()["name"] == "Тест"
         assert [shift["doctor"] for shift in profile.json()["shifts"]] == ["Свой"]
         assert not {"phone", "chat_id"} & profile.json().keys()
+        assert profile.json()["report"]["given_week"] == 0
+        assert profile.json()["week"] == 1
+        quizzes = "https://clinic.test/api/quizzes"
+        knowledge = "https://clinic.test/api/knowledge"
+        launch = {
+            "title": "Проверка",
+            "workers": [1, 3],
+            "questions": [{"text": "Вопрос", "options": ["А", "Б"], "correct": 1}],
+        }
+        assert (await client.post(quizzes, json=launch)).status_code == 403
+        assert (await client.get(quizzes + "/results")).status_code == 403
+        assert (await client.post(knowledge + "/sections", json={"title": "Тест"})).status_code == 403
+        team = "https://clinic.test/api/staff"
+        roles = {"roles": ["assistant", "head_nurse"]}
+        assert (await client.get(team)).status_code == 403
+        assert (await client.get(team + "/directory")).status_code == 403
+        assert (await client.get("https://clinic.test/api/shifts")).status_code == 403
+        assert (await client.post(team + "/1/roles", json=roles)).status_code == 403
+        async with sessions.begin() as db:
+            db.add(AdminUser(id=1, chat_id="42"))
+        assert (await client.post(team + "/1/roles", json={"roles": ["admin"]})).status_code == 422
+        assert (await client.post(team + "/1/roles", json=roles)).status_code == 200
+        async with sessions.begin() as db:
+            await db.delete(await db.get(AdminUser, 1))
+        assert (await client.get("me")).json()["roles"] == roles["roles"]
+        assert (await client.post(team + "/3/roles", json=roles)).status_code == 403
+        assert (await client.post(knowledge + "/sections", json={"title": "Тест"})).status_code == 200
+        articles = knowledge + "/articles"
+        article = {"title": "Статья", "section_id": 1, "items": [{"text": "Текст"}]}
+        assert (await client.post(articles, json=article)).status_code == 200
+        saved = (await client.get(articles + "/1")).json()
+        saved["title"] = "Новая версия"
+        assert (await client.post(articles, json=saved)).status_code == 200
+        assert (await client.post(articles, json=saved)).status_code == 409
+        assert (await client.post(quizzes, json=launch)).status_code == 200
+        (attempt,) = (await client.get(quizzes)).json()
+        assert "correct" not in attempt["questions"][0]
+        mine = quizzes + "/" + str(attempt["id"])
+        other = next(r for r in (await client.get(quizzes + "/results")).json() if r["id"] != attempt["id"])
+        draft = {"answers": [None], "finish": False, "version": 0}
+        assert (await client.post(quizzes + "/" + str(other["id"]), json=draft)).status_code == 404
+        assert (await client.post(mine, json={**draft, "finish": True})).status_code == 422
+        assert (await client.post(mine, json=draft)).status_code == 200
+        assert (await client.post(mine, json=draft)).status_code == 409
+        final = {"answers": [0], "finish": True, "version": 1}
+        assert (await client.post(mine, json=final)).status_code == 200
+        assert (await client.post(mine, json={**final, "version": 2, "answers": [1]})).status_code == 409
+        assert (await client.get(quizzes)).json()[0]["done"]
+        results = (await client.get(quizzes + "/results")).json()
+        assert next(r for r in results if r["id"] == attempt["id"])["score"] == 0
+        item = {"name": "Врач", "phone": "+79000000123", "roles": ["doctor"]}
+        directory = team + "/directory"
+        assert (await client.post(directory, json={**item, **roles})).status_code == 403
+        assert (await client.post(directory, json=item)).status_code == 200
+        assert (await client.post(directory, json=item)).status_code == 409
+        listing = (await client.get(directory)).json()
+        new_id = next(row["id"] for row in listing if row["name"] == "Врач")
+        url = f"{directory}/{new_id}"
+        assert (await client.post(url, json={**item, "name": "Врач 2"})).status_code == 200
+        assert (await client.post(url + "/toggle?active=false")).status_code == 200
+        assert (await client.post(directory + "/1/toggle?active=false")).status_code == 403
+        employees = (await client.get(team)).json()
+        assert {row["id"] for row in employees} == {1, 3}
+        assert all(set(row) == {"name", "id", "roles", "report"} for row in employees)
         async with sessions.begin() as db:
             (await db.get(Worker, 1)).is_active = False
         assert (await client.get("me")).status_code == 401
