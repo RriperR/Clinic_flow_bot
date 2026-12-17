@@ -1,0 +1,21 @@
+import { ArrowUpRight, CalendarDays, CalendarRange } from 'lucide-react'
+import type { Profile } from '../api'
+import { NextShift, ShiftList } from '../components/Shifts'
+
+export function Home({ data }: { data: Profile }) {
+  return <>
+    <h1>{data.name || 'Личный кабинет'}</h1>
+    <p className="role">{data.role || 'Сотрудник'}</p>
+    <NextShift shift={data.shifts[0]}/>
+    <div className="stats">
+      <article><CalendarRange/><b>{data.week}</b><small>Смен за неделю</small></article>
+      <article><CalendarDays/><b>{data.month}</b><small>Смен за месяц</small></article>
+    </div>
+    {data.shifts.length > 1 && <>
+      <div className="heading"><h2>Дальше по графику</h2>
+        <a href="#shifts">Все<ArrowUpRight size={17}/></a>
+      </div>
+      <ShiftList shifts={data.shifts.slice(1, 3)}/>
+    </>}
+  </>
+}
