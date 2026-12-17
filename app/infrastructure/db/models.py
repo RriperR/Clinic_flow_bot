@@ -1,6 +1,6 @@
-from datetime import date, datetime
+import datetime as dt
 
-from sqlalchemy import BigInteger, Boolean, Date, DateTime, Integer, select, String, Text, UniqueConstraint
+from sqlalchemy import BigInteger, Boolean, Date, DateTime, ForeignKey, Integer, select, String, Text, UniqueConstraint
 from sqlalchemy.ext.asyncio import async_sessionmaker, AsyncAttrs, create_async_engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
@@ -19,7 +19,7 @@ class AdminUser(Base):
     __tablename__ = "admins"
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
     chat_id: Mapped[str] = mapped_column(String(31), unique=True, nullable=False)
-    added_at: Mapped[datetime | None] = mapped_column(DateTime)
+    added_at: Mapped[dt.datetime | None] = mapped_column(DateTime)
 
 
 class Worker(Base):
@@ -48,7 +48,7 @@ class Pair(Base):
     object: Mapped[str | None] = mapped_column(Text)
     survey: Mapped[str | None] = mapped_column(Text)
     weekday: Mapped[str | None] = mapped_column(String(31))
-    date: Mapped[date | None] = mapped_column(Date)
+    date: Mapped[dt.date | None] = mapped_column(Date)
     status: Mapped[str | None] = mapped_column(String(15), default="ready")
 
 
@@ -74,8 +74,8 @@ class Answer(Base):
     subject: Mapped[str | None] = mapped_column(Text)
     object: Mapped[str | None] = mapped_column(Text)
     survey: Mapped[str | None] = mapped_column(Text)
-    survey_date: Mapped[date | None] = mapped_column(Date)
-    completed_at: Mapped[datetime | None] = mapped_column(DateTime)
+    survey_date: Mapped[dt.date | None] = mapped_column(Date)
+    completed_at: Mapped[dt.datetime | None] = mapped_column(DateTime)
     question1: Mapped[str | None] = mapped_column(Text)
     answer1: Mapped[str | None] = mapped_column(Text)
     question2: Mapped[str | None] = mapped_column(Text)
@@ -93,7 +93,7 @@ class Shift(Base):
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
     assistant_id: Mapped[int | None] = mapped_column(BigInteger)
     doctor_name: Mapped[str | None] = mapped_column(Text)
-    date: Mapped[date | None] = mapped_column(Date)
+    date: Mapped[dt.date | None] = mapped_column(Date)
     type: Mapped[str | None] = mapped_column(String(10))
     scheduled_assistant_name: Mapped[str | None] = mapped_column(Text)
     speciality: Mapped[str | None] = mapped_column(Text)
@@ -131,7 +131,7 @@ class InstrumentMove(Base):
     before_photo_id: Mapped[str | None] = mapped_column(String(255))
     after_photo_id: Mapped[str | None] = mapped_column(String(255))
     moved_by_chat_id: Mapped[str | None] = mapped_column(String(31))
-    moved_at: Mapped[datetime | None] = mapped_column(DateTime)
+    moved_at: Mapped[dt.datetime | None] = mapped_column(DateTime)
 
 
 class KnowledgeSection(Base):
@@ -170,3 +170,41 @@ async def async_main():
         if result.scalar_one_or_none() is None:
             session.add(Cabinet(name="Стерилизационная", is_active=True))
             await session.commit()
+
+
+class Account(Base):
+    __tablename__ = "accounts"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    worker_id: Mapped[int] = mapped_column(ForeignKey("workers.id", ondelete="CASCADE"), unique=True)
+    blocked: Mapped[bool] = mapped_column(default=False)
+
+
+class LoginIdentity(Base):
+    __tablename__ = "login_identities"
+    __table_args__ = (
+        UniqueConstraint("provider", "subject"),
+        UniqueConstraint("account_id", "provider"),
+    )
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    account_id: Mapped[int] = mapped_column(ForeignKey("accounts.id", ondelete="CASCADE"))
+    provider: Mapped[str] = mapped_column(String(30))
+    subject: Mapped[str] = mapped_column(String(64))
+    phone: Mapped[str] = mapped_column(String(16))
+
+
+class LoginCode(Base):
+    __tablename__ = "login_codes"
+    worker_id: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey("workers.id", ondelete="CASCADE"), primary_key=True, autoincrement=False
+    )
+    challenge: Mapped[str] = mapped_column(String(64), unique=True)
+    digest: Mapped[str] = mapped_column(String(64))
+    issued: Mapped[int] = mapped_column(BigInteger)
+    attempts: Mapped[int] = mapped_column(Integer)
+
+
+class WebSession(Base):
+    __tablename__ = "web_sessions"
+    digest: Mapped[str] = mapped_column(String(64), primary_key=True)
+    identity_id: Mapped[int] = mapped_column(ForeignKey("login_identities.id", ondelete="CASCADE"))
+    expires: Mapped[int] = mapped_column(BigInteger)
