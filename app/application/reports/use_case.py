@@ -142,9 +142,8 @@ class ReportsService:
                         results["Half-year"][survey.speciality][question_text].append(score)
                     results["All time"][survey.speciality][question_text].append(score)
 
-                elif q_type == "str" and survey_date >= one_month_ago:
-                    if raw_answer and str(raw_answer).strip():
-                        open_answers[survey.speciality].append((question_text, str(raw_answer).strip()))
+                elif q_type == "str" and survey_date >= one_month_ago and raw_answer and str(raw_answer).strip():
+                    open_answers[survey.speciality].append((question_text, str(raw_answer).strip()))
 
         return results, open_answers
 
