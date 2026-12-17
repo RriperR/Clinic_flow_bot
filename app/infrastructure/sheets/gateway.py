@@ -12,7 +12,9 @@ class SheetsGateway:
 
     def __init__(self, settings: SheetsSettings):
         self.settings = settings
-        self.client = self._build_client(settings.credentials_path)
+        self.client = (
+            self._build_client(settings.credentials_path) if settings.main_table or settings.knowledge_table else None
+        )
         self.spreadsheet = self._open_spreadsheet(settings.main_table)
         self.knowledge_spreadsheet = None
 
@@ -113,7 +115,7 @@ class SheetsGateway:
 
     # --- Helpers ---
     def _open_spreadsheet(self, spreadsheet_ref: str):
-        if not spreadsheet_ref:
+        if not spreadsheet_ref or self.client is None:
             return None
 
         # Prefer opening by key if an ID or URL is provided, otherwise fall back to title.

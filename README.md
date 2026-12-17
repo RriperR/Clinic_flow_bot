@@ -23,164 +23,64 @@ Telegram-бот для клиники. Он используется для ре
 
 ## Что нужно для запуска
 
-- Python `3.13`, если запускать без Docker
-- Docker и Docker Compose, если запускать в контейнерах
-- PostgreSQL
-- Telegram bot token
-- Google service account JSON с доступом к нужной таблице
-
-Важно:
-
-- файл сервисного аккаунта должен называться `q-bot-key2.json`
-- файл должен лежать в корне проекта рядом с `docker-compose.yml`
-- сервисному аккаунту нужно выдать доступ к Google-таблице, указанной в `TABLE`
+Для разработки достаточно Docker Desktop с Compose и отдельного Telegram-бота. Python 3.13, Node.js и PostgreSQL работают в контейнерах. Google Sheets подключаются по необходимости.
 
 ## Структура проекта
 
 ```text
 app/
-  application/use_cases/   бизнес-логика
+  application/             бизнес-логика
   domain/                  сущности и интерфейсы репозиториев
   handlers/                Telegram handlers
   infrastructure/db/       SQLAlchemy-модели, мапперы, репозитории
   infrastructure/sheets/   интеграция с Google Sheets
-  bot.py                   точка входа
+  bot.py                   Telegram-бот
+  web.py                   FastAPI
   config.py                чтение настроек из .env
   container.py             сборка зависимостей
 tests/                     тесты
 tools/                     вспомогательные скрипты
-docker-compose.yml         локальный запуск бота и PostgreSQL
-Dockerfile                 образ бота
+web/                       PWA на React и TypeScript
+docker-compose.yml         сервисы проекта
+Dockerfile                 сборка Python и PWA
 requirements.txt           runtime-зависимости
 ```
 
 ## Быстрый старт в Docker
 
-Это основной способ запуска проекта.
+В корне проекта создайте `.env` один раз, если его ещё нет.
 
-### 1. Клонировать репозиторий
-
-```bash
-git clone <repo-url>
-cd Q_tg_bot
+```sh
+test -f .env || cp .env.example .env
 ```
 
-### 2. Создать `.env`
+Укажите в нём `BOT_TOKEN` локального бота и непустой `DB_PASSWORD`. Для разработки оставьте `APP_ENV=development`, `COMPOSE_PROFILES=dev` и пустые `TABLE`, `KNOWLEDGE_TABLE`. Не используйте один Telegram-токен для двух одновременно работающих ботов.
 
-Скопируй шаблон:
-
-```bash
-cp .env.example .env
+```sh
+docker compose up -d --build --wait
+docker compose exec web python -m tools.seed
 ```
 
-На Windows PowerShell:
+После запуска PostgreSQL сервис `migrate` выполняет `alembic upgrade head` и завершается с кодом 0. Затем стартуют бот, FastAPI и Vite. Команда `tools.seed` добавляет вымышленного сотрудника и три смены в локальную БД. Она не требуется на сервере.
 
-```powershell
-Copy-Item .env.example .env
-```
+- [Разработка с автообновлением](http://localhost:5173/)
+- [Собранная PWA](http://localhost:8148/)
+- [Проверка входа и тесты](web/README.md)
 
-### 3. Заполнить `.env`
-
-Минимально нужно задать:
-
-- `BOT_TOKEN`
-- `DB_HOST`
-- `DB_PORT`
-- `DB_NAME`
-- `DB_USER`
-- `DB_PASSWORD`
-- `TABLE`
-
-Для базы знаний отдельно:
-
-- `KNOWLEDGE_TABLE`, если нужно включить синхронизацию базы знаний для команды `/base`
-
-Для запуска через `docker compose` используй такие значения БД:
-
-- `DB_HOST=db`
-- `DB_PORT=5432`
-
-`ADMIN_CHAT_IDS` указывается через запятую:
-
-```env
-ADMIN_CHAT_IDS=123456789,987654321
-```
-
-### 4. Положить Google credentials в корень проекта
-
-В корне проекта должен лежать файл:
-
-- `q-bot-key2.json`
-
-Без него бот не сможет читать и обновлять Google Sheets.
-
-### 5. Поднять контейнеры
-
-```bash
-docker compose up -d --build
-```
-
-После старта:
-
-- поднимется контейнер `survey_db`
-- поднимется контейнер `survey_bot`
-- бот подключится к PostgreSQL
-- таблицы в БД будут созданы при старте через `async_main()`
-- зарегистрируются плановые задачи `APScheduler`
-
-### 6. Проверить, что всё запустилось
-
-Статус контейнеров:
-
-```bash
-docker compose ps
-```
-
-Логи бота:
-
-```bash
-docker compose logs -f bot
-```
-
-Логи базы:
-
-```bash
-docker compose logs -f db
-```
-
-## Полезные Docker-команды
-
-Пересобрать и перезапустить проект:
-
-```bash
-docker compose up -d --build
-```
-
-Остановить контейнеры:
-
-```bash
+```sh
+docker compose ps -a
+docker compose logs -f bot web
+docker compose restart bot
 docker compose down
 ```
 
-Остановить контейнеры и удалить volume базы:
+При обычной остановке данные остаются в томе `pgdata`. Флаг `-v` удаляет тома проекта.
 
-```bash
-docker compose down -v
-```
+### Существующий сервер
 
-Эту команду используй осторожно: `docker compose down -v` удаляет локальные данные PostgreSQL.
+Используйте отдельный серверный `.env` с `APP_ENV=production`, пустым `COMPOSE_PROFILES` и действующими параметрами подключения. Сохраните имя проекта Compose и существующий том БД. До первого обновления сделайте резервную копию и проверьте текущую ревизию Alembic. Для БД без истории миграций сначала выполните процедуру из раздела про миграции. При запуске Compose обновляет схему автоматически.
 
-Если менялся только код внутри `app/`, обычно достаточно перезапустить бота:
-
-```bash
-docker compose restart bot
-```
-
-Если менялись зависимости, `Dockerfile`, `.env`, `docker-compose.yml` или `q-bot-key2.json`, нужна пересборка:
-
-```bash
-docker compose up -d --build
-```
+Для Google Sheets положите ключ в `secrets/q-bot-key2.json` и заполните `TABLE` и/или `KNOWLEDGE_TABLE`. Ключ монтируется только в контейнер бота и не входит в образ. При переходе со старой версии перенесите ключ из корня проекта. Для телефонного доступа настройте обратный прокси с HTTPS перед портом 8148.
 
 ## Подключение к PostgreSQL с хоста
 
@@ -295,9 +195,10 @@ make migrate                 # применит 0002 и последующие
 - `DB_NAME` - имя базы
 - `DB_USER` - пользователь базы
 - `DB_PASSWORD` - пароль базы
-- `TABLE` - имя основной Google-таблицы
 
 ### Необязательные, но обычно используются
+
+- `TABLE` - имя основной Google-таблицы
 
 - `REPORT_CHAT_ID` - чат для сервисных уведомлений и отчётов
 - `ADMIN_CHAT_IDS` - список chat_id админов через запятую
@@ -309,11 +210,11 @@ make migrate                 # применит 0002 и последующие
 - `SHIFT_REPORT_SHEET_NAME` - лист выгрузки отчёта по сменам
 - `ANSWERS_SHEET_NAME` - лист ответов, если эта интеграция используется в текущей ветке
 
-Полный шаблон есть в [.env.example](/d:/PyProjects/Q_tg_bot/.env.example).
+Полный шаблон есть в [.env.example](.env.example).
 
 ## Как работает интеграция с Google Sheets
 
-Бот берёт имя основной таблицы из `TABLE`. Имена листов читаются из `.env`, а если переменные не заданы, используются значения по умолчанию из [app/config.py](/d:/PyProjects/Q_tg_bot/app/config.py).
+Бот берёт имя основной таблицы из `TABLE`. Имена листов читаются из `.env`, а если переменные не заданы, используются значения по умолчанию из [app/config.py](app/config.py).
 
 Для базы знаний используется отдельная таблица `KNOWLEDGE_TABLE`.
 
@@ -322,21 +223,13 @@ make migrate                 # применит 0002 и последующие
 - вручную обновить кэш можно командой `/upd_knowledge`
 - если `KNOWLEDGE_TABLE` не задана, команда `/base` отвечает, что база знаний не настроена
 
-Файл сервисного аккаунта читается из фиксированного пути в корне проекта:
-
-- [q-bot-key2.json](/d:/PyProjects/Q_tg_bot/q-bot-key2.json)
-
-Если бот не видит таблицу, почти всегда проблема в одном из трёх мест:
-
-- файла `q-bot-key2.json` нет в корне проекта
-- сервисному аккаунту не выдан доступ к таблице
-- в `TABLE` указано неверное имя Google-таблицы
+В Docker ключ читается из `secrets/q-bot-key2.json`, без Docker по умолчанию из корня проекта. Сервисному аккаунту нужен доступ к указанным таблицам.
 
 Если не работает именно `/base`, отдельно проверь `KNOWLEDGE_TABLE`, доступ сервисного аккаунта к этой таблице и наличие данных в таблицах `knowledge_sections`, `knowledge_manipulations`, `knowledge_items`.
 
 ## Планировщик
 
-Cron-задачи регистрируются в [app/bot.py](/d:/PyProjects/Q_tg_bot/app/bot.py).
+Cron-задачи регистрируются в [app/bot.py](app/bot.py).
 
 Сейчас приложение поднимает планировщик при старте и автоматически запускает фоновые задачи, например:
 
@@ -386,16 +279,4 @@ docker compose up -d --build
 
 Если менялся только код внутри `app/`, сначала попробуй `docker compose restart bot`.
 
-Если менялся `q-bot-key2.json`, зависимости или `Dockerfile`, нужна именно пересборка, потому что эти изменения попадают в контейнер не через bind mount, а через сборку образа.
-
-## Чеклист для нового разработчика
-
-1. Склонировать репозиторий.
-2. Создать `.env` из `.env.example`.
-3. Положить `q-bot-key2.json` в корень проекта.
-4. Выдать сервисному аккаунту доступ к нужной Google-таблице.
-5. Заполнить `BOT_TOKEN` и параметры БД.
-6. Выполнить `docker compose up -d --build`.
-7. Проверить `docker compose logs -f bot`.
-
-Если бот запустился без ошибок, окружение собрано правильно.
+Если менялся ключ Google Sheets, перезапустите бота. При изменении зависимостей или Dockerfile пересоберите образы.

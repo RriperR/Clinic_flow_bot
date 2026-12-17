@@ -1,7 +1,9 @@
 import asyncio
+import logging
 
 from aiogram import Bot, Dispatcher
 from aiogram.enums import ChatType
+from aiogram.exceptions import TelegramNetworkError
 from aiogram.types import BotCommand
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 
@@ -28,6 +30,7 @@ async def main():
     settings = container.settings
 
     logger = setup_logger("bot", "bot.log")
+    logger.addHandler(logging.StreamHandler())
 
     bot = Bot(token=settings.bot.token)
     setup_telegram_logging(bot, settings.bot.report_chat_id)
@@ -42,22 +45,28 @@ async def main():
     dp.callback_query.outer_middleware(action_logging)
     dp.errors.register(GlobalErrorHandler(container.worker_repo))
 
-    await bot.set_my_commands(
-        [
-            BotCommand(command="start", description="зарегистрироваться"),
-            BotCommand(command="base", description="открыть базу знаний"),
-            BotCommand(command="shift", description="выбрать смену"),
-            BotCommand(command="report", description="посмотреть отчёт"),
-            BotCommand(command="move_instrument", description="перенести инструмент"),
-            BotCommand(command="moves", description="история перемещений"),
-            BotCommand(command="ask", description="спросить ии-агента"),
-            BotCommand(command="stop", description="выключить ии-агента"),
-        ]
-    )
+    commands = [
+        BotCommand(command="start", description="зарегистрироваться"),
+        BotCommand(command="base", description="открыть базу знаний"),
+        BotCommand(command="shift", description="выбрать смену"),
+        BotCommand(command="report", description="посмотреть отчёт"),
+        BotCommand(command="move_instrument", description="перенести инструмент"),
+        BotCommand(command="moves", description="история перемещений"),
+        BotCommand(command="ask", description="спросить ии-агента"),
+        BotCommand(command="stop", description="выключить ии-агента"),
+    ]
+    while True:
+        try:
+            await bot.set_my_commands(commands)
+            break
+        except TelegramNetworkError:
+            logger.warning("Telegram unavailable. Retrying connection in 15 seconds.")
+            await asyncio.sleep(15)
 
     await async_main()
 
-    dp.include_router(create_admin_router(container.admin_sync))
+    if settings.sheets.main_table:
+        dp.include_router(create_admin_router(container.admin_sync))
     dp.include_router(create_register_router(container.registration))
     dp.include_router(create_survey_router(container.survey_flow))
     dp.include_router(create_shift_router(container.shift_service, container.worker_report))
@@ -70,14 +79,12 @@ async def main():
     dp.include_router(create_agent_router(container.agent, container.shift_service))
 
     scheduler = AsyncIOScheduler()
-    # scheduler.add_job(container.admin_sync.sync_pairs, "cron", hour=19, minute=50)
-    scheduler.add_job(container.admin_sync.sync_knowledge_base, "cron", hour=5, minute=50)
-    scheduler.add_job(container.admin_sync.sync_workers, "cron", hour=5, minute=55)
-    scheduler.add_job(container.admin_sync.sync_shifts, "cron", hour=6, minute=0)
-    # scheduler.add_job(container.scheduler.send_surveys, "cron", hour=20, minute=0, args=[bot, dp])
-    # scheduler.add_job(container.admin_sync.export_answers, "cron", day_of_week="sun", hour=23, minute=0)
-    scheduler.add_job(container.admin_sync.export_shifts, "cron", hour=4, minute=0)
-    # scheduler.add_job(container.reports.send_monthly_reports, "cron", day=1, hour=16, minute=38, args=[bot])
+    if settings.sheets.knowledge_table:
+        scheduler.add_job(container.admin_sync.sync_knowledge_base, "cron", hour=5, minute=50)
+    if settings.sheets.main_table:
+        scheduler.add_job(container.admin_sync.sync_workers, "cron", hour=5, minute=55)
+        scheduler.add_job(container.admin_sync.sync_shifts, "cron", hour=6, minute=0)
+        scheduler.add_job(container.admin_sync.export_shifts, "cron", hour=4, minute=0)
     scheduler.start()
     logger.info(
         "Bot started",
