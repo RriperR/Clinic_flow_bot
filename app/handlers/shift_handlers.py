@@ -1,5 +1,3 @@
-from datetime import datetime
-
 from aiogram import F, Router
 from aiogram.filters import Command
 from aiogram.types import CallbackQuery, Message
@@ -38,10 +36,12 @@ def create_shift_router(
         inactive = await shift_service.get_worker(chat_id, include_inactive=True)
         if inactive and not inactive.is_active:
             return "Ваш аккаунт деактивирован. Обратитесь к администратору."
+        if inactive:
+            return "Для выбора смены нужна должность ассистента."
         return None
 
     async def get_worker_for_message(message: Message):
-        worker = await shift_service.get_worker(message.from_user.id)
+        worker = await shift_service.get_assistant(message.from_user.id)
         if worker:
             return worker
         inactive_msg = await resolve_worker_message(message.from_user.id)
@@ -49,7 +49,7 @@ def create_shift_router(
         return None
 
     async def get_worker_for_callback(callback: CallbackQuery):
-        worker = await shift_service.get_worker(callback.from_user.id)
+        worker = await shift_service.get_assistant(callback.from_user.id)
         if worker:
             return worker
         inactive_msg = await resolve_worker_message(callback.from_user.id)
@@ -132,8 +132,11 @@ def create_shift_router(
     @router.callback_query(F.data.startswith("cancel_shift:"))
     async def cancel_shift(callback: CallbackQuery):
         shift_type = callback.data.split(":", 1)[1]
-        today = datetime.now().date()
-        worker = await shift_service.get_worker(callback.from_user.id)
+        active, today = shift_service.guess_shift_type_from_now()
+        if not active or active != shift_type:
+            await callback.answer("Смена завершена или ещё не началась", show_alert=True)
+            return
+        worker = await shift_service.get_assistant(callback.from_user.id)
         if worker:
             await shift_service.remove_shift(worker.id, today, shift_type)
             await callback.message.edit_text("Смена отменена")

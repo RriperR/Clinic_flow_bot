@@ -181,7 +181,7 @@ def create_shift_admin_router(
         if success:
             await callback.answer("✅ Смена создана")
         else:
-            await callback.answer("⚠️ Смена уже существует", show_alert=True)
+            await callback.answer("Смена уже существует или период неактивен", show_alert=True)
         await render_shifts(callback)
 
     @router.callback_query(F.data.startswith("admin_shift_delete:"))

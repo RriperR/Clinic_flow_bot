@@ -13,6 +13,7 @@ from app.domain.entities import Worker
 from app.domain.repositories import ShiftRepository, WorkerRepository
 from app.domain.shift_values import ShiftType
 from app.domain.shifts.scheduling import ShiftSchedule, SignupRejection
+from app.domain.workers.roles import Position
 from app.text_utils import normalize_text
 
 _REJECTION_STATUS = {
@@ -47,6 +48,12 @@ class ShiftService:
 
     async def get_worker(self, chat_id: int, include_inactive: bool = False):
         return await self.workers.get_by_chat_id(chat_id, include_inactive=include_inactive)
+
+    async def get_assistant(self, chat_id: int):
+        worker = await self.get_worker(chat_id)
+        if worker and await self.workers.has_position(worker.id, Position.ASSISTANT):
+            return worker
+        return None
 
     async def get_worker_by_id(self, worker_id: int):
         return await self.workers.get_by_id(worker_id)

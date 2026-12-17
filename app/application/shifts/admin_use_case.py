@@ -1,5 +1,6 @@
 from datetime import date, datetime
 
+from app.application.shifts.use_case import detect_shift_type
 from app.domain.repositories import ShiftRepository, WorkerRepository
 from app.text_utils import normalize_text
 
@@ -35,6 +36,9 @@ class ShiftAdminService:
         return await self.shifts.get_by_id(shift_id)
 
     async def create_shift_today(self, doctor_name: str, shift_type: str) -> bool:
+        now = datetime.now()
+        if shift_type != detect_shift_type(now.hour, now.minute):
+            return False
         existing = [s for s in await self.list_today_shifts() if s.doctor_name == doctor_name and s.type == shift_type]
         if existing:
             return False
@@ -44,6 +48,7 @@ class ShiftAdminService:
         shift = await self.shifts.get_by_id(shift_id)
         if not shift:
             return False
-        if shift.date != self._today():
+        now = datetime.now()
+        if shift.date != now.date() or shift.type != detect_shift_type(now.hour, now.minute):
             return False
         return await self.shifts.delete_by_id(shift_id)
