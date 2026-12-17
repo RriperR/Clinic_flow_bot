@@ -6,7 +6,6 @@ import app.keyboards as kb
 from app.application.knowledge_base.use_case import KnowledgeBaseService
 from app.presentation.knowledge_base.formatters import format_knowledge_manipulation
 
-KNOWLEDGE_BASE_NOT_CONFIGURED_TEXT = "База знаний не настроена: не указана таблица KNOWLEDGE_TABLE."
 KNOWLEDGE_BASE_EMPTY_TEXT = "База знаний пока не загружена. Обратитесь к администратору."
 SECTION_MENU_TEXT = "База знаний: выберите раздел:"
 INVALID_SELECTION_TEXT = "Неверный выбор."
@@ -16,13 +15,6 @@ def create_knowledge_router(service: KnowledgeBaseService) -> Router:
     router = Router()
 
     async def render_section_menu(target: Message | CallbackQuery) -> None:
-        if not service.is_configured():
-            if isinstance(target, CallbackQuery):
-                await target.answer(KNOWLEDGE_BASE_NOT_CONFIGURED_TEXT, show_alert=True)
-            else:
-                await target.answer(KNOWLEDGE_BASE_NOT_CONFIGURED_TEXT)
-            return
-
         sections = await service.list_sections()
         if not sections:
             if isinstance(target, CallbackQuery):

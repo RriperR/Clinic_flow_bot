@@ -13,7 +13,7 @@ class SheetsGateway:
     def __init__(self, settings: SheetsSettings):
         self.settings = settings
         self.client = (
-            self._build_client(settings.credentials_path) if settings.main_table or settings.knowledge_table else None
+            self._build_client(settings.credentials_path) if settings.main_table else None
         )
         self.spreadsheet = self._open_spreadsheet(settings.main_table)
         self.knowledge_spreadsheet = None
@@ -27,9 +27,22 @@ class SheetsGateway:
         return gspread.authorize(creds)
 
     # --- Readers ---
-    def read_workers(self) -> list[list[str]]:
-        worksheet = self._require_main_sheet(self.settings.workers_sheet)
-        return worksheet.get_all_values()[1:]
+    def export_workers(self, headers: list[str], rows: list[list[str]]) -> None:
+        if not self.spreadsheet:
+            raise RuntimeError("TABLE is required")
+        name = self.settings.workers_export_sheet
+        try:
+            sheet = self.spreadsheet.worksheet(name)
+        except gspread.WorksheetNotFound:
+            sheet = self.spreadsheet.add_worksheet(title=name, rows=max(100, len(rows) + 1), cols=len(headers))
+        previous = sheet.get_all_values()
+        if previous and previous[0] != headers:
+            raise ValueError("Unexpected columns on staff export sheet")
+        values = [headers, *rows]
+        if len(values) > sheet.row_count:
+            sheet.resize(rows=len(values))
+        values.extend([[""] * len(headers) for _ in range(len(previous) - len(values))])
+        sheet.update(values=values, range_name="A1", raw=True)
 
     def read_pairs(self) -> list[list[str]]:
         worksheet = self._require_main_sheet(self.settings.pairs_sheet)
@@ -52,43 +65,6 @@ class SheetsGateway:
         return [worksheet.title for worksheet in spreadsheet.worksheets()]
 
     # --- Writers ---
-    def upsert_worker_registration(
-        self,
-        full_name: str,
-        chat_id: str | None = None,
-        file_id: str | None = None,
-    ) -> None:
-        worksheet = self._require_main_sheet(self.settings.workers_sheet)
-        rows = worksheet.get_all_values()
-        target_row = None
-        normalized = full_name.strip()
-
-        for idx, row in enumerate(rows[1:], start=2):
-            if not row:
-                continue
-            name = row[0].strip() if len(row) > 0 else ""
-            if name == normalized:
-                target_row = idx
-                break
-
-        if target_row is None:
-            worksheet.append_row(
-                [
-                    normalized,
-                    file_id or "",
-                    chat_id or "",
-                    "",
-                    "",
-                ],
-                value_input_option="RAW",
-            )
-            return
-
-        if file_id is not None:
-            worksheet.update_cell(target_row, 2, file_id)
-        if chat_id is not None:
-            worksheet.update_cell(target_row, 3, chat_id)
-
     def export_answers(self, headers: list[str], rows: Iterable[list[str]]) -> None:
         worksheet = self._require_main_sheet(self.settings.answers_sheet)
         worksheet.clear()

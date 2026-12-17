@@ -16,12 +16,6 @@ def create_admin_router(admin: AdminSyncService) -> Router:
         await admin.sync_all()
         await msg.edit_text("Данные из Google Sheets обновлены")
 
-    @router.message(Command("upd_workers"))
-    async def update_workers(message: Message):
-        msg = await message.answer("Обновляем список сотрудников...")
-        created = await admin.sync_workers()
-        await msg.edit_text(f"Сотрудники обновлены. Добавлено новых: {created}")
-
     @router.message(Command("upd_pairs"))
     async def update_pairs(message: Message):
         msg = await message.answer("Обновляем пары для опросов...")
@@ -39,12 +33,6 @@ def create_admin_router(admin: AdminSyncService) -> Router:
         msg = await message.answer("Обновляем смены...")
         count = await admin.sync_shifts()
         await msg.edit_text(f"Смены обновлены. Загружено строк: {count}")
-
-    @router.message(Command("upd_knowledge"))
-    async def update_knowledge(message: Message):
-        msg = await message.answer("Обновляем базу знаний...")
-        count = await admin.sync_knowledge_base()
-        await msg.edit_text(f"База знаний обновлена. Загружено манипуляций: {count}")
 
     @router.message(Command("export"))
     async def export_data(message: Message):

@@ -79,10 +79,8 @@ async def main():
     dp.include_router(create_agent_router(container.agent, container.shift_service))
 
     scheduler = AsyncIOScheduler()
-    if settings.sheets.knowledge_table:
-        scheduler.add_job(container.admin_sync.sync_knowledge_base, "cron", hour=5, minute=50)
     if settings.sheets.main_table:
-        scheduler.add_job(container.admin_sync.sync_workers, "cron", hour=5, minute=55)
+        scheduler.add_job(container.admin_sync.export_workers, "cron", hour=5, minute=55)
         scheduler.add_job(container.admin_sync.sync_shifts, "cron", hour=6, minute=0)
         scheduler.add_job(container.admin_sync.export_shifts, "cron", hour=4, minute=0)
     scheduler.start()

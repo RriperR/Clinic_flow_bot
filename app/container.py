@@ -57,9 +57,7 @@ class Container:
         self.llm: LlmClient = OpenAICompatibleLlmClient(self.settings.llm)
 
         # Application layer
-        self.registration = RegistrationService(
-            self.worker_repo, self.sheets_gateway if self.settings.sheets.main_table else None
-        )
+        self.registration = RegistrationService(self.worker_repo)
         self.knowledge_base = KnowledgeBaseService(
             self.knowledge_base_repo,
             self.sheets_gateway,

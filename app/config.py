@@ -42,7 +42,7 @@ class DbSettings(BaseSettings):
 class SheetsSettings(BaseSettings):
     model_config = _BASE_CONFIG
 
-    workers_sheet: str = Field("Список сотрудников", validation_alias="WORKERS_SHEET_NAME")
+    workers_export_sheet: str = Field("Сотрудники (экспорт)", validation_alias="WORKERS_EXPORT_SHEET")
     pairs_sheet: str = Field("Пары сотрудников", validation_alias="PAIRS_SHEET_NAME")
     surveys_sheet: str = Field("Опросы", validation_alias="SURVEYS_SHEET_NAME")
     shifts_source_sheet: str = Field("Расписание смен", validation_alias="SHIFTS_SOURCE_SHEET_NAME")

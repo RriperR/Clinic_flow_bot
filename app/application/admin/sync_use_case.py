@@ -1,9 +1,10 @@
-import re
+import asyncio
 from datetime import date, datetime, timedelta
 
 from app.application.admin.ports import AdminSyncGateway
 from app.application.knowledge_base.use_case import KnowledgeBaseService
-from app.domain.entities import Pair, Survey, Worker
+from app.application.shifts.use_case import detect_shift_type
+from app.domain.entities import Pair, Survey
 from app.domain.repositories import (
     AnswerRepository,
     PairRepository,
@@ -13,7 +14,6 @@ from app.domain.repositories import (
 )
 from app.domain.shifts.value_objects import format_shift_date, parse_shift_date, ShiftImportRow
 from app.logger import setup_logger
-from app.text_utils import normalize_text
 
 logger = setup_logger("bot", "bot.log")
 
@@ -37,107 +37,12 @@ class AdminSyncService:
         self.shifts = shifts
         self.knowledge_base = knowledge_base
 
-    async def sync_workers(self) -> int:
-        self._log_job_event("sync_workers", "start")
-        try:
-            def read_metric(row: list[str], index: int) -> int:
-                if index >= len(row):
-                    return 0
-                raw = row[index].strip().replace(" ", "")
-                if not raw:
-                    return 0
-                if raw.isdigit():
-                    return int(raw)
-                match = re.search(r"\d+", raw)
-                return int(match.group(0)) if match else 0
-
-            existing = {
-                normalize_text(w.full_name): w
-                for w in await self.workers.list_all(include_inactive=True)
-                if w.full_name
-            }
-            rows = self.gateway.read_workers()
-            created = 0
-            seen: set[str] = set()
-
-            for row in rows:
-                full_name = row[0].strip() if len(row) > 0 else ""
-                if not full_name:
-                    continue
-                key = normalize_text(full_name)
-                seen.add(key)
-                file_id = row[1].strip() if len(row) > 1 else ""
-                chat_id = row[2].strip() if len(row) > 2 else ""
-                speciality = row[3].strip() if len(row) > 3 else ""
-                phone = row[4].strip() if len(row) > 4 else ""
-                shifts_week = read_metric(row, 5)
-                shifts_month = read_metric(row, 6)
-                given_week = read_metric(row, 7)
-                given_month = read_metric(row, 8)
-                replacement_week = read_metric(row, 9)
-                replacement_month = read_metric(row, 10)
-                manual_week = read_metric(row, 11)
-                manual_month = read_metric(row, 12)
-
-                worker = existing.get(key)
-                if worker:
-                    if worker.id is None:
-                        continue
-                    if worker.chat_id and not chat_id:
-                        logger.warning(
-                            "sync_workers clears chat_id from empty Google Sheets value: "
-                            "worker_id=%s full_name=%s old_chat_id=%s",
-                            worker.id,
-                            worker.full_name,
-                            worker.chat_id,
-                        )
-                    await self.workers.update_from_sync(
-                        worker.id,
-                        file_id=file_id or None,
-                        chat_id=chat_id or None,
-                        speciality=speciality or None,
-                        phone=phone or None,
-                        shifts_week=shifts_week,
-                        shifts_month=shifts_month,
-                        given_week=given_week,
-                        given_month=given_month,
-                        replacement_week=replacement_week,
-                        replacement_month=replacement_month,
-                        manual_week=manual_week,
-                        manual_month=manual_month,
-                        is_active=True,
-                    )
-                    continue
-
-                new_worker = Worker(
-                    full_name=full_name,
-                    file_id=file_id,
-                    chat_id=chat_id,
-                    speciality=speciality,
-                    phone=phone,
-                    shifts_week=shifts_week,
-                    shifts_month=shifts_month,
-                    given_week=given_week,
-                    given_month=given_month,
-                    replacement_week=replacement_week,
-                    replacement_month=replacement_month,
-                    manual_week=manual_week,
-                    manual_month=manual_month,
-                )
-                await self.workers.add(new_worker)
-                created += 1
-
-            for key, worker in existing.items():
-                if key in seen:
-                    continue
-                if worker.is_active and worker.id is not None:
-                    await self.workers.set_active(worker.id, False)
-
-            self._log_job_event("sync_workers", "ok", f"new={created}")
-            return created
-        except Exception as exc:
-            self._log_job_event("sync_workers", "error", f"{type(exc).__name__}: {exc}")
-            raise
+    async def export_workers(self) -> None:
+        workers = await self.workers.list_all(include_inactive=True)
+        headers = ["ID", "ФИО", "Специальность", "Телефон", "Активен"]
+        rows = [[str(w.id), w.full_name or "", w.speciality or "", w.phone or "", "Да" if w.is_active else "Нет"]
+                for w in workers]
+        await asyncio.to_thread(self.gateway.export_workers, headers, rows)
 
     async def sync_pairs(self, today: date | None = None) -> int:
         self._log_job_event("sync_pairs", "start")
@@ -228,6 +133,12 @@ class AdminSyncService:
                     shift_date = parse_shift_date(date_str)
                 except ValueError:
                     continue
+                now = datetime.now()
+                if shift_date < now.date() or (
+                    shift_date == now.date() and now.hour >= 14 and
+                    (shift_type == "morning" or detect_shift_type(now.hour, now.minute) is None)
+                ):
+                    continue
                 if assistant_planned == "-----------":
                     assistant_planned = ""
                 schedule.append(
@@ -249,24 +160,9 @@ class AdminSyncService:
             raise
 
     async def sync_all(self) -> None:
-        await self.sync_workers()
         await self.sync_pairs()
         # await self.sync_surveys()
         await self.sync_shifts()
-        await self.sync_knowledge_base()
-
-    async def sync_knowledge_base(self) -> int:
-        self._log_job_event("sync_knowledge_base", "start")
-        try:
-            if not self.knowledge_base:
-                self._log_job_event("sync_knowledge_base", "ok", "disabled")
-                return 0
-            count = await self.knowledge_base.sync_from_sheets()
-            self._log_job_event("sync_knowledge_base", "ok", f"items={count}")
-            return count
-        except Exception as exc:
-            self._log_job_event("sync_knowledge_base", "error", f"{type(exc).__name__}: {exc}")
-            raise
 
     async def export_answers(self) -> None:
         self._log_job_event("export_answers", "start")
