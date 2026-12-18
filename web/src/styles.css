@@ -199,3 +199,18 @@ details.demo-picker { margin:0 0 18px; padding:0 14px; background:var(--mint); b
 
 .doctor { min-width:0; overflow-wrap:anywhere }
 .doctor .planned { display:block; font-size:13px; margin:5px 0; color:var(--muted) }
+
+.shift-report .periods { display:flex; gap:4px; background:var(--bg); padding:4px; border-radius:14px }
+.shift-report button { color:var(--teal); min-width:42px; border-radius:10px }
+.shift-report .periods button { flex:auto; font-size:14px }
+.shift-report .periods button:last-child { flex:0; font-size:22px }
+.shift-report button[aria-pressed=true] { background:var(--teal); color:white }
+.shift-report details { padding:0; color:var(--teal) }
+.shift-report form { padding:0; border:none; box-shadow:none }
+.shift-report label { display:grid; grid-template-columns:32px 1fr; align-items:center; margin-bottom:8px }
+.shift-report input { min-width:0; width:100%; padding:10px; background:var(--bg); border:1px solid var(--line); border-radius:10px }
+.shift-report .primary { color:white }
+.shift-report td { padding:3px }
+.shift-report h3 { margin:20px 0 2px }
+.shift-report article { margin-top:12px; padding-top:12px; border-top:1px solid var(--line); overflow-wrap:anywhere }
+.shift-report article small { display:block; margin-top:4px }

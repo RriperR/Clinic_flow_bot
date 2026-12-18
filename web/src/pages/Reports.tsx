@@ -1,5 +1,5 @@
-import { useState } from 'react'
-import { api, positions, type Employee, type Position, type Profile, type Report } from '../api'
+import { useEffect, useState } from 'react'
+import { api, positions, type Employee, type Position, type Profile, request } from '../api'
 
 const metrics = [
   ['shifts', 'Всего смен'],
@@ -8,15 +8,91 @@ const metrics = [
   ['manual', 'Выбрано вручную'],
 ] as const
 
-function Summary({ report }: { report: Report }) {
-  return <section className="summary">
+type Metric = typeof metrics[number][0]
+type Range = { start:string; end:string }
+type Details = {
+  today:string
+  starts:{ week:string; month:string }
+  rows:{
+    id:number; day:string; type:string|null; doctor:string|null; room:string|null
+    actual:string|null; planned:string|null; metrics:Metric[]; manual:boolean
+  }[]
+}
+
+const display = (date:string) => date.split('-').reverse().join('.')
+
+function Summary({ worker }: { worker?:number }) {
+  const [data,setData] = useState<Details>()
+  const [range,setRange] = useState<Range>()
+  const [metric,setMetric] = useState<Metric>('shifts')
+  const [period,setPeriod] = useState<'week'|'month'>('week')
+  const [failed,setFailed] = useState(false)
+  const [revision,setRevision] = useState(0)
+  useEffect(()=>{
+    let current = true
+    const params = new URLSearchParams(range)
+    if (worker !== undefined) params.set('worker_id',String(worker))
+    setFailed(false)
+    setData(undefined)
+    request<Details>('staff/report?'+params).then(result=>{
+      if (current) setData(result)
+    }).catch(()=>{if (current) setFailed(true)})
+    return ()=>{current=false}
+  },[range,worker,revision])
+
+  if (!data) return failed ? <button className="link" onClick={()=>setRevision(revision+1)}>Ошибка загрузки · Повторить</button>
+    : <p role="status">Загружаю отчёт…</p>
+  const columns = range ? [period] : ['week','month'] as const
+  const filter = (key:Metric, col:'week'|'month') => data.rows.filter(row=>
+    (range || row.day >= data.starts[col]) && row.metrics.includes(key))
+  const rows = filter(metric,period)
+  const start = range?.start ?? data.starts[period]
+  const end = range?.end ?? data.today
+
+  return <section className="summary shift-report">
+    <div className="periods">
+      <button aria-pressed={!range} onClick={()=>setRange(undefined)}>Неделя и месяц</button>
+      <button aria-pressed={range?.start===data.today && range.end===data.today}
+        onClick={()=>setRange({start:data.today,end:data.today})}>Сегодня</button>
+      <button aria-label="Обновить отчёт" onClick={()=>setRevision(revision+1)}>↻</button>
+    </div>
+    <details>
+      <summary>Выбрать даты ▾</summary>
+      <form onSubmit={event=>{
+        event.preventDefault()
+        const form = new FormData(event.currentTarget)
+        setRange({start:String(form.get('start')),end:String(form.get('end'))})
+      }}>
+        <label>С<input type="date" name="start" required max={data.today} defaultValue={start}
+          onChange={event=>{
+            const to = event.currentTarget.form?.elements.namedItem('end') as HTMLInputElement
+            to.min = event.target.value
+          }}/></label>
+        <label>По<input type="date" name="end" required min={start} max={data.today} defaultValue={end}/></label>
+        <button className="primary">Показать</button>
+      </form>
+    </details>
+    {range && <p>{display(start)} — {display(end)}</p>}
     <table>
-      <thead><tr><th>Смены</th><th>7 дней</th><th>30 дней</th></tr></thead>
-      <tbody>{metrics.map(([key, title]) =>
-        <tr key={key}><th>{title}</th><td>{report[`${key}_week`]}</td><td>{report[`${key}_month`]}</td></tr>
-      )}</tbody>
+      <thead><tr><th>Смены</th>{range ? <th>Итого</th> : <><th>Неделя</th><th>Месяц</th></>}</tr></thead>
+      <tbody>{metrics.map(([key,title])=><tr key={key}>
+        <th>{title}</th>
+        {columns.map(col=><td key={col}><button aria-pressed={metric===key && period===col}
+          aria-label={title+' · '+(range?'период':col==='week'?'неделя':'месяц')}
+          onClick={()=>{setMetric(key);setPeriod(col)}}>{filter(key,col).length}</button></td>)}
+      </tr>)}</tbody>
     </table>
-    <small>Без сегодняшних смен. Замены учитываются при однозначном совпадении ФИО в графике.</small>
+    <small>Нажмите на число для детализации. Записи за сегодня учитываются сразу.</small>
+    <h3>{metrics.find(([key])=>key===metric)?.[1]}</h3>
+    <p>{display(start)} — {display(end)}</p>
+    {!rows.length && <p>За этот период таких смен нет.</p>}
+    {rows.map(row=><article key={row.id}>
+      <strong>{display(row.day)} · {row.type==='morning'?'Утро':row.type==='evening'?'Вечер':row.type || 'Смена'}</strong>
+      <p>{row.doctor || 'Врач не указан'}{row.room && ' · каб. '+row.room}</p>
+      <small>По графику · {row.planned || 'Не назначен'}</small>
+      <small>По записи · {row.actual || 'Имя не указано'}</small>
+      {row.manual && <small>Ручной выбор</small>}
+    </article>)}
   </section>
 }
 
@@ -68,7 +144,7 @@ function Team({ profile, refresh }: Props) {
     {selected ? <>
       <button className="link" disabled={busy} onClick={() => {setSelected(undefined); setMessage('')}}>← К списку</button>
       <h2>{selected.name}</h2>
-      <Summary report={selected.report}/>
+      <Summary key={selected.id} worker={selected.id}/>
       {profile.can_manage_roles && <fieldset disabled={busy}>
         <legend>Должности</legend>
         {(Object.keys(positions) as Position[]).map(role =>
@@ -97,7 +173,7 @@ function Team({ profile, refresh }: Props) {
 export function Reports(props: Props) {
   return <div className="reports">
     <h1>Мой отчёт</h1>
-    <Summary report={props.profile.report}/>
+    <Summary/>
     {props.profile.can_view_team && <Team {...props}/>}
   </div>
 }
