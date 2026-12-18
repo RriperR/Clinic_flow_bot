@@ -1,4 +1,6 @@
 export interface Shift {
+  id: number
+  team?: { planned: string | null; actual: string | null }
   doctor: string | null
   room: string | null
   day: string
@@ -30,6 +32,7 @@ export interface StaffRecord {
 }
 
 export interface Profile {
+  can_take_shifts: boolean
   can_manage_roles: boolean
   can_view_team: boolean
   report: Report

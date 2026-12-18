@@ -26,3 +26,13 @@ async def test_admin_cannot_change_closed_or_future_shift(monkeypatch):
     shift.type = ShiftType.EVENING
     shifts.delete_by_id.return_value = True
     assert await service.delete_shift_today(12)
+
+
+@pytest.mark.asyncio
+async def test_head_nurse_can_join_as_assistant():
+    from app.application.shifts.use_case import ShiftService
+
+    workers = AsyncMock()
+    workers.has_position.side_effect = lambda worker_id, role: role == "head_nurse"
+    service = ShiftService(workers, AsyncMock(), AsyncMock())
+    assert await service.get_assistant(123) is workers.get_by_chat_id.return_value

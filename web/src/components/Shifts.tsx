@@ -14,6 +14,13 @@ function Slot({ type }: Pick<Shift, 'type'>) {
   return <><Clock3/>Смена</>
 }
 
+function Team({ team }: { team: NonNullable<Shift['team']> }) {
+  return <>
+    <strong>{team.actual ? 'Записан ассистент · ' + team.actual : 'Пока никто не записался'}</strong>
+    <span className="planned">По графику · {team.planned || 'Ассистент не назначен'}</span>
+  </>
+}
+
 export function NextShift({ shift }: { shift?: Shift }) {
   return <article className="hero">
     <div className="kicker"><CalendarDays/>Ближайшая смена</div>
@@ -21,7 +28,8 @@ export function NextShift({ shift }: { shift?: Shift }) {
       <h2>{dayLabel(shift.day)}</h2>
       <span className="slot"><Slot type={shift.type}/></span>
       <div className="assignment">
-        <strong><Stethoscope/>{shift.doctor || 'Врач не указан'}</strong>
+        {shift.team ? <Team team={shift.team}/> :
+          <strong><Stethoscope/>{shift.doctor || 'Врач не указан'}</strong>}
         <span><DoorOpen/>{shift.room ? 'Кабинет ' + shift.room : 'Кабинет уточняется'}</span>
       </div>
     </> : <h2>Пока нет смен</h2>}
@@ -31,11 +39,12 @@ export function NextShift({ shift }: { shift?: Shift }) {
 export function ShiftList({ shifts }: { shifts: Shift[] }) {
   if (!shifts.length) return <p>Других смен в расписании пока нет.</p>
   return <ul className="list">
-    {shifts.map(item => <li key={item.day + item.type}>
+    {shifts.map(item => <li key={item.id}>
       <time dateTime={item.day}>{dayLabel(item.day, true)}
         <small>{new Date(item.day + 'T12:00').toLocaleDateString('ru', {weekday:'short'})}</small>
       </time>
-      <div className="doctor"><strong>{item.doctor || 'Врач не указан'}</strong>
+      <div className="doctor">
+        {item.team ? <Team team={item.team}/> : <strong>{item.doctor || 'Врач не указан'}</strong>}
         <small>{item.room ? 'Кабинет ' + item.room : 'Кабинет уточняется'}</small>
       </div>
       <span className={'slot ' + (item.type || '')}><Slot type={item.type}/></span>

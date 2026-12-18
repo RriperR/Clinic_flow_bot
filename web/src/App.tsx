@@ -67,8 +67,11 @@ export function App() {
     {(tab === 'home' || (tab === 'directory' && !profile.can_view_team)) && <Home data={profile}/>}
     {tab === 'shifts' && <>
       <h1>Мои смены</h1>
-      {(profile.roles.includes('assistant') || profile.can_manage_roles) && <ActiveShift refresh={refresh}/>}
-      <p className="role">Ближайшие смены по графику</p>
+      {(profile.can_take_shifts || profile.can_manage_roles) && <ActiveShift refresh={refresh}/>}
+      <div className="heading">
+        <p className="role">Ближайшие смены по графику</p>
+        {profile.roles.includes('doctor') && <button className="link" onClick={refresh}>Обновить</button>}
+      </div>
       <ShiftList shifts={profile.shifts}/>
     </>}
     {tab === 'instruments' && <Instruments/>}

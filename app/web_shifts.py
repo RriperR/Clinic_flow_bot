@@ -42,7 +42,7 @@ async def doctors(db):
 async def options(employee=employee_dependency):
     db, worker = employee
     permissions = await access(db, worker)
-    assistant = Position.ASSISTANT in permissions["roles"]
+    assistant = permissions["can_take_shifts"]
     manager = permissions["can_manage_roles"]
     if not assistant and not manager:
         raise HTTPException(403)
@@ -78,7 +78,7 @@ async def change(data: Selection, employee=employee_dependency):
     if data.action in {"create", "delete"}:
         if not permissions["can_manage_roles"]:
             raise HTTPException(403)
-    elif Position.ASSISTANT not in permissions["roles"]:
+    elif not permissions["can_take_shifts"]:
         raise HTTPException(403)
     doctor = None
     if data.action in {"create", "manual"}:

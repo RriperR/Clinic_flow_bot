@@ -98,7 +98,9 @@ async def login_scenario(monkeypatch):
         assert (await client.post(team + "/1/roles", json=roles)).status_code == 200
         async with sessions.begin() as db:
             await db.delete(await db.get(AdminUser, 1))
-        assert (await client.get("me")).json()["roles"] == roles["roles"]
+        nurse = (await client.get("me")).json()
+        assert nurse["roles"] == ["head_nurse"]
+        assert nurse["can_take_shifts"] and nurse["can_view_team"] and not nurse["can_manage_roles"]
         assert (await client.post(team + "/3/roles", json=roles)).status_code == 403
         assert (await client.post(knowledge + "/sections", json={"title": "Тест"})).status_code == 200
         articles = knowledge + "/articles"
@@ -163,4 +165,33 @@ async def login_scenario(monkeypatch):
         challenge = await request_code()
         monkeypatch.setattr(web_auth.time, "time", lambda: now + 423)
         assert await verify(sent[-1][1]) == 401
+    await engine.dispose()
+
+
+async def test_doctor_schedule():
+    from app.infrastructure.db.models import WorkerRole
+    from app.staff import upcoming
+
+    engine = create_async_engine("sqlite+aiosqlite://")
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+    async with async_sessionmaker(engine)() as db:
+        doctor = Worker(id=1, full_name="Иван Петров")
+        db.add_all([
+            doctor, WorkerRole(worker_id=1, branch_id=1, role="doctor"),
+            Worker(id=2, full_name="Анна"),
+            Shift(id=1, doctor_name=" Иван  ПЕТРОВ ", date=date.today(), type="morning",
+                  scheduled_assistant_name="Дарья", assistant_id=2),
+            Shift(id=2, doctor_name="Иван Петров", date=date.today(), type="evening",
+                  scheduled_assistant_name="Вера"),
+            Shift(id=3, doctor_name="Другой", date=date.today()),
+            Shift(id=4, doctor_name="Иван Петров", date=date.today() - timedelta(days=1)),
+        ])
+        rows = await upcoming(db, doctor, ["doctor"])
+        assert [row["team"] for row in rows] == [
+            {"planned": "Дарья", "actual": "Анна"}, {"planned": "Вера", "actual": None},
+        ]
+        assert not await upcoming(db, doctor, ["assistant"])
+        db.add_all([Worker(id=3, full_name="Иван Петров"), WorkerRole(worker_id=3, branch_id=1, role="doctor")])
+        assert not await upcoming(db, doctor, ["doctor"])
     await engine.dispose()

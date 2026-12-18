@@ -6,7 +6,7 @@ from sqlalchemy import delete, select, text
 
 from app.application.registration.phone import normalize_phone
 from app.config import BotSettings
-from app.domain.workers.roles import MAIN_BRANCH, Position
+from app.domain.workers.roles import ASSISTANT_POSITIONS, MAIN_BRANCH, Position
 from app.infrastructure.db.models import AdminUser, Shift, Worker, WorkerRole
 from app.infrastructure.db.reports import reports_for_staff
 from app.web_auth import current_employee
@@ -34,6 +34,7 @@ async def access(db, worker):
     roles = await positions(db, worker.id)
     return {
         "roles": roles,
+        "can_take_shifts": any(role in roles for role in ASSISTANT_POSITIONS),
         "can_manage_roles": admin,
         "can_view_team": admin or Position.HEAD_NURSE in roles,
     }
@@ -69,32 +70,66 @@ async def assign_roles(worker_id: int, data: Assignment, employee=employee_depen
     target = await db.get(Worker, worker_id, with_for_update=True)
     if not target or not target.is_active:
         raise HTTPException(404)
-    await replace_roles(db, worker_id, data.roles)
+    saved = await replace_roles(db, worker_id, data.roles)
     await db.commit()
-    return sorted(data.roles)
+    return sorted(saved)
+
+
+def schedule_name(value):
+    return " ".join((value or "").casefold().split())
+
+
+async def upcoming(db, worker, roles):
+    # Imported schedules currently identify the doctor by full name only.
+    name = schedule_name(worker.full_name) if Position.DOCTOR in roles else ""
+    if name:
+        doctors = await db.execute(
+            select(Worker.id, Worker.full_name).join(WorkerRole).where(
+                WorkerRole.branch_id == MAIN_BRANCH, WorkerRole.role == Position.DOCTOR
+            )
+        )
+        if [key for key, label in doctors if schedule_name(label) == name] != [worker.id]:
+            name = ""
+
+    stmt = (
+        select(Shift, Worker.full_name)
+        .outerjoin(Worker, Worker.id == Shift.assistant_id)
+        .where(Shift.date >= date.today())
+        .order_by(Shift.date, Shift.type.desc(), Shift.id)
+    )
+    if not name:
+        stmt = stmt.where(Shift.assistant_id == worker.id).limit(10)
+    result = []
+    for shift, assistant in await db.execute(stmt):
+        as_doctor = bool(name and schedule_name(shift.doctor_name) == name)
+        if not as_doctor and shift.assistant_id != worker.id:
+            continue
+        item = dict(id=shift.id, doctor=shift.doctor_name, room=shift.cabinet, day=shift.date, type=shift.type)
+        if as_doctor:
+            item["team"] = {
+                "planned": shift.scheduled_assistant_name,
+                "actual": (assistant or shift.assistant_name or "Имя не указано")
+                if shift.assistant_id is not None else None,
+            }
+        result.append(item)
+        if len(result) == 10:
+            break
+    return result
 
 
 async def me(employee=employee_dependency):
     db, worker = employee
-    stmt = (
-        select(Shift)
-        .where(Shift.assistant_id == worker.id, Shift.date >= date.today())
-        .order_by(Shift.date, Shift.type.desc(), Shift.id)
-        .limit(10)
-    )
-    shifts = (await db.scalars(stmt)).all()
+    permissions = await access(db, worker)
+    shifts = await upcoming(db, worker, permissions["roles"])
     report = (await reports_for_staff(db))[worker.id]
     return {
-        **await access(db, worker),
+        **permissions,
         "report": report,
         "name": worker.full_name,
         "role": worker.speciality,
         "week": report["shifts_week"],
         "month": report["shifts_month"],
-        "shifts": [
-            {"doctor": shift.doctor_name, "room": shift.cabinet, "day": shift.date, "type": shift.type}
-            for shift in shifts
-        ],
+        "shifts": shifts,
     }
 
 
@@ -191,5 +226,8 @@ async def change_status(worker_id: int, active: bool, employee=employee_dependen
 
 
 async def replace_roles(db, worker_id, roles):
+    if Position.HEAD_NURSE in roles:
+        roles = roles - {Position.ASSISTANT}
     await db.execute(delete(WorkerRole).where(WorkerRole.worker_id == worker_id, WorkerRole.branch_id == MAIN_BRANCH))
     db.add_all(WorkerRole(worker_id=worker_id, branch_id=MAIN_BRANCH, role=role) for role in roles)
+    return roles

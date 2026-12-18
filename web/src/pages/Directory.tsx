@@ -49,9 +49,10 @@ export function Directory({ admin }: {admin: boolean}) {
         <label>Специальность<input maxLength={255} value={person.speciality ?? ''} onChange={e => setPerson({...person,speciality:e.target.value})}/></label>
         <fieldset><legend>Должности</legend>
           {(Object.keys(positions) as Position[]).filter(key => admin || key !== 'head_nurse').map(role =>
-            <label key={role}><input type="checkbox" checked={person.roles.includes(role)}
+            <label key={role}><input type="checkbox" disabled={role==='assistant' && person.roles.includes('head_nurse')}
+              checked={person.roles.includes(role) || (role==='assistant' && person.roles.includes('head_nurse'))}
               onChange={e => setPerson({...person,roles:e.target.checked ? [...person.roles,role] : person.roles.filter(r=>r!==role)})}/>
-              {positions[role]}</label>)}
+              {positions[role]}{role==='head_nurse' && ' (включает права ассистента)'}</label>)}
         </fieldset>
         <button className="primary" disabled={busy}>Сохранить</button>
       </form>}

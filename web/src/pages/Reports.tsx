@@ -73,11 +73,12 @@ function Team({ profile, refresh }: Props) {
         <legend>Должности</legend>
         {(Object.keys(positions) as Position[]).map(role =>
           <label key={role}>
-            <input type="checkbox" checked={roles.includes(role)} onChange={event => {
+            <input type="checkbox" disabled={role==='assistant' && roles.includes('head_nurse')}
+            checked={roles.includes(role) || (role==='assistant' && roles.includes('head_nurse'))} onChange={event => {
               setMessage('')
               setRoles(event.target.checked ? [...roles, role] : roles.filter(r => r !== role))
             }}/>
-            {positions[role]}
+            {positions[role]}{role==='head_nurse' && ' (включает права ассистента)'}
           </label>)}
         <button className="primary" onClick={save}>Сохранить должности</button>
       </fieldset>}
