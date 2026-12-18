@@ -17,10 +17,13 @@ class Question(BaseModel):
     correct: StrictInt
 
 
-class Launch(BaseModel):
+class Recipients(BaseModel):
+    workers: set[StrictInt] = Field(min_length=1, max_length=500)
+
+
+class Launch(Recipients):
     title: Label
     questions: list[Question] = Field(min_length=1, max_length=50)
-    workers: set[StrictInt] = Field(min_length=1, max_length=500)
 
 
 class Submission(BaseModel):
@@ -41,16 +44,35 @@ async def launch(data: Launch, employee=employee_dependency):
     for q in data.questions:
         if not 0 <= q.correct < len(q.options) or len(set(q.options)) != len(q.options):
             raise HTTPException(422)
-    active = await db.scalars(select(Worker.id).where(Worker.is_active.is_(True), Worker.id.in_(data.workers)))
-    if set(active) != data.workers:
-        raise HTTPException(422)
     quiz = Quiz(title=data.title, questions=[q.model_dump() for q in data.questions], creator_id=actor.id)
     db.add(quiz)
     await db.flush()
-    for worker_id in data.workers:
-        db.add(Attempt(quiz_id=quiz.id, worker_id=worker_id, answers=[None] * len(data.questions)))
+    return await assign(db, quiz, data.workers)
+
+
+async def assign(db, quiz, workers):
+    active = await db.scalars(select(Worker.id).where(Worker.is_active.is_(True), Worker.id.in_(workers)))
+    if set(active) != workers:
+        raise HTTPException(422)
+    for worker_id in workers:
+        db.add(Attempt(quiz_id=quiz.id, worker_id=worker_id, answers=[None] * len(quiz.questions)))
     await db.commit()
     return {"ok": True}
+
+
+@router.post("/{quiz_id}/assign")
+async def extend(quiz_id: int, data: Recipients, employee=employee_dependency):
+    db, actor = employee
+    await require_manager(db, actor)
+    quiz = await db.get(Quiz, quiz_id, with_for_update=True)
+    if not quiz:
+        raise HTTPException(404)
+    existing = await db.scalar(
+        select(Attempt.id).where(Attempt.quiz_id == quiz_id, Attempt.worker_id.in_(data.workers)).limit(1)
+    )
+    if existing is not None:
+        raise HTTPException(409)
+    return await assign(db, quiz, data.workers)
 
 
 @router.get("")
@@ -84,7 +106,8 @@ async def results(employee=employee_dependency):
         .order_by(Attempt.id.desc())
     )
     return [
-        dict(id=a.id, title=q.title, quiz=q.id, name=name, score=a.score, total=len(q.questions)) for a, q, name in rows
+        dict(id=a.id, worker=a.worker_id, title=q.title, quiz=q.id, name=name, score=a.score, total=len(q.questions))
+        for a, q, name in rows
     ]
 
 

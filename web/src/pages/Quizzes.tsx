@@ -6,7 +6,7 @@ type Attempt = {
   id:number; version:number; title:string; questions:Question[]
   answers:(number|null)[]; done:boolean
 }
-type Result = {id:number; quiz:number; name:string; score:number|null; total:number; title:string}
+type Result = {id:number; worker:number; quiz:number; name:string; score:number|null; total:number; title:string}
 const blank = () => ({text:'', options:['',''], correct:0})
 
 function Launch({staff,submit,busy}:{
@@ -108,10 +108,40 @@ export function Quizzes({manager}:{manager:boolean}) {
         </>}
       </article>)}
       {manager && <><h2>Результаты сотрудников</h2>
-        {results.map(r=><article key={r.id} className="summary">
-          <strong>№{r.quiz} · {r.title}</strong>
-          <p>{r.name} · {r.score===null?'Не сдан':r.score+' из '+r.total}</p>
-        </article>)}
+        <button className="link" disabled={busy} onClick={()=>void run(load)}>Обновить результаты</button>
+        {!results.length && <p>Пока нет назначенных тестов.</p>}
+        {[...new Set(results.map(r=>r.quiz))].map(id=>{
+          const group = results.filter(r=>r.quiz===id)
+          const remaining = staff.filter(s=>!group.some(r=>r.worker===s.id))
+          return <article className="summary" key={id}>
+            <strong>{group[0].title}</strong>
+            <small> · Сдали {group.filter(r=>r.score!==null).length} из {group.length}</small>
+            {group.map(r=><p key={r.id}>{r.name} · {r.score===null?'Не сдан':r.score+' из '+r.total}</p>)}
+            <details onToggle={e=>{
+              if(e.currentTarget.open) void run(async()=>setStaff(await api.staff()))
+            }}>
+              <summary>Назначить другим сотрудникам ▾</summary>
+              {!remaining.length ? <small>{busy?'Загрузка…':'Нет новых получателей'}</small> :
+              <form onSubmit={event=>{
+                event.preventDefault()
+                const form=event.currentTarget
+                const workers=new FormData(form).getAll('worker').map(Number)
+                if(!workers.length) {setMessage('Выберите сотрудников');return}
+                void run(async()=>{
+                  await request('quizzes/'+id+'/assign',{workers})
+                  form.closest('details')?.removeAttribute('open')
+                  await load()
+                  setMessage('Тест назначен')
+                })
+              }}>
+                <fieldset><legend>Ещё не получали этот тест</legend>
+                  {remaining.map(s=><label key={s.id}><input type="checkbox" name="worker" value={s.id}/>{s.name}</label>)}
+                </fieldset>
+                <button className="primary" disabled={busy}>Назначить</button>
+              </form>}
+            </details>
+          </article>
+        })}
       </>}
     </>}
   </div>

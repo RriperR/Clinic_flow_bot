@@ -139,3 +139,17 @@ async def test_manage_inventory_and_admins(client):
     assert await change("item", "delete", id=2) == 200
     assert await change("room", "archive", id=3) == 200
     assert await change("room", "restore", id=3) == 200
+
+
+async def test_quiz_add_recipients(client):
+    from app.infrastructure.db.models import WorkerRole
+
+    launch = dict(title="Порядок", workers=[1], questions=[dict(text="Ответ", options=["А", "Б"], correct=0)])
+    assert (await client.post("quizzes/1/assign", json={"workers": [2]})).status_code == 403
+    async with repositories.async_session.begin() as db:
+        db.add_all([WorkerRole(worker_id=1, branch_id=1, role="head_nurse"), Worker(id=2, full_name="Б")])
+    assert (await client.post("quizzes", json=launch)).status_code == 200
+    assert (await client.post("quizzes/1/assign", json={"workers": [1, 2]})).status_code == 409
+    assert (await client.post("quizzes/1/assign", json={"workers": [2]})).status_code == 200
+    assert (await client.post("quizzes/1/assign", json={"workers": [2]})).status_code == 409
+    assert {r["worker"] for r in (await client.get("quizzes/results")).json()} == {1, 2}
