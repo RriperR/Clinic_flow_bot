@@ -1,6 +1,6 @@
 import { Assistant } from '../components/Assistant'
 import { useEffect, useState } from 'react'
-import { ApiError, knowledge, type Article, type Section } from '../api'
+import { ApiError, knowledge, request, type Article, type Section } from '../api'
 
 function Reading({ article }: { article: Article }) {
   return <>
@@ -23,6 +23,7 @@ function Reading({ article }: { article: Article }) {
 
 export function Knowledge({ edit }: { edit: boolean }) {
   const [sections, setSections] = useState<Section[]>([])
+  const [archive,setArchive] = useState<{id:number;title:string}[]>([])
   const [query, setQuery] = useState('')
   const [article, setArticle] = useState<Article>()
   const [editing, setEditing] = useState(false)
@@ -44,6 +45,7 @@ export function Knowledge({ edit }: { edit: boolean }) {
 
   async function list() {
     setSections(await knowledge.sections())
+    if (edit) setArchive(await request<{id:number;title:string}[]>('knowledge/archive'))
   }
   useEffect(() => { void run(list) }, [])
 
@@ -74,6 +76,15 @@ export function Knowledge({ edit }: { edit: boolean }) {
         const title = prompt('Название раздела')?.trim()
         if (title) void run(async()=>{ await knowledge.createSection(title); await list() })
       }}>Добавить раздел</button>}
+      {edit && archive.length>0 && <details>
+        <summary>Архив статей · {archive.length} ▾</summary>
+        {archive.map(a=><button key={a.id} className="choice" disabled={busy} onClick={()=>{
+          if (confirm('Вернуть статью «'+a.title+'» в базу знаний?')) void run(async()=>{
+            await request('knowledge/articles/'+a.id+'/visibility',{active:true})
+            await list()
+          })
+        }}>Восстановить · {a.title}</button>)}
+      </details>}
     </> : <>
       <button className="link" disabled={busy} onClick={()=>{
         if (editing && !confirm('Закрыть без сохранения?')) return
@@ -105,7 +116,20 @@ export function Knowledge({ edit }: { edit: boolean }) {
                 e.target.value=''
                 if (file && article.id) void run(async()=>{ await knowledge.upload(article.id!,file); await open(article.id!) })
               }}/>
-          </label></>}
+          </label>
+          {article.files.map(f=><button key={f.id} className="link" disabled={busy} onClick={()=>{
+            if(confirm('Удалить файл «'+f.name+'» без возможности восстановления?')) void run(async()=>{
+              await request('knowledge/articles/'+article.id+'/files/'+f.id+'/remove',{})
+              await open(article.id!)
+            })
+          }}>Удалить файл · {f.name}</button>)}
+          <button className="link" disabled={busy} onClick={()=>{
+            if(confirm('Убрать статью и вложения из доступа сотрудников и поиска ИИ?')) void run(async()=>{
+              await request('knowledge/articles/'+article.id+'/visibility',{active:false,version:article.version})
+              setArticle(undefined)
+              await list()
+            })
+          }}>В архив</button></>}
       </>}
     </>}
     {busy && <p role="status">Загрузка…</p>}

@@ -192,3 +192,46 @@ async def download(key: str, employee=employee_dependency):
         content_disposition_type="attachment" if file.mime == "application/pdf" else "inline",
         headers={"X-Content-Type-Options": "nosniff"},
     )
+
+
+@router.get("/archive")
+async def archived(employee=employee_dependency):
+    db = await editor(employee)
+    articles = await db.scalars(
+        select(KnowledgeManipulation)
+        .join(KnowledgeSection, KnowledgeSection.id == KnowledgeManipulation.section_id)
+        .where(KnowledgeSection.is_active.is_(True), KnowledgeManipulation.is_active.is_(False))
+        .order_by(KnowledgeManipulation.title)
+    )
+    return [dict(id=a.id, title=a.title) for a in articles]
+
+
+class Visibility(BaseModel):
+    active: bool
+    version: str | None = None
+
+
+@router.post("/articles/{article_id}/visibility")
+async def visibility(article_id: int, data: Visibility, employee=employee_dependency):
+    db = await editor(employee)
+    article = await db.get(KnowledgeManipulation, article_id, with_for_update=True)
+    if not article:
+        raise HTTPException(404)
+    if article.is_active == data.active or (not data.active and (await contents(db, article))[2] != data.version):
+        raise HTTPException(409)
+    article.is_active = data.active
+    await db.commit()
+    return {"ok": True}
+
+
+@router.post("/articles/{article_id}/files/{key}/remove")
+async def remove_file(article_id: int, key: str, employee=employee_dependency):
+    db = await editor(employee)
+    await get_article(db, article_id, lock=True)
+    file = await db.get(ArticleFile, key)
+    if not file or file.article_id != article_id:
+        raise HTTPException(404)
+    await db.delete(file)
+    await db.commit()
+    (storage / key).unlink(missing_ok=True)
+    return {"ok": True}

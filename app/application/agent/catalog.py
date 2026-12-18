@@ -19,17 +19,13 @@ def _format_knowledge_content(items: list[KnowledgeContentItem]) -> str:
         text = (item.text or "").strip()
         extra = (item.extra or "").strip()
 
-        if title and not number and not text:
+        if title:
             lines.append(title)
-            continue
-
-        if not number or not text:
-            continue
-
-        line = f"{number}. {text}"
+        line = f"{number}. {text}" if number and text else text
         if extra:
-            line = f"{line} — {extra}"
-        lines.append(line)
+            line = f"{line} — {extra}" if line else extra
+        if line:
+            lines.append(line)
     return "\n".join(lines)
 
 

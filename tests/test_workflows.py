@@ -198,3 +198,37 @@ async def test_review_launch(client):
     result = (await client.get("feedback/summary?worker_id=3")).json()
     assert result["ratings"][0]["month"] == 5
     assert result["comments"] == [dict(title=survey["title"], question="5", value="Спасибо")]
+
+
+async def test_article_archive(client, monkeypatch, tmp_path):
+    from app import web_knowledge
+    from app.application.agent.catalog import _format_knowledge_content
+    from app.application.knowledge_base.dto import KnowledgeContentItem
+    from app.infrastructure.db.models import WorkerRole
+
+    assert (
+        _format_knowledge_content([KnowledgeContentItem("Заголовок", None, "Текст", "Примечание")])
+        == "Заголовок\nТекст — Примечание"
+    )
+    monkeypatch.setattr(web_knowledge, "storage", tmp_path)
+    assert (await client.get("knowledge/archive")).status_code == 403
+    async with repositories.async_session.begin() as db:
+        db.add(WorkerRole(worker_id=1, branch_id=1, role="head_nurse"))
+    path = "knowledge/articles/1"
+    result = await client.post(
+        path + "/files?name=a.pdf", content=b"%PDF-example", headers={"Content-Type": "application/pdf"}
+    )
+    assert result.status_code == 200
+    article = (await client.get(path)).json()
+    key = article["files"][0]["id"]
+    assert (await client.post(path + "/visibility", json=dict(active=False, version="old"))).status_code == 409
+    assert (
+        await client.post(path + "/visibility", json=dict(active=False, version=article["version"]))
+    ).status_code == 200
+    assert (await client.get(path)).status_code == 404
+    assert (await client.get("knowledge/files/" + key)).status_code == 404
+    assert (await client.get("knowledge/archive")).json() == [dict(id=1, title="Журнал")]
+    assert (await client.post(path + "/visibility", json=dict(active=True))).status_code == 200
+    assert (await client.get("knowledge/files/" + key)).status_code == 200
+    assert (await client.post(path + "/files/" + key + "/remove", json={})).status_code == 200
+    assert not list(tmp_path.iterdir())
