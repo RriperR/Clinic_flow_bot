@@ -1,0 +1,115 @@
+from base64 import b64encode
+from datetime import date
+
+import httpx
+import pytest
+from app import web_assistant
+from app.application.llm.ports import LlmCompletion, ToolCall
+from app.infrastructure.db import repositories
+from app.infrastructure.db.models import (
+    Answer,
+    Base,
+    Cabinet,
+    Instrument,
+    KnowledgeItem,
+    KnowledgeManipulation,
+    KnowledgeSection,
+    Pair,
+    Survey,
+    Worker,
+)
+from app.web import app
+from app.web_auth import current_employee
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+
+
+@pytest.fixture
+async def client(monkeypatch):
+    engine = create_async_engine("sqlite+aiosqlite://")
+    sessions = async_sessionmaker(engine)
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+    monkeypatch.setattr(repositories, "async_session", sessions)
+    async with sessions.begin() as db:
+        db.add_all(
+            [
+                Worker(id=1, full_name="А"),
+                Cabinet(id=1, name="Кабинет"),
+                Cabinet(id=2, name="Стерилизационная"),
+                Cabinet(id=3, name="Другой"),
+                Instrument(id=1, name="Зонд", cabinet_id=1),
+                Pair(id=1, subject="А", object="Б", survey="Врач", date=date.today(), status="in_progress"),
+                Pair(id=2, subject="Б", object="А", survey="Врач", date=date.today()),
+                Survey(id=1, speciality="Врач", question1_type="int", **{f"question{i}": str(i) for i in range(1, 6)}),
+                KnowledgeSection(id=1, title="Правила"),
+                KnowledgeManipulation(id=1, section_id=1, title="Журнал"),
+                KnowledgeItem(id=1, manipulation_id=1, text="Запись переноса"),
+            ]
+        )
+
+    async def employee():
+        async with sessions() as db:
+            yield db, await db.get(Worker, 1)
+
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="https://test/api/", headers={"X-Clinic-Flow": "1"}
+    ) as http:
+        for path in ("feedback", "instruments", "instruments/1/before"):
+            assert (await http.get(path)).status_code == 401
+        assert (await http.post("assistant", json={"text": "вопрос"})).status_code == 401
+        monkeypatch.setitem(app.dependency_overrides, current_employee, employee)
+        yield http
+    await engine.dispose()
+
+
+async def test_review(client):
+    (survey,) = (await client.get("feedback")).json()
+    assert survey["colleague"] == "Б"
+    body = {"survey_id": 1, "answers": ["6", "а", "б", "в", "г"]}
+    assert (await client.post("feedback/1", json=body)).status_code == 422
+    body["answers"][0] = "5"
+    assert (await client.post("feedback/2", json=body)).status_code == 409
+    assert (await client.post("feedback/1", json=body)).status_code == 200
+    await repositories.SqlAlchemyPairRepository().update_status(1, "in_progress")
+    assert (await client.post("feedback/1", json=body)).status_code == 409
+    async with repositories.async_session() as db:
+        (answer,) = list(await db.scalars(select(Answer)))
+        assert (answer.answer1, answer.answer5, answer.object) == ("5", "г", "Б")
+
+
+async def test_route(client):
+    raw = b"\xff\xd8\xfftest\xff\xd9"
+    image = b64encode(raw).decode()
+    data = dict(instrument=1, source=1, target=2, before=image, after=image)
+    assert (await client.post("instruments", json={**data, "after": "bad"})).status_code == 422
+    assert (await client.post("instruments", json=data)).status_code == 200
+    assert (await client.post("instruments", json=data)).status_code == 409
+    inventory = (await client.get("instruments")).json()
+    assert inventory["items"][0]["target"] == 1
+    assert inventory["history"][0]["photos"]
+    assert (await client.get("instruments/1/before")).content == raw
+    assert (await client.post("instruments", json={**data, "source": 2, "target": 3})).status_code == 409
+    assert (await client.post("instruments", json={**data, "source": 2, "target": 1})).status_code == 200
+
+
+async def test_assistant(client, monkeypatch):
+    settings = web_assistant.settings
+    monkeypatch.setattr(settings, "api_key", "")
+    body = {"text": "Запись"}
+    result = (await client.post("assistant", json=body)).json()
+    assert not result["answer"] and result["sources"][0]["title"] == "Журнал"
+    for field in ("api_key", "model", "base_url"):
+        monkeypatch.setattr(settings, field, "test")
+
+    async def complete(self, messages, *, system, tools):
+        assert len(tools) == 3
+        if messages[-1].role == "tool":
+            assert "Запись переноса" in messages[-1].content
+            return LlmCompletion(text="Из журнала")
+        return LlmCompletion(tool_calls=(ToolCall("1", "get_manipulation_content", {"manipulation_id": 1}),))
+
+    monkeypatch.setattr(web_assistant.OpenAICompatibleLlmClient, "complete", complete)
+    result = (await client.post("assistant", json=body)).json()
+    assert result["answer"] == "Из журнала"
+    assert result["sources"] == [{"id": 1, "title": "Журнал"}]
