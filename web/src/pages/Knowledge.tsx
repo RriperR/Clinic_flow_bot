@@ -1,3 +1,4 @@
+import { Assistant } from '../components/Assistant'
 import { useEffect, useState } from 'react'
 import { ApiError, knowledge, type Article, type Section } from '../api'
 
@@ -55,6 +56,7 @@ export function Knowledge({ edit }: { edit: boolean }) {
   return <div className="library">
     <h1>База знаний</h1>
     <a href="#tests">Тестирование →</a>
+    <Assistant open={id=>void run(()=>open(id))}/>
     {!article ? <>
       <input className="phone" type="search" aria-label="Поиск по названию" placeholder="Поиск по названию" value={query} onChange={e=>setQuery(e.target.value)}/>
       {sections.map(section => <article key={section.id}>

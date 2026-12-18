@@ -14,16 +14,16 @@ class KnowledgeBaseService:
     def __init__(
         self,
         repository: KnowledgeBaseRepository,
-        sheets_gateway: KnowledgeBaseSource,
+        sheets_gateway: KnowledgeBaseSource | None = None,
     ):
         self.repository = repository
         self.sheets_gateway = sheets_gateway
 
     def is_configured(self) -> bool:
-        return bool(self.sheets_gateway.settings.knowledge_table.strip())
+        return bool(self.sheets_gateway and self.sheets_gateway.settings.knowledge_table.strip())
 
     async def sync_from_sheets(self) -> int:
-        if not self.is_configured():
+        if not self.sheets_gateway or not self.is_configured():
             return 0
 
         sections: KnowledgeCache = []
