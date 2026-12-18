@@ -59,8 +59,13 @@ async def test_sync_schedule(monkeypatch):
         result = (await db.scalars(select(Shift).order_by(Shift.id))).all()
         assert [s.doctor_name for s in result] == ["Админ", "Ручная", "Занято", "Вчера", "Завтра", "В"]
         assert result[-1].cabinet == "3" and result[-1].scheduled_assistant_name == "Елена"
-        with pytest.raises(ValueError):
-            await repo.sync_schedule([ShiftImportRow("Вчера", day - timedelta(days=2), "morning")])
+        past = ShiftImportRow("Вчера", day - timedelta(days=2), "morning")
+        assert await repo.sync_schedule([past]) == 0
+        tomorrow = ShiftImportRow("Г", day + timedelta(days=1), "evening", "Елена", "", "4")
+        assert await repo.sync_schedule([past, changed, tomorrow]) == 2
+        assert await repo.sync_schedule([changed]) == 1
+        future = (await db.scalars(select(Shift).where(Shift.date > day))).one()
+        assert future.doctor_name == "Г" and future.scheduled_assistant_name == "Елена"
         await repo.sync_schedule([first] * 30)
         assert len((await db.scalars(select(Shift))).all()) == 7
     await engine.dispose()

@@ -374,17 +374,20 @@ class SqlAlchemyShiftRepository(ShiftRepository):
                 await session.commit()
 
     async def sync_schedule(self, records: list[ShiftImportRow]) -> int:
-        """Only reconcile today's unstarted slots from the daily sheet."""
+        """Reconcile unstarted slots only on dates represented in the snapshot."""
         if not records:
             raise ValueError("Empty schedule")
         async with _session_scope(self._session) as (session, owns):
             if session.get_bind().dialect.name == "postgresql":
                 await session.execute(text("SELECT pg_advisory_xact_lock(4819021)"))
             today = datetime.now().date()
-            if any(row.date != today for row in records):
-                raise ValueError("Ожидалось расписание только на сегодня")
+            dates = {row.date for row in records if row.date >= today}
+            if not dates:
+                return 0
+            # The current sheet may truncate at exactly 30 rows. Larger exports have lifted that cap.
+            may_be_truncated = len(records) == 30
             rows = await session.scalars(
-                select(ShiftModel).where(ShiftModel.date == today).order_by(ShiftModel.id).with_for_update()
+                select(ShiftModel).where(ShiftModel.date.in_(dates)).order_by(ShiftModel.id).with_for_update()
             )
             now = datetime.now()
             pending = dict.fromkeys(row for row in records if future_slot(row.date, row.type, now))
@@ -399,8 +402,7 @@ class SqlAlchemyShiftRepository(ShiftRepository):
                 )
                 if record in pending:
                     del pending[record]
-                # ARRAY_CONSTRAIN caps the source at 30 rows, so a full page may be incomplete.
-                elif len(records) < 30 and shift.from_schedule and shift.assistant_id is None:
+                elif not may_be_truncated and shift.from_schedule and shift.assistant_id is None:
                     await session.delete(shift)
             for row in pending:
                 session.add(ShiftModel(
