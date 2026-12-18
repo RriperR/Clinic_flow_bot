@@ -66,8 +66,8 @@ class AdminSyncService:
                     weekday=row[3].strip(),
                     date=row_date,
                 )
-                await self.pairs.add(pair)
-                created += 1
+                if await self.pairs.add(pair):
+                    created += 1
             self._log_job_event("sync_pairs", "ok", f"new={created}")
             return created
         except Exception as exc:
@@ -82,7 +82,7 @@ class AdminSyncService:
             created = 0
             for row in rows:
                 id_value = row[0].strip() if row else ""
-                if not id_value.isdigit():
+                if not id_value.isdigit() or len(row) < 12 or row[1].strip().startswith("PWA · "):
                     continue
                 survey = Survey(
                     id=int(id_value),

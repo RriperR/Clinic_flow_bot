@@ -1,3 +1,4 @@
+import { ReviewSummary } from '../components/ReviewTools'
 import { useEffect, useState } from 'react'
 import { api, positions, type Employee, type Position, type Profile, request } from '../api'
 
@@ -46,6 +47,11 @@ function Summary({ worker }: { worker?:number }) {
   const filter = (key:Metric, col:'week'|'month') => data.rows.filter(row=>
     (range || row.day >= data.starts[col]) && row.metrics.includes(key))
   const rows = filter(metric,period)
+  const doctors = new Map<string,number>()
+  for (const row of filter('shifts',period)) {
+    const name = row.doctor?.trim() || 'Врач не указан'
+    doctors.set(name,(doctors.get(name)??0)+1)
+  }
   const start = range?.start ?? data.starts[period]
   const end = range?.end ?? data.today
 
@@ -85,6 +91,10 @@ function Summary({ worker }: { worker?:number }) {
     <small>Нажмите на число для детализации. Записи за сегодня учитываются сразу.</small>
     <h3>{metrics.find(([key])=>key===metric)?.[1]}</h3>
     <p>{display(start)} — {display(end)}</p>
+    {metric==='shifts' && doctors.size>0 && <details>
+      <summary>Смены по врачам ▾</summary>
+      {[...doctors].sort((a,b)=>b[1]-a[1]).map(([name,n])=><p key={name}>{name} · {n}</p>)}
+    </details>}
     {!rows.length && <p>За этот период таких смен нет.</p>}
     {rows.map(row=><article key={row.id}>
       <strong>{display(row.day)} · {row.type==='morning'?'Утро':row.type==='evening'?'Вечер':row.type || 'Смена'}</strong>
@@ -145,6 +155,7 @@ function Team({ profile, refresh }: Props) {
       <button className="link" disabled={busy} onClick={() => {setSelected(undefined); setMessage('')}}>← К списку</button>
       <h2>{selected.name}</h2>
       <Summary key={selected.id} worker={selected.id}/>
+      <ReviewSummary key={'review-'+selected.id} worker={selected.id}/>
       {profile.can_manage_roles && <fieldset disabled={busy}>
         <legend>Должности</legend>
         {(Object.keys(positions) as Position[]).map(role =>
@@ -174,6 +185,7 @@ export function Reports(props: Props) {
   return <div className="reports">
     <h1>Мой отчёт</h1>
     <Summary/>
+    <ReviewSummary/>
     {props.profile.can_view_team && <Team {...props}/>}
   </div>
 }

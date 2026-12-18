@@ -153,3 +153,48 @@ async def test_quiz_add_recipients(client):
     assert (await client.post("quizzes/1/assign", json={"workers": [2]})).status_code == 200
     assert (await client.post("quizzes/1/assign", json={"workers": [2]})).status_code == 409
     assert {r["worker"] for r in (await client.get("quizzes/results")).json()} == {1, 2}
+
+
+async def test_review_launch(client):
+    from datetime import timedelta
+
+    from app.domain.surveys.entities import Pair as ImportedPair
+    from app.infrastructure.db.models import Shift, WorkerRole
+
+    assert (await client.get("feedback/preview")).status_code == 403
+    yesterday = date.today() - timedelta(days=1)
+    async with repositories.async_session.begin() as db:
+        db.add_all(
+            [
+                Worker(id=3, full_name="В"),
+                Worker(id=4, full_name=" в "),
+                WorkerRole(worker_id=1, branch_id=1, role="head_nurse"),
+                WorkerRole(worker_id=3, branch_id=1, role="doctor"),
+            ]
+        )
+        for slot in ("morning", "evening"):
+            db.add(Shift(date=yesterday, assistant_id=1, doctor_name="В", type=slot))
+    preview = (await client.get("feedback/preview")).json()
+    assert preview["skipped"] == 2 and not preview["pairs"]
+    async with repositories.async_session.begin() as db:
+        (await db.get(Worker, 4)).full_name = "Г"
+    template = dict(title="Тест", questions=list("12345"), ratings=[True] * 4 + [False])
+    assert (await client.post("feedback/templates", json=template)).status_code == 200
+    assert (await client.post("feedback/templates", json=template)).status_code == 409
+    await repositories.SqlAlchemySurveyRepository().clear_all()
+    preview = (await client.get("feedback/preview")).json()
+    (pair,) = preview["pairs"]
+    (survey,) = preview["templates"]
+    body = dict(shifts=[pair["id"]], for_doctor=survey["id"], for_assistant=survey["id"])
+    assert (await client.post("feedback/assign", json=body)).json() == {"count": 2}
+    assert (await client.post("feedback/assign", json=body)).status_code == 409
+    assert not await repositories.SqlAlchemyPairRepository().add(
+        ImportedPair(subject="А", object="В", survey="Врач", date=yesterday, weekday="Monday")
+    )
+    assert not await repositories.SqlAlchemyPairRepository().list_ready_by_date(yesterday)
+    (review,) = (await client.get("feedback")).json()
+    reply = dict(survey_id=survey["id"], answers=["5", "4", "5", "3", "Спасибо"])
+    assert (await client.post(f"feedback/{review['id']}", json=reply)).status_code == 200
+    result = (await client.get("feedback/summary?worker_id=3")).json()
+    assert result["ratings"][0]["month"] == 5
+    assert result["comments"] == [dict(title=survey["title"], question="5", value="Спасибо")]

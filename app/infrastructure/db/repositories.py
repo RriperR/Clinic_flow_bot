@@ -280,7 +280,7 @@ class SqlAlchemySurveyRepository(SurveyRepository):
 
     async def clear_all(self) -> None:
         async with async_session() as session:
-            await session.execute(delete(SurveyModel))
+            await session.execute(delete(SurveyModel).where(SurveyModel.id >= 0))
             await session.commit()
 
     async def add(self, survey: SurveyEntity) -> None:
@@ -330,10 +330,17 @@ class SqlAlchemyPairRepository(PairRepository):
             await session.execute(stmt)
             await session.commit()
 
-    async def add(self, pair: PairEntity) -> None:
-        async with async_session() as session:
+    async def add(self, pair: PairEntity) -> bool:
+        async with async_session.begin() as session:
+            if session.get_bind().dialect.name == "postgresql":
+                await session.execute(text("SELECT pg_advisory_xact_lock(4819022)"))
+            exists = select(PairModel.id).where(
+                PairModel.subject == pair.subject, PairModel.object == pair.object, PairModel.date == pair.date
+            )
+            if await session.scalar(exists) is not None:
+                return False
             session.add(from_pair_entity(pair))
-            await session.commit()
+            return True
 
     async def clear_all(self) -> None:
         async with async_session() as session:
@@ -345,7 +352,7 @@ class SqlAlchemyAnswerRepository(AnswerRepository):
     async def save(self, answer: AnswerEntity, pair_id: int) -> bool:
         async with async_session.begin() as session:
             result = await session.execute(update(PairModel).where(
-                PairModel.id == pair_id, PairModel.status.in_(("ready", "in_progress")),
+                PairModel.id == pair_id, PairModel.status.in_(("ready", "in_progress", "web")),
                 PairModel.subject == answer.subject, PairModel.object == answer.object,
                 PairModel.date == answer.survey_date, PairModel.survey == answer.survey,
             ).values(status="done"))

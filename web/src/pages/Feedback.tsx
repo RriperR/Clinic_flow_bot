@@ -1,8 +1,9 @@
+import { ReviewLaunch } from '../components/ReviewTools'
 import { useEffect, useState } from 'react'
 import { ApiError, request } from '../api'
 
 type Survey = {
-  id:number; survey_id:number; colleague:string; title:string
+  day:string; id:number; survey_id:number; colleague:string; title:string
   questions:{text:string;rating:boolean}[]
 }
 
@@ -20,7 +21,8 @@ function Review({survey,done}:{survey:Survey;done:()=>void}) {
     } finally { setBusy(false) }
   }
   return <form className="summary feedback" onSubmit={e=>{e.preventDefault(); void submit()}}>
-    <h2>{survey.colleague}</h2><p>{survey.title}</p>
+    <h2>{survey.colleague}</h2><p>{survey.day.split('-').reverse().join('.')} · {survey.title}</p>
+    <small>Ответы хранятся с именем автора. В приложении коллега и руководство видят оценки и комментарии без подписи.</small>
     {survey.questions.map((q,i)=>{
       const update = (v:string)=>setAnswers(old=>old.map((a,j)=>i===j?v:a))
       return <fieldset key={i} disabled={busy}>
@@ -35,7 +37,7 @@ function Review({survey,done}:{survey:Survey;done:()=>void}) {
   </form>
 }
 
-export function Feedback() {
+export function Feedback({manager}:{manager:boolean}) {
   const [rows,setRows] = useState<Survey[]>()
   const [sent,setSent] = useState(false)
   const [failed,setFailed] = useState(false)
@@ -47,9 +49,10 @@ export function Feedback() {
   return <div className="workflow">
     <a className="link" href="#home">← Главная</a>
     <h1>Оценить коллегу</h1>
+    {manager && <ReviewLaunch refresh={load}/>}
     {sent && <p role="status">Спасибо! Оценка сохранена.</p>}
     {failed ? <button className="link" onClick={load}>Ошибка загрузки · Повторить</button> :
-      !rows ? <p>Загружаю анкеты…</p> : !rows.length ? <p>На сегодня нет открытых анкет.</p> :
+      !rows ? <p>Загружаю анкеты…</p> : !rows.length ? <p>Нет открытых анкет за сегодня и вчера.</p> :
       rows.map(s=><Review key={s.id} survey={s} done={()=>{
         setRows(old=>old?.filter(a=>a.id!==s.id))
         setSent(true)

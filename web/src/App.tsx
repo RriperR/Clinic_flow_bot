@@ -78,7 +78,7 @@ export function App() {
       <ShiftList shifts={profile.shifts}/>
     </>}
     {tab === 'instruments' && <Instruments/>}
-    {tab === 'feedback' && <Feedback/>}
+    {tab === 'feedback' && <Feedback manager={profile.can_view_team}/>}
     {tab === 'tests' && <Quizzes manager={profile.can_view_team}/>}
     {tab === 'knowledge' && <Knowledge edit={profile.can_view_team}/>}
     {tab === 'reports' && <Reports profile={profile} refresh={refresh}/>}
