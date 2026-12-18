@@ -82,7 +82,7 @@ class Survey(Base):
 
 class Answer(Base):
     __tablename__ = "answers"
-    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    id: Mapped[int] = mapped_column(BigInteger().with_variant(Integer, "sqlite"), primary_key=True, autoincrement=True)
     subject: Mapped[str | None] = mapped_column(Text)
     object: Mapped[str | None] = mapped_column(Text)
     survey: Mapped[str | None] = mapped_column(Text)

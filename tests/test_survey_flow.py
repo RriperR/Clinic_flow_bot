@@ -8,8 +8,9 @@ class FakeAnswerRepository:
     def __init__(self):
         self.saved = []
 
-    async def save(self, answer):
+    async def save(self, answer, pair_id):
         self.saved.append(answer)
+        return True
 
 
 class FakePairRepository:

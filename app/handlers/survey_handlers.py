@@ -137,7 +137,6 @@ def create_survey_router(survey_service: SurveyFlowService) -> Router:
             survey = data.get("survey")
             try:
                 await survey_service.save_answers(pair, survey, data.get("answers"))
-                await survey_service.mark_pair_status(pair.id, "done")
             except Exception as exc:
                 logger.error("Failed to save answers for pair %s: %s", pair.id, exc)
 

@@ -320,7 +320,7 @@ class SqlAlchemyPairRepository(PairRepository):
 
     async def update_status(self, pair_id: int, status: str) -> None:
         async with async_session() as session:
-            stmt = update(PairModel).where(PairModel.id == pair_id).values(status=status)
+            stmt = update(PairModel).where(PairModel.id == pair_id, PairModel.status != "done").values(status=status)
             await session.execute(stmt)
             await session.commit()
 
@@ -342,10 +342,17 @@ class SqlAlchemyPairRepository(PairRepository):
 
 
 class SqlAlchemyAnswerRepository(AnswerRepository):
-    async def save(self, answer: AnswerEntity) -> None:
-        async with async_session() as session:
+    async def save(self, answer: AnswerEntity, pair_id: int) -> bool:
+        async with async_session.begin() as session:
+            result = await session.execute(update(PairModel).where(
+                PairModel.id == pair_id, PairModel.status.in_(("ready", "in_progress")),
+                PairModel.subject == answer.subject, PairModel.object == answer.object,
+                PairModel.date == answer.survey_date, PairModel.survey == answer.survey,
+            ).values(status="done"))
+            if not result.rowcount:
+                return False
             session.add(from_answer_entity(answer))
-            await session.commit()
+            return True
 
     async def list_all(self):
         async with async_session() as session:

@@ -172,3 +172,20 @@ nav [aria-current] svg { background:var(--mint); stroke-width:2.2 }
 .quizzes fieldset { min-width:0 }
 .quizzes textarea,.quizzes fieldset input[type=text] { font:inherit; width:100%; min-width:0; height:auto; padding:10px; border:1px solid var(--line); border-radius:10px }
 .quizzes input[type=radio],.quizzes input[type=checkbox] { flex-shrink:0 }
+.work-links { margin:18px 0; background:white; border-radius:18px; padding:0 16px }
+.work-links a { min-height:58px; display:flex; align-items:center; gap:12px; font-weight:600 }
+.work-links a + a { border-top:1px solid var(--line) }
+.work-links svg { color:var(--teal); width:21px }
+.work-links svg:last-child { margin-left:auto; width:18px }
+.workflow,.assistant { overflow-wrap:anywhere }
+.workflow h1,.workflow p,.workflow .heading,.assistant { margin:14px 0 }
+.workflow .choice { padding:12px 0 }
+.workflow small,.assistant small { display:block; font-weight:400; margin:4px 0 }
+.workflow details { margin-bottom:10px; padding-block:6px }
+.workflow .primary,.assistant .primary { margin:16px 0 }
+.workflow fieldset { border:none; margin:20px 0; padding:0; min-width:0 }
+.workflow legend { margin-bottom:8px }
+.feedback textarea { font:inherit; width:100%; min-height:84px; border:1px solid var(--line); padding:10px; border-radius:12px }
+.rating,.photos { display:flex; gap:8px }
+.rating button { flex:1; background:var(--bg); border-radius:12px; color:var(--teal) }
+.rating [aria-pressed=true] { background:var(--teal); color:white }

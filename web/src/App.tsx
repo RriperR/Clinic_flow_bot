@@ -1,3 +1,4 @@
+import { Feedback } from './pages/Feedback'
 import { Quizzes } from './pages/Quizzes'
 import { useEffect, useState } from 'react'
 import { BarChart3, BookOpen, CalendarDays, House, UserRound, WifiOff } from 'lucide-react'
@@ -22,6 +23,7 @@ const tabs = [
 ]
 
 function currentTab() {
+  if (location.hash === '#feedback') return 'feedback'
   if (location.hash === '#tests') return 'tests'
   if (location.hash === '#directory') return 'directory'
   return tabs.find(tab => '#' + tab.id === location.hash)?.id ?? 'home'
@@ -64,6 +66,7 @@ export function App() {
       <p className="role">Ближайшие смены по графику</p>
       <ShiftList shifts={profile.shifts}/>
     </>}
+    {tab === 'feedback' && <Feedback/>}
     {tab === 'tests' && <Quizzes manager={profile.can_view_team}/>}
     {tab === 'knowledge' && <Knowledge edit={profile.can_view_team}/>}
     {tab === 'reports' && <Reports profile={profile} refresh={refresh}/>}

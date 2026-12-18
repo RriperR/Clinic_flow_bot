@@ -46,7 +46,7 @@ class SurveyFlowService:
     async def get_survey(self, name: str):
         return await self.surveys.get_by_name(name)
 
-    async def save_answers(self, pair: Pair, survey, answers: list[str]) -> None:
+    async def save_answers(self, pair: Pair, survey, answers: list[str]) -> bool:
         now = datetime.now()
         a1, a2, a3, a4, a5 = answers
 
@@ -68,4 +68,4 @@ class SurveyFlowService:
             answer5=a5,
         )
 
-        await self.answers.save(new_answer)
+        return await self.answers.save(new_answer, pair.id)
