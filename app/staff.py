@@ -5,10 +5,11 @@ from pydantic import BaseModel
 from sqlalchemy import delete, select, text
 
 from app.application.registration.phone import normalize_phone
+from app.application.reports.actual import period_starts
 from app.config import BotSettings
 from app.domain.workers.roles import ASSISTANT_POSITIONS, MAIN_BRANCH, Position
 from app.infrastructure.db.models import AdminUser, Shift, Worker, WorkerRole
-from app.infrastructure.db.reports import reports_for_staff
+from app.infrastructure.db.reports import report_details, reports_for_staff
 from app.web_auth import current_employee
 
 router = APIRouter(prefix="/api/staff")
@@ -60,6 +61,25 @@ async def list_staff(employee=employee_dependency):
         }
         for worker in workers
     ]
+
+
+@router.get("/report")
+async def shift_report(
+    start: date | None = None, end: date | None = None, worker_id: int | None = None, employee=employee_dependency
+):
+    db, actor = employee
+    if worker_id is not None and worker_id != actor.id:
+        if not (await access(db, actor))["can_view_team"]:
+            raise HTTPException(403)
+        if not await db.get(Worker, worker_id):
+            raise HTTPException(404)
+    today = date.today()
+    starts = period_starts(today)
+    if (start is None) != (end is None) or (start and end and start > end):
+        raise HTTPException(422)
+    rows = await report_details(db, actor.id if worker_id is None else worker_id,
+                                start or min(starts.values()), min(end or today, today))
+    return {"today": today, "starts": starts, "rows": rows}
 
 
 @router.post("/{worker_id}/roles")

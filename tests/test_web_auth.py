@@ -75,7 +75,13 @@ async def login_scenario(monkeypatch):
         assert [shift["doctor"] for shift in profile.json()["shifts"]] == ["Свой"]
         assert not {"phone", "chat_id"} & profile.json().keys()
         assert profile.json()["report"]["given_week"] == 0
-        assert profile.json()["week"] == 1
+        assert profile.json()["week"] == 1 + int(date.today().weekday() > 0)
+        url = "https://clinic.test/api/staff/report"
+        params = {"start": str(date.today()), "end": str(date.today())}
+        details = (await client.get(url, params=params)).json()
+        assert [row["id"] for row in details["rows"]] == [1]
+        assert (await client.get(url, params={"worker_id": 3})).status_code == 403
+        assert (await client.get(url, params={"start": "2026-03-01", "end": "2026-02-01"})).status_code == 422
         quizzes = "https://clinic.test/api/quizzes"
         knowledge = "https://clinic.test/api/knowledge"
         launch = {
@@ -99,6 +105,8 @@ async def login_scenario(monkeypatch):
         async with sessions.begin() as db:
             await db.delete(await db.get(AdminUser, 1))
         nurse = (await client.get("me")).json()
+        other = (await client.get(url, params={**params, "worker_id": 3})).json()
+        assert [row["id"] for row in other["rows"]] == [2]
         assert nurse["roles"] == ["head_nurse"]
         assert nurse["can_take_shifts"] and nurse["can_view_team"] and not nurse["can_manage_roles"]
         assert (await client.post(team + "/3/roles", json=roles)).status_code == 403
