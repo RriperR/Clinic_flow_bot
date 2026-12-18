@@ -1,5 +1,5 @@
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import date, datetime, time
 from enum import StrEnum
 
 SHIFT_DATE_FORMAT = "%d.%m.%Y"
@@ -36,3 +36,8 @@ def parse_shift_date(value: date | str) -> date:
 
 def parse_shift_type(value: str | ShiftType) -> ShiftType:
     return value if isinstance(value, ShiftType) else ShiftType(value)
+
+
+def future_slot(day: date, slot: str, now: datetime) -> bool:
+    starts = {ShiftType.MORNING: time(7, 30), ShiftType.EVENING: time(14)}
+    return slot in starts and datetime.combine(day, starts[slot]) > now

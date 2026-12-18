@@ -3,7 +3,6 @@ from datetime import date, datetime, timedelta
 
 from app.application.admin.ports import AdminSyncGateway
 from app.application.knowledge_base.use_case import KnowledgeBaseService
-from app.application.shifts.use_case import detect_shift_type
 from app.domain.entities import Pair, Survey
 from app.domain.repositories import (
     AnswerRepository,
@@ -110,51 +109,30 @@ class AdminSyncService:
     async def sync_shifts(self) -> int:
         self._log_job_event("sync_shifts", "start")
         try:
-            rows = self.gateway.read_shifts()
+            rows = await asyncio.to_thread(self.gateway.read_shifts)
             schedule: list[ShiftImportRow] = []
-            for row in rows:
-                if len(row) < 7:
+            for number, row in enumerate(rows, start=2):
+                fields = [cell.strip() for cell in row[1:7]]
+                if not any(fields):
                     continue
-                shift_code = row[1].strip()
-                date_str = row[2].strip()
-                doctor_name = row[3].strip()
-                assistant_planned = row[4].strip()
-                speciality = row[5].strip()
-                cabinet = row[6].strip()
-                if shift_code == "1":
-                    shift_type = "morning"
-                elif shift_code == "2":
-                    shift_type = "evening"
-                else:
-                    continue
-                if not doctor_name or not date_str:
-                    continue
+                code, day, doctor, planned, speciality, cabinet = (fields + [""] * 6)[:6]
+                slot = {"1": "morning", "2": "evening"}.get(code)
+                if not slot or not doctor or any(cell.startswith("#") for cell in fields):
+                    raise ValueError(f"Ошибка расписания в строке {number}")
                 try:
-                    shift_date = parse_shift_date(date_str)
-                except ValueError:
-                    continue
-                now = datetime.now()
-                if shift_date < now.date() or (
-                    shift_date == now.date() and now.hour >= 14 and
-                    (shift_type == "morning" or detect_shift_type(now.hour, now.minute) is None)
-                ):
-                    continue
-                if assistant_planned == "-----------":
-                    assistant_planned = ""
-                schedule.append(
-                    ShiftImportRow(
-                        doctor_name=doctor_name,
-                        date=shift_date,
-                        type=shift_type,
-                        scheduled_assistant_name=assistant_planned or None,
-                        speciality=speciality or None,
-                        cabinet=cabinet or None,
-                    )
-                )
-            if schedule:
-                await self.shifts.bulk_insert(schedule)
-            self._log_job_event("sync_shifts", "ok", f"rows={len(schedule)}")
-            return len(schedule)
+                    shift_date = parse_shift_date(day)
+                except ValueError as exc:
+                    raise ValueError(f"Ошибка даты в строке {number}") from exc
+                schedule.append(ShiftImportRow(
+                    doctor_name=doctor, date=shift_date, type=slot,
+                    scheduled_assistant_name=None if planned == "-----------" else planned or None,
+                    speciality=speciality, cabinet=cabinet,
+                ))
+            if not schedule:
+                raise ValueError("Пустое расписание. Импорт пропущен")
+            count = await self.shifts.sync_schedule(schedule)
+            self._log_job_event("sync_shifts", "ok", f"rows={count}")
+            return count
         except Exception as exc:
             self._log_job_event("sync_shifts", "error", f"{type(exc).__name__}: {exc}")
             raise

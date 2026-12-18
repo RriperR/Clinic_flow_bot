@@ -102,7 +102,7 @@ class Answer(Base):
 
 class Shift(Base):
     __tablename__ = "shifts"
-    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    id: Mapped[int] = mapped_column(BigInteger().with_variant(Integer, "sqlite"), primary_key=True, autoincrement=True)
     assistant_id: Mapped[int | None] = mapped_column(BigInteger)
     doctor_name: Mapped[str | None] = mapped_column(Text)
     date: Mapped[dt.date | None] = mapped_column(Date)
@@ -111,6 +111,7 @@ class Shift(Base):
     speciality: Mapped[str | None] = mapped_column(Text)
     cabinet: Mapped[str | None] = mapped_column(Text)
     assistant_name: Mapped[str | None] = mapped_column(Text)
+    from_schedule: Mapped[bool] = mapped_column(Boolean, default=False)
     manual: Mapped[bool | None] = mapped_column(Boolean, default=False)
 
     # Один ассистент — не больше одной смены в слоте (дата + тип).

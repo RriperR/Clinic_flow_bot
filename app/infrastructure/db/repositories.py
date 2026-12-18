@@ -1,5 +1,5 @@
 from contextlib import asynccontextmanager
-from datetime import date as date_cls
+from datetime import date as date_cls, datetime
 
 from sqlalchemy import delete, or_, select, text, update
 from sqlalchemy.exc import IntegrityError
@@ -32,7 +32,7 @@ from app.domain.repositories import (
     SurveyRepository,
     WorkerRepository,
 )
-from app.domain.shifts.value_objects import ShiftImportRow
+from app.domain.shifts.value_objects import future_slot, ShiftImportRow
 from app.domain.workers.roles import MAIN_BRANCH
 from app.infrastructure.db.mappers import (
     from_admin_entity,
@@ -373,52 +373,40 @@ class SqlAlchemyShiftRepository(ShiftRepository):
             if owns:
                 await session.commit()
 
-    async def bulk_insert(self, records: list[ShiftImportRow]) -> None:
-        # Идемпотентность: повторный импорт того же расписания не плодит дубли.
-        # Идентичность планового слота — кортеж его полей. Существующие ключи
-        # грузим одним запросом по затронутым датам и сравниваем в Python, где
-        # None == None (SQL `= NULL` для этого не годится), заодно отсекая
-        # дубли внутри самого батча.
+    async def sync_schedule(self, records: list[ShiftImportRow]) -> int:
+        """Reconcile a complete sheet snapshot, keeping local and occupied slots."""
         if not records:
-            return
+            raise ValueError("Empty schedule")
         async with _session_scope(self._session) as (session, owns):
-            dates = {row.date for row in records}
-            existing_rows = await session.execute(
-                select(
-                    ShiftModel.doctor_name,
-                    ShiftModel.date,
-                    ShiftModel.type,
-                    ShiftModel.scheduled_assistant_name,
-                    ShiftModel.speciality,
-                    ShiftModel.cabinet,
-                ).where(ShiftModel.manual.is_(False), ShiftModel.date.in_(dates))
+            if session.get_bind().dialect.name == "postgresql":
+                await session.execute(text("SELECT pg_advisory_xact_lock(4819021)"))
+            rows = await session.scalars(
+                select(ShiftModel).where(ShiftModel.date >= date_cls.today()).order_by(ShiftModel.id).with_for_update()
             )
-            seen = {tuple(row) for row in existing_rows.all()}
-            for row in records:
-                key = (
-                    row.doctor_name,
-                    row.date,
-                    str(row.type),
-                    row.scheduled_assistant_name,
-                    row.speciality,
-                    row.cabinet,
-                )
-                if key in seen:
+            now = datetime.now()
+            pending = dict.fromkeys(row for row in records if future_slot(row.date, row.type, now))
+            count = len(pending)
+            for shift in rows:
+                if not future_slot(shift.date, shift.type, now) or shift.manual:
                     continue
-                seen.add(key)
-                session.add(
-                    ShiftModel(
-                        doctor_name=row.doctor_name,
-                        date=row.date,
-                        type=str(row.type),
-                        scheduled_assistant_name=row.scheduled_assistant_name,
-                        speciality=row.speciality,
-                        cabinet=row.cabinet,
-                        manual=False,
-                    )
+                record = ShiftImportRow(
+                    doctor_name=shift.doctor_name, date=shift.date, type=shift.type,
+                    scheduled_assistant_name=shift.scheduled_assistant_name,
+                    speciality=shift.speciality or "", cabinet=shift.cabinet or "",
                 )
+                if record in pending:
+                    del pending[record]
+                elif shift.from_schedule and shift.assistant_id is None:
+                    await session.delete(shift)
+            for row in pending:
+                session.add(ShiftModel(
+                    doctor_name=row.doctor_name, date=row.date, type=str(row.type),
+                    scheduled_assistant_name=row.scheduled_assistant_name,
+                    speciality=row.speciality, cabinet=row.cabinet, manual=False, from_schedule=True,
+                ))
             if owns:
                 await session.commit()
+            return count
 
     async def get_by_id(self, shift_id: int) -> ShiftEntity | None:
         async with _session_scope(self._session) as (session, _):
