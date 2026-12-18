@@ -655,6 +655,26 @@ class SqlAlchemyInstrumentRepository(InstrumentRepository):
 
 
 class SqlAlchemyInstrumentMoveRepository(InstrumentMoveRepository):
+    async def transfer(self, move: InstrumentMoveEntity, photos: tuple[int, bytes, bytes] | None) -> bool:
+        from app.infrastructure.db.models import MovePhotos
+
+        async with async_session.begin() as session:
+            item = await session.get(InstrumentModel, move.instrument_id, with_for_update=True)
+            if not item or not item.is_active or item.cabinet_id != move.from_cabinet_id:
+                return False
+            for key in (move.from_cabinet_id, move.to_cabinet_id):
+                cabinet = await session.get(CabinetModel, key)
+                if not cabinet or not cabinet.is_active:
+                    return False
+            item.cabinet_id = move.to_cabinet_id
+            row = from_instrument_move_entity(move)
+            session.add(row)
+            if photos:
+                await session.flush()
+                actor, before, after = photos
+                session.add(MovePhotos(move_id=row.id, worker_id=actor, before=before, after=after))
+            return True
+
     async def add(self, move: InstrumentMoveEntity) -> None:
         async with async_session() as session:
             session.add(from_instrument_move_entity(move))

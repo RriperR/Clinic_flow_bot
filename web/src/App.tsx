@@ -1,3 +1,4 @@
+import { Instruments } from './pages/Instruments'
 import { Feedback } from './pages/Feedback'
 import { Quizzes } from './pages/Quizzes'
 import { useEffect, useState } from 'react'
@@ -24,6 +25,7 @@ const tabs = [
 
 function currentTab() {
   if (location.hash === '#feedback') return 'feedback'
+  if (location.hash === '#instruments') return 'instruments'
   if (location.hash === '#tests') return 'tests'
   if (location.hash === '#directory') return 'directory'
   return tabs.find(tab => '#' + tab.id === location.hash)?.id ?? 'home'
@@ -67,6 +69,7 @@ export function App() {
       <ShiftList shifts={profile.shifts}/>
     </>}
     {tab === 'feedback' && <Feedback/>}
+    {tab === 'instruments' && <Instruments/>}
     {tab === 'tests' && <Quizzes manager={profile.can_view_team}/>}
     {tab === 'knowledge' && <Knowledge edit={profile.can_view_team}/>}
     {tab === 'reports' && <Reports profile={profile} refresh={refresh}/>}

@@ -52,6 +52,7 @@ class InstrumentTransferService:
         before_photo_id: str,
         after_photo_id: str,
         moved_by_chat_id: str,
+        photos: tuple[int, bytes, bytes] | None = None,
     ) -> bool:
         if from_cabinet_id == to_cabinet_id:
             return False
@@ -77,10 +78,6 @@ class InstrumentTransferService:
         if not allowed:
             return False
 
-        updated = await self.instruments.update_cabinet(instrument_id, to_cabinet_id)
-        if not updated:
-            return False
-
         moved_at = datetime.now()
         move = InstrumentMove(
             instrument_id=instrument_id,
@@ -91,5 +88,4 @@ class InstrumentTransferService:
             moved_by_chat_id=moved_by_chat_id,
             moved_at=moved_at,
         )
-        await self.moves.add(move)
-        return True
+        return await self.moves.transfer(move, photos)

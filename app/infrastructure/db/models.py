@@ -136,7 +136,7 @@ class Instrument(Base):
 
 class InstrumentMove(Base):
     __tablename__ = "instrument_moves"
-    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    id: Mapped[int] = mapped_column(BigInteger().with_variant(Integer, "sqlite"), primary_key=True, autoincrement=True)
     instrument_id: Mapped[int | None] = mapped_column(BigInteger)
     from_cabinet_id: Mapped[int | None] = mapped_column(BigInteger)
     to_cabinet_id: Mapped[int | None] = mapped_column(BigInteger)
@@ -260,3 +260,11 @@ class Attempt(Base):
     answers: Mapped[list] = mapped_column(JSON)
     score: Mapped[int | None]
     version: Mapped[int] = mapped_column(default=0)
+
+
+class MovePhotos(Base):
+    __tablename__ = "move_photos"
+    move_id: Mapped[int] = mapped_column(ForeignKey("instrument_moves.id", ondelete="CASCADE"), primary_key=True)
+    worker_id: Mapped[int] = mapped_column(ForeignKey("workers.id"))
+    before: Mapped[bytes]
+    after: Mapped[bytes]

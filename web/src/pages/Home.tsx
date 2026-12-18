@@ -1,4 +1,4 @@
-import { ArrowUpRight, MessageSquareText, CalendarDays, CalendarRange } from 'lucide-react'
+import { ArrowUpRight, MessageSquareText, PackageOpen, CalendarDays, CalendarRange } from 'lucide-react'
 import type { Profile } from '../api'
 import { NextShift, ShiftList } from '../components/Shifts'
 
@@ -13,6 +13,7 @@ export function Home({ data }: { data: Profile }) {
     </div>
     <div className="work-links">
       <a href="#feedback"><MessageSquareText/>Оценить коллегу<ArrowUpRight/></a>
+      <a href="#instruments"><PackageOpen/>Инструменты<ArrowUpRight/></a>
     </div>
     {data.shifts.length > 1 && <>
       <div className="heading"><h2>Дальше по графику</h2>

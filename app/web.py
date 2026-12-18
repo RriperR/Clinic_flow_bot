@@ -7,7 +7,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from app import staff, web_assistant, web_feedback, web_knowledge, web_quizzes, web_shifts
+from app import staff, web_assistant, web_feedback, web_instruments, web_knowledge, web_quizzes, web_shifts
 from app.web_auth import router
 
 app = FastAPI(title="Clinic Flow")
@@ -16,6 +16,7 @@ app = FastAPI(title="Clinic Flow")
 app.include_router(router)
 app.include_router(staff.router)
 app.include_router(web_feedback.router)
+app.include_router(web_instruments.router)
 app.include_router(web_assistant.router)
 app.include_router(web_knowledge.router)
 app.include_router(web_shifts.router)

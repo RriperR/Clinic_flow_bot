@@ -29,7 +29,8 @@ class FakeInstrumentRepository:
 
 
 class FakeMoveRepository:
-    def __init__(self):
+    def __init__(self, instrument):
+        self.instrument = instrument
         self.moves: list[InstrumentMove] = []
 
     async def get_last_for_instrument(self, instrument_id: int):
@@ -38,15 +39,17 @@ class FakeMoveRepository:
                 return move
         return None
 
-    async def add(self, move: InstrumentMove) -> None:
+    async def transfer(self, move: InstrumentMove, photos) -> bool:
+        self.instrument.cabinet_id = move.to_cabinet_id
         self.moves.append(move)
+        return True
 
 
 async def test_transfer_from_sterilization_updates_cabinet_and_records_move() -> None:
     source = Cabinet(id=1, name="Cabinet", is_active=True)
     sterilization = Cabinet(id=2, name=InstrumentTransferService.STERILIZATION_CABINET_NAME, is_active=True)
     instrument = Instrument(id=10, name="Probe", cabinet_id=source.id, is_active=True)
-    moves = FakeMoveRepository()
+    moves = FakeMoveRepository(instrument)
     service = InstrumentTransferService(
         FakeCabinetRepository([source, sterilization]),
         FakeInstrumentRepository([instrument]),
