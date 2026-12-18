@@ -28,14 +28,23 @@ async def test_bad_sheet_does_not_replace_schedule(bad):
     repo.sync_schedule.assert_not_awaited()
 
 
-async def test_sync_schedule():
+async def test_sync_schedule(monkeypatch):
+    from app.infrastructure.db import repositories
+
+    class Morning(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(2026, 12, 18, 6)
+
+    monkeypatch.setattr(repositories, "datetime", Morning)
     engine = create_async_engine("sqlite+aiosqlite://")
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
-    day = date.today() + timedelta(days=1)
+    day = Morning.now().date()
     async with async_sessionmaker(engine)() as db:
         repo = SqlAlchemyShiftRepository(db)
         db.add_all([
+            Shift(id=5, date=day + timedelta(days=1), type="morning", doctor_name="Завтра", from_schedule=True),
             Shift(id=1, date=day, type="morning", doctor_name="Админ"),
             Shift(id=2, date=day, type="morning", doctor_name="Ручная", manual=True),
             Shift(id=3, date=day, type="morning", doctor_name="Занято", from_schedule=True, assistant_id=99),
@@ -48,8 +57,10 @@ async def test_sync_schedule():
         await repo.sync_schedule([changed])
         await repo.sync_schedule([changed])
         result = (await db.scalars(select(Shift).order_by(Shift.id))).all()
-        assert [s.doctor_name for s in result] == ["Админ", "Ручная", "Занято", "Вчера", "В"]
+        assert [s.doctor_name for s in result] == ["Админ", "Ручная", "Занято", "Вчера", "Завтра", "В"]
         assert result[-1].cabinet == "3" and result[-1].scheduled_assistant_name == "Елена"
-        await repo.sync_schedule([ShiftImportRow("Вчера", day - timedelta(days=2), "morning")])
-        assert len((await db.scalars(select(Shift))).all()) == 4
+        with pytest.raises(ValueError):
+            await repo.sync_schedule([ShiftImportRow("Вчера", day - timedelta(days=2), "morning")])
+        await repo.sync_schedule([first] * 30)
+        assert len((await db.scalars(select(Shift))).all()) == 7
     await engine.dispose()

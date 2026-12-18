@@ -374,14 +374,17 @@ class SqlAlchemyShiftRepository(ShiftRepository):
                 await session.commit()
 
     async def sync_schedule(self, records: list[ShiftImportRow]) -> int:
-        """Reconcile a complete sheet snapshot, keeping local and occupied slots."""
+        """Only reconcile today's unstarted slots from the daily sheet."""
         if not records:
             raise ValueError("Empty schedule")
         async with _session_scope(self._session) as (session, owns):
             if session.get_bind().dialect.name == "postgresql":
                 await session.execute(text("SELECT pg_advisory_xact_lock(4819021)"))
+            today = datetime.now().date()
+            if any(row.date != today for row in records):
+                raise ValueError("Ожидалось расписание только на сегодня")
             rows = await session.scalars(
-                select(ShiftModel).where(ShiftModel.date >= date_cls.today()).order_by(ShiftModel.id).with_for_update()
+                select(ShiftModel).where(ShiftModel.date == today).order_by(ShiftModel.id).with_for_update()
             )
             now = datetime.now()
             pending = dict.fromkeys(row for row in records if future_slot(row.date, row.type, now))
@@ -396,7 +399,8 @@ class SqlAlchemyShiftRepository(ShiftRepository):
                 )
                 if record in pending:
                     del pending[record]
-                elif shift.from_schedule and shift.assistant_id is None:
+                # ARRAY_CONSTRAIN caps the source at 30 rows, so a full page may be incomplete.
+                elif len(records) < 30 and shift.from_schedule and shift.assistant_id is None:
                     await session.delete(shift)
             for row in pending:
                 session.add(ShiftModel(
