@@ -203,3 +203,28 @@ async def test_doctor_schedule():
         db.add_all([Worker(id=3, full_name="Иван Петров"), WorkerRole(worker_id=3, branch_id=1, role="doctor")])
         assert not await upcoming(db, doctor, ["doctor"])
     await engine.dispose()
+
+
+async def test_personal_assistant_plan():
+    from app.staff import upcoming
+
+    engine = create_async_engine("sqlite+aiosqlite://")
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+    async with async_sessionmaker(engine)() as db:
+        worker = Worker(id=1, full_name="Анна Иванова")
+        day = date.today() + timedelta(days=1)
+        db.add_all([
+            worker, Worker(id=2, full_name="Вера"),
+            Shift(id=1, date=day, scheduled_assistant_name=" анна  ИВАНОВА ", cabinet="3", doctor_name="Врач"),
+            Shift(id=2, date=day, scheduled_assistant_name="Вера"),
+            Shift(id=3, date=day, scheduled_assistant_name=worker.full_name, assistant_id=2),
+            Shift(id=4, date=day, scheduled_assistant_name=worker.full_name, assistant_id=1),
+        ])
+        for role in ("assistant", "head_nurse"):
+            rows = await upcoming(db, worker, [role])
+            assert [(r["id"], r["status"]) for r in rows] == [(1, "planned"), (3, "covered"), (4, "signed")]
+            assert rows[0]["room"] == "3" and rows[0]["doctor"] == "Врач"
+        db.add(Worker(id=3, full_name=worker.full_name))
+        assert [r["id"] for r in await upcoming(db, worker, ["assistant"])] == [4]
+    await engine.dispose()

@@ -14,6 +14,12 @@ function Slot({ type }: Pick<Shift, 'type'>) {
   return <><Clock3/>Смена</>
 }
 
+const statuses = {
+  planned: 'По графику',
+  signed: 'Вы записаны',
+  covered: 'Записан другой ассистент',
+}
+
 function Team({ team }: { team: NonNullable<Shift['team']> }) {
   return <>
     <strong>{team.actual ? 'Записан ассистент · ' + team.actual : 'Пока никто не записался'}</strong>
@@ -30,6 +36,7 @@ export function NextShift({ shift }: { shift?: Shift }) {
       <div className="assignment">
         {shift.team ? <Team team={shift.team}/> :
           <strong><Stethoscope/>{shift.doctor || 'Врач не указан'}</strong>}
+        {shift.status && <span>{statuses[shift.status]}</span>}
         <span><DoorOpen/>{shift.room ? 'Кабинет ' + shift.room : 'Кабинет уточняется'}</span>
       </div>
     </> : <h2>Пока нет смен</h2>}
@@ -45,6 +52,7 @@ export function ShiftList({ shifts }: { shifts: Shift[] }) {
       </time>
       <div className="doctor">
         {item.team ? <Team team={item.team}/> : <strong>{item.doctor || 'Врач не указан'}</strong>}
+        {item.status && <small className="shift-status">{statuses[item.status]}</small>}
         <small>{item.room ? 'Кабинет ' + item.room : 'Кабинет уточняется'}</small>
       </div>
       <span className={'slot ' + (item.type || '')}><Slot type={item.type}/></span>

@@ -111,18 +111,25 @@ async def upcoming(db, worker, roles):
         if [key for key, label in doctors if schedule_name(label) == name] != [worker.id]:
             name = ""
 
+    plan_name = schedule_name(worker.full_name) if set(roles).intersection(ASSISTANT_POSITIONS) else ""
+    if plan_name:
+        roster = await db.execute(select(Worker.id, Worker.full_name))
+        if [key for key, label in roster if schedule_name(label) == plan_name] != [worker.id]:
+            plan_name = ""
+
     stmt = (
         select(Shift, Worker.full_name)
         .outerjoin(Worker, Worker.id == Shift.assistant_id)
         .where(Shift.date >= date.today())
         .order_by(Shift.date, Shift.type.desc(), Shift.id)
     )
-    if not name:
+    if not name and not plan_name:
         stmt = stmt.where(Shift.assistant_id == worker.id).limit(10)
     result = []
     for shift, assistant in await db.execute(stmt):
         as_doctor = bool(name and schedule_name(shift.doctor_name) == name)
-        if not as_doctor and shift.assistant_id != worker.id:
+        planned = bool(plan_name and schedule_name(shift.scheduled_assistant_name) == plan_name)
+        if not as_doctor and not planned and shift.assistant_id != worker.id:
             continue
         item = dict(id=shift.id, doctor=shift.doctor_name, room=shift.cabinet, day=shift.date, type=shift.type)
         if as_doctor:
@@ -131,6 +138,10 @@ async def upcoming(db, worker, roles):
                 "actual": (assistant or shift.assistant_name or "Имя не указано")
                 if shift.assistant_id is not None else None,
             }
+        elif shift.assistant_id == worker.id:
+            item["status"] = "signed"
+        else:
+            item["status"] = "planned" if shift.assistant_id is None else "covered"
         result.append(item)
         if len(result) == 10:
             break
