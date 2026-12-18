@@ -27,6 +27,7 @@ export function ProfilePage({ user, installation, logout }: Props) {
       <div><h2>{user.name || 'Сотрудник'}</h2><p>{user.role}</p></div>
     </article>
     {user.can_view_team && <a className="primary" href="#directory">Управление сотрудниками</a>}
+    {user.can_manage_roles && <a className="choice admin-link" href="#admin">Администраторы, кабинеты и инструменты →</a>}
     {installation.installed ? <p>Приложение установлено</p> :
       installation.install ? <button className="primary" onClick={installation.install}><Download/>Установить Clinic Flow</button> :
         <details>

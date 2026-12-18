@@ -1,3 +1,4 @@
+import { Admin } from './pages/Admin'
 import { DemoPicker, switchProfile, useDemo } from './components/Demo'
 import { Instruments } from './pages/Instruments'
 import { Feedback } from './pages/Feedback'
@@ -25,6 +26,7 @@ const tabs = [
 ]
 
 function currentTab() {
+  if (location.hash === '#admin') return 'admin'
   if (location.hash === '#feedback') return 'feedback'
   if (location.hash === '#instruments') return 'instruments'
   if (location.hash === '#tests') return 'tests'
@@ -63,6 +65,7 @@ export function App() {
     </header>
     <DemoPicker demo={demo}/>
     {notice}
+    {tab === 'admin' && (profile.can_manage_roles ? <Admin/> : <Home data={profile}/>)}
     {tab === 'directory' && profile.can_view_team && <Directory admin={profile.can_manage_roles}/>}
     {(tab === 'home' || (tab === 'directory' && !profile.can_view_team)) && <Home data={profile}/>}
     {tab === 'shifts' && <>

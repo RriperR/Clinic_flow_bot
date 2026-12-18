@@ -29,7 +29,7 @@ class Base(AsyncAttrs, DeclarativeBase):
 
 class AdminUser(Base):
     __tablename__ = "admins"
-    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    id: Mapped[int] = mapped_column(BigInteger().with_variant(Integer, "sqlite"), primary_key=True, autoincrement=True)
     chat_id: Mapped[str] = mapped_column(String(31), unique=True, nullable=False)
     added_at: Mapped[dt.datetime | None] = mapped_column(DateTime)
 
@@ -55,7 +55,7 @@ class Worker(Base):
 
 class Pair(Base):
     __tablename__ = "pairs"
-    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    id: Mapped[int] = mapped_column(BigInteger().with_variant(Integer, "sqlite"), primary_key=True, autoincrement=True)
     subject: Mapped[str | None] = mapped_column(Text)
     object: Mapped[str | None] = mapped_column(Text)
     survey: Mapped[str | None] = mapped_column(Text)
@@ -66,7 +66,7 @@ class Pair(Base):
 
 class Survey(Base):
     __tablename__ = "surveys"
-    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    id: Mapped[int] = mapped_column(BigInteger().with_variant(Integer, "sqlite"), primary_key=True, autoincrement=True)
     speciality: Mapped[str | None] = mapped_column(String(511))
     question1: Mapped[str | None] = mapped_column(Text)
     question1_type: Mapped[str | None] = mapped_column(String(7))
@@ -122,14 +122,14 @@ class Shift(Base):
 
 class Cabinet(Base):
     __tablename__ = "cabinets"
-    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    id: Mapped[int] = mapped_column(BigInteger().with_variant(Integer, "sqlite"), primary_key=True, autoincrement=True)
     name: Mapped[str | None] = mapped_column(Text)
     is_active: Mapped[bool | None] = mapped_column(Boolean, default=True)
 
 
 class Instrument(Base):
     __tablename__ = "instruments"
-    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    id: Mapped[int] = mapped_column(BigInteger().with_variant(Integer, "sqlite"), primary_key=True, autoincrement=True)
     name: Mapped[str | None] = mapped_column(Text)
     cabinet_id: Mapped[int | None] = mapped_column(BigInteger)
     is_active: Mapped[bool | None] = mapped_column(Boolean, default=True)

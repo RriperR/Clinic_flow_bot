@@ -113,3 +113,29 @@ async def test_assistant(client, monkeypatch):
     result = (await client.post("assistant", json=body)).json()
     assert result["answer"] == "Из журнала"
     assert result["sources"] == [{"id": 1, "title": "Журнал"}]
+
+
+async def test_manage_inventory_and_admins(client):
+    from app.infrastructure.db.models import AdminUser
+
+    assert (await client.get("admin")).status_code == 403
+    async with repositories.async_session.begin() as db:
+        (await db.get(Worker, 1)).chat_id = "77"
+        db.add_all([AdminUser(chat_id="77"), Worker(id=2, full_name="Б", chat_id="88")])
+    assert (await client.post("admin/rights/1?grant=false")).status_code == 403
+    assert (await client.post("admin/rights/2?grant=true")).status_code == 200
+    assert all(p["admin"] for p in (await client.get("admin")).json()["people"])
+    assert (await client.post("admin/rights/2?grant=false")).status_code == 200
+
+    async def change(kind, action, **data):
+        return (await client.post("admin/catalog", json=dict(kind=kind, action=action, **data))).status_code
+
+    assert await change("room", "create", name="Запасной") == 200
+    assert await change("room", "archive", id=2) == 409
+    assert await change("room", "archive", id=1) == 409
+    assert await change("item", "create", room=3, name="Пинцет") == 200
+    assert await change("item", "rename", id=2, name="Пинцет 2") == 200
+    assert await change("item", "archive", id=2) == 200
+    assert await change("item", "delete", id=2) == 200
+    assert await change("room", "archive", id=3) == 200
+    assert await change("room", "restore", id=3) == 200

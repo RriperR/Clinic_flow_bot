@@ -1,0 +1,79 @@
+import { useEffect, useState } from 'react'
+import { ChevronDown } from 'lucide-react'
+import { ApiError, request } from '../api'
+
+type Entry = {id:number; name:string; active:boolean; protected?:boolean; room?:number}
+type Overview = {
+  people:{id:number;name:string;admin:boolean;locked:boolean}[]
+  rooms:Entry[]
+  items:Entry[]
+}
+
+export function Admin() {
+  const [data,setData] = useState<Overview>()
+  const [busy,setBusy] = useState(false)
+  const [message,setMessage] = useState('')
+  async function load(path?:string, body?:object) {
+    setBusy(true)
+    setMessage('')
+    try {
+      if (path) await request('admin/'+path,body)
+      setData(await request<Overview>('admin'))
+      if (path) setMessage('Сохранено')
+    } catch (e) {
+      setMessage(e instanceof ApiError && e.status===409
+        ? 'Проверьте название, наличие инструментов и историю перемещений.'
+        : 'Не удалось выполнить запрос. Проверьте права и обновите список.')
+    } finally {setBusy(false)}
+  }
+  useEffect(()=>{void load()},[])
+  function edit(action:string,entry?:Entry,room?:number) {
+    const kind = room===undefined ? 'room' : 'item'
+    let name = ''
+    if (action==='create'||action==='rename') {
+      name = prompt(kind==='room'?'Название кабинета':'Название инструмента',entry?.name)?.trim() || ''
+      if (!name) return
+    } else if (action==='delete' && !confirm('Удалить «'+entry?.name+'» навсегда?')) return
+    void load('catalog',{kind,room,id:entry?.id,action,name})
+  }
+  function actions(entry:Entry) {
+    return <div className="admin-actions">
+      {!entry.protected && <button disabled={busy} onClick={()=>edit('rename',entry,entry.room)}>Переименовать</button>}
+      {(!entry.protected || !entry.active) && <button disabled={busy}
+        onClick={()=>edit(entry.active?'archive':'restore',entry,entry.room)}>{entry.active?'В архив':'Восстановить'}</button>}
+      {!entry.active && !entry.protected && <button disabled={busy} onClick={()=>edit('delete',entry,entry.room)}>Удалить</button>}
+    </div>
+  }
+  return <div className="workflow admin">
+    <a className="link" href="#profile">← Профиль</a>
+    <h1>Управление</h1>
+    <button className="link" disabled={busy} onClick={()=>void load()}>Обновить список</button>
+    {message && <p role="status">{message}</p>}
+    {data && <>
+      <details>
+        <summary>Права администратора<ChevronDown/></summary>
+        <p>Только зарегистрированные сотрудники. Изменения действуют в приложении и боте.</p>
+        {data.people.map(person=><div key={person.id} className="heading">
+          <span>{person.name}{person.admin && <small>Администратор</small>}</span>
+          {!person.locked && <button className="link" disabled={busy} onClick={()=>{
+            if(confirm((person.admin?'Снять права администратора у сотрудника ':'Назначить администратором сотрудника ')+person.name+'?'))
+              void load('rights/'+person.id+'?grant='+!person.admin,{})
+          }}>{person.admin?'Снять права':'Назначить'}</button>}
+        </div>)}
+      </details>
+      <h2>Кабинеты и инструменты</h2>
+      <button className="link" disabled={busy} onClick={()=>edit('create')}>+ Кабинет</button>
+      {!data.rooms.some(r=>r.protected) && <p>Для перемещений создайте кабинет «Стерилизационная».</p>}
+      {data.rooms.map(room=><details key={room.id}>
+        <summary>{room.name}{!room.active && ' · Архив'}<ChevronDown/></summary>
+        {actions(room)}
+        {room.active && !room.protected && <button disabled={busy} className="link" onClick={()=>edit('create',undefined,room.id)}>+ Инструмент</button>}
+        {data.items.filter(item=>item.room===room.id).map(item=><article key={item.id}>
+          <strong>{item.name}{!item.active && ' · Архив'}</strong>
+          {room.protected ? <small>Сначала верните в исходный кабинет</small> : actions(item)}
+        </article>)}
+      </details>)}
+      <small>Удалять можно только архивные записи без истории перемещений.</small>
+    </>}
+  </div>
+}

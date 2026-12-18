@@ -215,3 +215,8 @@ details.demo-picker { margin:0 0 18px; padding:0 14px; background:var(--mint); b
 .shift-report article { margin-top:12px; padding-top:12px; border-top:1px solid var(--line); overflow-wrap:anywhere }
 .shift-report article small { display:block; margin-top:4px }
 .list .shift-status { color:var(--teal); font-weight:600 }
+.admin-link { margin:16px 0; padding:14px 0; font-weight:600 }
+.admin-actions { display:flex; flex-wrap:wrap; gap:0 16px; color:var(--teal); font-size:14px }
+.admin article { border-top:1px solid var(--line); padding-top:12px }
+.admin .heading .link { flex-shrink:0 }
+.admin [role=status] { position:sticky; top:8px; padding:12px; background:var(--mint); border-radius:12px; z-index:1 }
