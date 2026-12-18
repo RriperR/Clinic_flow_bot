@@ -1,11 +1,11 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { ArrowLeft, ArrowRight, CircleHelp, ChevronDown, Phone, Send } from 'lucide-react'
 import { api, ApiError, type Profile } from '../api'
 import { Brand } from '../components/Brand'
 
-type Props = { refresh: () => Promise<Profile | null | undefined> }
+type Props = { picker: ReactNode; refresh: () => Promise<Profile | null | undefined> }
 
-export function Login({ refresh }: Props) {
+export function Login({ refresh, picker }: Props) {
   const [phone, setPhone] = useState('')
   const [code, setCode] = useState('')
   const [challenge, setChallenge] = useState('')
@@ -72,6 +72,7 @@ export function Login({ refresh }: Props) {
       <h1>Кабинет<br/>сотрудника</h1>
     </div>
     <div className="login-panel">
+      {picker}
       <form onSubmit={submit}>
         {challenge && <button type="button" className="link" onClick={back} disabled={busy}>
           <ArrowLeft size={17}/>Изменить номер

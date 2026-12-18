@@ -23,6 +23,10 @@ app.include_router(web_shifts.router)
 app.include_router(web_quizzes.router)
 app.add_api_route("/api/auth/me", staff.me, methods=["GET"])
 development = os.getenv("APP_ENV") == "development"
+if development and os.getenv("LOCAL_DEMO") == "1":
+    from tools.demo import install
+
+    install(app)
 
 
 @app.middleware("http")

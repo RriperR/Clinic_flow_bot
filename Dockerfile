@@ -29,7 +29,7 @@ FROM dev-deps AS development
 COPY --from=production /code/ /code/
 COPY tests/ tests/
 COPY pytest.ini ruff.toml .
-COPY tools/seed.py tools/seed.py
+COPY tools/seed.py tools/demo.py tools/
 CMD ["python", "-m", "app.bot"]
 
 FROM production

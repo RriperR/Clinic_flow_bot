@@ -191,3 +191,8 @@ nav [aria-current] svg { background:var(--mint); stroke-width:2.2 }
 .rating [aria-pressed=true] { background:var(--teal); color:white }
 .photos a { flex:1; min-width:0 }
 .photos img { display:block; width:100%; border-radius:10px; margin:6px 0 }
+details.demo-picker { margin:0 0 18px; padding:0 14px; background:var(--mint); border:1px solid #c0e8d8 }
+.demo-picker summary { min-height:48px; font-size:14px; gap:9px }
+.demo-picker b { padding:3px 7px; color:white; background:var(--teal); border-radius:7px; font-size:12px }
+.demo-picker button { display:flex; align-items:center; justify-content:space-between; width:100%; padding:10px 0; border-top:1px solid #bfdfd4; text-align:left }
+.demo-picker small { display:block; font-weight:400 }

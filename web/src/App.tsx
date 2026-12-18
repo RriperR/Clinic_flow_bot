@@ -1,3 +1,4 @@
+import { DemoPicker, switchProfile, useDemo } from './components/Demo'
 import { Instruments } from './pages/Instruments'
 import { Feedback } from './pages/Feedback'
 import { Quizzes } from './pages/Quizzes'
@@ -34,6 +35,7 @@ function currentTab() {
 export function App() {
   const { profile, failed, online, refresh, logout } = useSession()
   const installation = useInstall()
+  const demo = useDemo()
   const [tab, setTab] = useState(currentTab)
   useEffect(() => {
     const navigate = () => {
@@ -52,13 +54,14 @@ export function App() {
   if (profile === undefined) return <main className="loading">
     <Brand/>{notice || <p role="status">Проверяем вход…</p>}
   </main>
-  if (!profile) return <>{notice}<Login refresh={refresh}/></>
+  if (!profile) return <>{notice}<Login refresh={refresh} picker={<DemoPicker demo={demo}/>}/></>
 
   return <main className="cabinet">
     <header>
       <a href="#home"><Brand/></a>
       <a href="#profile" aria-label="Открыть профиль" className="avatar">{initials(profile.name)}</a>
     </header>
+    <DemoPicker demo={demo}/>
     {notice}
     {tab === 'directory' && profile.can_view_team && <Directory admin={profile.can_manage_roles}/>}
     {(tab === 'home' || (tab === 'directory' && !profile.can_view_team)) && <Home data={profile}/>}
@@ -68,12 +71,12 @@ export function App() {
       <p className="role">Ближайшие смены по графику</p>
       <ShiftList shifts={profile.shifts}/>
     </>}
-    {tab === 'feedback' && <Feedback/>}
     {tab === 'instruments' && <Instruments/>}
+    {tab === 'feedback' && <Feedback/>}
     {tab === 'tests' && <Quizzes manager={profile.can_view_team}/>}
     {tab === 'knowledge' && <Knowledge edit={profile.can_view_team}/>}
     {tab === 'reports' && <Reports profile={profile} refresh={refresh}/>}
-    {tab === 'profile' && <ProfilePage user={profile} logout={logout} installation={installation}/>}
+    {tab === 'profile' && <ProfilePage user={profile} logout={demo?.preview ? ()=>switchProfile(0) : logout} installation={installation}/>}
     <nav aria-label="Основное меню">
       {tabs.map(({ id, title, icon: Icon }) =>
         <a key={id} href={'#' + id} aria-current={tab === id ? 'page' : undefined}>

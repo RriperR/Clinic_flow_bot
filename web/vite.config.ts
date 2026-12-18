@@ -5,6 +5,6 @@ export default defineConfig({
   server: {
     port: 5173,
     strictPort: true,
-    proxy: { '/api': 'http://web:8148' },
+    proxy: { '/api': { target: 'http://web:8148', changeOrigin: false } },
   },
 })
