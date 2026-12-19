@@ -1,11 +1,16 @@
-import { useState } from 'react'
-import { api, ApiError, positions, type StaffRecord, type Position } from '../api'
+import { useEffect, useState } from 'react'
+import { request, api, ApiError, positions, type StaffRecord, type Position } from '../api'
 
 const blank: StaffRecord = {
   jobs: [], id: null, name: '', phone: '', speciality: '', active: true, roles: [], self: false,
 }
 
 export function Directory({ admin }: {admin: boolean}) {
+  const [issues,setIssues]=useState<string[]>([])
+  useEffect(()=>{
+    if(admin) void request<string[]>('staff/schedule-issues').then(setIssues)
+      .catch(()=>setIssues(['Не удалось проверить импорт']))
+  },[admin])
   const [rows, setRows] = useState<StaffRecord[]>()
   const [person, setPerson] = useState<StaffRecord>()
   const [query, setQuery] = useState('')
@@ -35,6 +40,11 @@ export function Directory({ admin }: {admin: boolean}) {
 
   return <div className="reports">
     <h1>Сотрудники</h1>
+    {admin && issues.length>0 && <section className="summary" role="alert">
+      <strong>Проверьте импорт расписания</strong>
+      <p>План на указанные даты не обновлён. Проверьте имена и дождитесь повторного импорта.</p>
+      {issues.map((s,i)=><p key={i}>{s}</p>)}
+    </section>}
     {person ? <>
       <button className="link" disabled={busy} onClick={() => {setPerson(undefined); setMessage('')}}>← Назад</button>
       {person.active && <form className="editor" onSubmit={event => {

@@ -27,10 +27,15 @@ class SheetsGateway:
         return gspread.authorize(creds)
 
     # --- Readers ---
+    def positions_enabled(self) -> bool:
+        return self.settings.positions_export
+
     def export_workers(self, headers: list[str], rows: list[list[str]]) -> None:
         if not self.spreadsheet:
             raise RuntimeError("TABLE is required")
         name = self.settings.workers_export_sheet
+        if headers[0] == "Имя графика":
+            name += " — график"
         try:
             sheet = self.spreadsheet.worksheet(name)
         except gspread.WorksheetNotFound:
@@ -54,7 +59,13 @@ class SheetsGateway:
 
     def read_shifts(self) -> list[list[str]]:
         worksheet = self._require_main_sheet(self.settings.shifts_source_sheet)
-        return worksheet.get_all_values()[1:]
+        rows = worksheet.get_all_values()
+        headers = [x.strip().casefold() for x in rows[0][7:9]] if rows else []
+        if headers == ["врач (имя)", "ассистент (имя)"]:
+            return [(row + [""] * 9)[:9] for row in rows[1:]]
+        if any(headers) or self.settings.require_aliases:
+            raise ValueError("Проверьте заголовки H и I в расписании")
+        return [row[:7] for row in rows[1:]]
 
     def read_sheet_rows(self, sheet_name: str) -> list[list[str]]:
         worksheet = self._require_knowledge_sheet(sheet_name)

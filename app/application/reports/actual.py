@@ -24,11 +24,18 @@ def contributions(workers, shifts, start, end):
         if actual not in workers or not shift.date or not start <= shift.date <= end:
             continue
         key = normalized(shift.scheduled_assistant_name)
-        planned = names.get(key)
+        plan = getattr(shift, "plan", None)
+        planned = (plan.assistant.worker_id if plan.assistant else None) if plan else names.get(key)
         metrics = ["shifts"]
         if shift.manual:
             metrics.append("manual")
-        if key and key != normalized(workers[actual]) and key != normalized(getattr(shift, "assistant_name", None)):
+        changed = planned is not None and planned != actual
+        if not plan:
+            changed = key and key not in (
+                normalized(workers[actual]),
+                normalized(getattr(shift, "assistant_name", None)),
+            )
+        if changed:
             metrics.append("replacement")
             if planned is not None:
                 yield planned, shift, ["given"]

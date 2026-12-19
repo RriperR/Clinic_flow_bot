@@ -42,6 +42,8 @@ class DbSettings(BaseSettings):
 class SheetsSettings(BaseSettings):
     model_config = _BASE_CONFIG
 
+    positions_export: bool = Field(False, validation_alias="EXPORT_SCHEDULE_POSITIONS")
+    require_aliases: bool = Field(False, validation_alias="REQUIRE_SCHEDULE_ALIASES")
     workers_export_sheet: str = Field("Сотрудники (экспорт)", validation_alias="WORKERS_EXPORT_SHEET")
     pairs_sheet: str = Field("Пары сотрудников", validation_alias="PAIRS_SHEET_NAME")
     surveys_sheet: str = Field("Опросы", validation_alias="SURVEYS_SHEET_NAME")

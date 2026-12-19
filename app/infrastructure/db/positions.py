@@ -81,3 +81,50 @@ async def save_jobs(db, worker_id, roles, jobs):
         db.add(alias)
     for a in current.values():
         a.active = False
+
+
+async def resolve_schedule(db, records, now):
+    from dataclasses import replace
+
+    from sqlalchemy import delete
+
+    from app.domain.shifts.value_objects import future_slot
+    from app.infrastructure.db.models import ScheduleIssue
+
+    eligible = [r for r in records if future_slot(r.date, r.type, now)]
+    if not eligible:
+        return []
+    aliases = {alias.key: (a, w) for a, alias, w in await roster(db) if alias and w.is_active}
+    await db.execute(delete(ScheduleIssue).where(ScheduleIssue.day.in_({r.date for r in eligible})))
+    resolved = []
+    rejected = set()
+    for r in eligible:
+        if r.doctor_alias is None:
+            resolved.append(r)
+            continue
+        doctor, doc = aliases.get(key(r.doctor_alias), (None, None))
+        assistant, worker = aliases.get(key(r.assistant_alias), (None, None))
+        problem = None
+        if not doctor or doctor.role != Position.DOCTOR:
+            problem = f"Врач · {r.doctor_alias or 'нет имени'}"
+        elif not r.assistant_alias and r.scheduled_assistant_name:
+            problem = "Пропущено имя ассистента"
+        elif r.assistant_alias and (not assistant or assistant.role == Position.DOCTOR or worker.id == doc.id):
+            problem = f"Ассистент · {r.assistant_alias}"
+        if problem:
+            rejected.add(r.date)
+            db.add(ScheduleIssue(day=r.date, message=problem))
+            continue
+        resolved.append(
+            replace(
+                r,
+                doctor_alias=None,
+                assistant_alias=None,
+                doctor_position=doctor.id,
+                assistant_position=assistant.id if assistant else None,
+                doctor_name=doc.full_name,
+                scheduled_assistant_name=worker.full_name if worker else None,
+                speciality=r.speciality or doctor.speciality,
+            )
+        )
+    return [r for r in resolved if r.date not in rejected]

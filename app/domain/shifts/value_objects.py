@@ -20,6 +20,10 @@ class ShiftImportRow:
     scheduled_assistant_name: str | None = None
     speciality: str | None = None
     cabinet: str | None = None
+    doctor_alias: str | None = None
+    assistant_alias: str | None = None
+    doctor_position: int | None = None
+    assistant_position: int | None = None
 
 
 def format_shift_date(value: date | datetime) -> str:

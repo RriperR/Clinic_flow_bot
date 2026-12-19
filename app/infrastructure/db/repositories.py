@@ -71,10 +71,12 @@ from app.infrastructure.db.models import (
     KnowledgeSection as KnowledgeSectionModel,
     Pair as PairModel,
     Shift as ShiftModel,
+    ShiftPlan,
     Survey as SurveyModel,
     Worker as WorkerModel,
     WorkerRole,
 )
+from app.infrastructure.db.positions import resolve_schedule, roster
 
 
 @asynccontextmanager
@@ -133,6 +135,13 @@ class SqlAlchemyAdminRepository(AdminRepository):
 
 
 class SqlAlchemyWorkerRepository(WorkerRepository):
+    async def schedule_rows(self):
+        async with async_session() as session:
+            return [
+                [alias.label, w.full_name, a.speciality, a.role, str(w.id), str(a.id)]
+                for a, alias, w in await roster(session) if alias and w.is_active
+            ]
+
     @staticmethod
     def _active_clause():
         return or_(WorkerModel.is_active.is_(True), WorkerModel.is_active.is_(None))
@@ -387,16 +396,19 @@ class SqlAlchemyShiftRepository(ShiftRepository):
         async with _session_scope(self._session) as (session, owns):
             if session.get_bind().dialect.name == "postgresql":
                 await session.execute(text("SELECT pg_advisory_xact_lock(4819021)"))
-            today = datetime.now().date()
-            dates = {row.date for row in records if row.date >= today}
+            now = datetime.now()
+            may_be_truncated = len(records) == 30
+            records = await resolve_schedule(session, records, now)
+            dates = {row.date for row in records}
             if not dates:
+                if owns:
+                    await session.commit()
                 return 0
             # The current sheet may truncate at exactly 30 rows. Larger exports have lifted that cap.
-            may_be_truncated = len(records) == 30
             rows = await session.scalars(
-                select(ShiftModel).where(ShiftModel.date.in_(dates)).order_by(ShiftModel.id).with_for_update()
+                select(ShiftModel).where(ShiftModel.date.in_(dates), ShiftModel.branch_id == MAIN_BRANCH)
+                .order_by(ShiftModel.id).with_for_update()
             )
-            now = datetime.now()
             pending = dict.fromkeys(row for row in records if future_slot(row.date, row.type, now))
             count = len(pending)
             for shift in rows:
@@ -406,6 +418,8 @@ class SqlAlchemyShiftRepository(ShiftRepository):
                     doctor_name=shift.doctor_name, date=shift.date, type=shift.type,
                     scheduled_assistant_name=shift.scheduled_assistant_name,
                     speciality=shift.speciality or "", cabinet=shift.cabinet or "",
+                    doctor_position=shift.plan.doctor_position if shift.plan else None,
+                    assistant_position=shift.plan.assistant_position if shift.plan else None,
                 )
                 if record in pending:
                     del pending[record]
@@ -416,6 +430,8 @@ class SqlAlchemyShiftRepository(ShiftRepository):
                     doctor_name=row.doctor_name, date=row.date, type=str(row.type),
                     scheduled_assistant_name=row.scheduled_assistant_name,
                     speciality=row.speciality, cabinet=row.cabinet, manual=False, from_schedule=True,
+                    plan=ShiftPlan(doctor_position=row.doctor_position, assistant_position=row.assistant_position)
+                    if row.doctor_position else None,
                 ))
             if owns:
                 await session.commit()

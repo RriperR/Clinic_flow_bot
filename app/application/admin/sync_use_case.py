@@ -42,6 +42,9 @@ class AdminSyncService:
         rows = [[str(w.id), w.full_name or "", w.speciality or "", w.phone or "", "Да" if w.is_active else "Нет"]
                 for w in workers]
         await asyncio.to_thread(self.gateway.export_workers, headers, rows)
+        if self.gateway.positions_enabled() is True:
+            columns = ["Имя графика", "ФИО", "Специальность", "Должность", "ID сотрудника", "ID позиции"]
+            await asyncio.to_thread(self.gateway.export_workers, columns, await self.workers.schedule_rows())
 
     async def sync_pairs(self, today: date | None = None) -> int:
         self._log_job_event("sync_pairs", "start")
@@ -127,6 +130,8 @@ class AdminSyncService:
                     doctor_name=doctor, date=shift_date, type=slot,
                     scheduled_assistant_name=None if planned == "-----------" else planned or None,
                     speciality=speciality, cabinet=cabinet,
+                    doctor_alias=row[7].strip() if len(row) > 7 else None,
+                    assistant_alias=row[8].strip() if len(row) > 8 and row[8].strip().casefold() != "n" else None,
                 ))
             if not schedule:
                 raise ValueError("Пустое расписание. Импорт пропущен")

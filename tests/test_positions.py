@@ -25,3 +25,48 @@ async def test_positions(db):
     assert len(await roster(db)) == 4
     with pytest.raises(HTTPException):
         await replace_roles(db, 4, {"doctor"}, [Job(role="doctor", alias=" а ")])
+
+
+async def test_import_identity(db):
+    from dataclasses import replace
+    from datetime import date, timedelta
+
+    from app.domain.shifts.value_objects import ShiftImportRow
+    from app.infrastructure.db.models import ScheduleIssue, Shift
+    from app.infrastructure.db.reports import report_details
+    from app.infrastructure.db.repositories import SqlAlchemyShiftRepository
+    from app.staff import upcoming
+    from sqlalchemy import select
+
+    day = date.today() + timedelta(days=1)
+    row = ShiftImportRow("Строка", day, "morning", "Другой", "", "1", "а", "2")
+    repo = SqlAlchemyShiftRepository(db)
+    assert await repo.sync_schedule([row]) == 1
+    await db.commit()
+    assert await repo.sync_schedule([row]) == 1
+    assert await repo.sync_schedule([row, replace(row, doctor_alias="???")]) == 0
+    assert await db.scalar(select(ScheduleIssue))
+    shift = (await db.scalars(select(Shift))).one()
+    assert shift.plan.doctor.worker_id == 1
+    assert await upcoming(db, await db.get(Worker, 2), ["assistant"])
+    assert not await upcoming(db, await db.get(Worker, 3), ["assistant"])
+    shift.assistant_id = 3
+    assert (await report_details(db, 2, day, day))[0]["metrics"] == ["given"]
+    assert "replacement" in (await report_details(db, 3, day, day))[0]["metrics"]
+
+
+def test_sheet_headers():
+    from unittest.mock import Mock
+
+    from app.infrastructure.sheets.gateway import SheetsGateway
+
+    gateway = Mock()
+    sheet = gateway._require_main_sheet.return_value
+    sheet.get_all_values.return_value = [[""] * 7 + ["Врач (Имя)", "Ассистент (Имя)"], [""] * 7 + ["А"]]
+    assert SheetsGateway.read_shifts(gateway)[0][7:] == ["А", ""]
+    sheet.get_all_values.return_value = [[""] * 7, [""] * 7]
+    gateway.settings.require_aliases = True
+    with pytest.raises(ValueError):
+        SheetsGateway.read_shifts(gateway)
+    gateway.settings.require_aliases = False
+    assert len(SheetsGateway.read_shifts(gateway)[0]) == 7

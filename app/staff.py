@@ -8,7 +8,7 @@ from app.application.registration.phone import normalize_phone
 from app.application.reports.actual import period_starts
 from app.config import BotSettings
 from app.domain.workers.roles import ASSISTANT_POSITIONS, MAIN_BRANCH, Position
-from app.infrastructure.db.models import AdminUser, Shift, Worker, WorkerRole
+from app.infrastructure.db.models import AdminUser, ScheduleIssue, Shift, Worker, WorkerRole
 from app.infrastructure.db.positions import Job, roster, save_jobs
 from app.infrastructure.db.reports import report_details, reports_for_staff
 from app.web_auth import current_employee
@@ -122,15 +122,22 @@ async def upcoming(db, worker, roles):
     stmt = (
         select(Shift, Worker.full_name)
         .outerjoin(Worker, Worker.id == Shift.assistant_id)
-        .where(Shift.date >= date.today())
+        .where(Shift.date >= date.today(), Shift.branch_id == MAIN_BRANCH)
         .order_by(Shift.date, Shift.type.desc(), Shift.id)
     )
-    if not name and not plan_name:
+    if not set(roles).intersection((*ASSISTANT_POSITIONS, Position.DOCTOR)):
         stmt = stmt.where(Shift.assistant_id == worker.id).limit(10)
     result = []
     for shift, assistant in await db.execute(stmt):
         as_doctor = bool(name and schedule_name(shift.doctor_name) == name)
         planned = bool(plan_name and schedule_name(shift.scheduled_assistant_name) == plan_name)
+        if shift.plan:
+            as_doctor = Position.DOCTOR in roles and shift.plan.doctor.worker_id == worker.id
+            planned = bool(
+                shift.plan.assistant
+                and shift.plan.assistant.worker_id == worker.id
+                and set(roles).intersection(ASSISTANT_POSITIONS)
+            )
         if not as_doctor and not planned and shift.assistant_id != worker.id:
             continue
         item = dict(id=shift.id, doctor=shift.doctor_name, room=shift.cabinet, day=shift.date, type=shift.type)
@@ -273,3 +280,12 @@ async def replace_roles(db, worker_id, roles, jobs=None):
     await db.execute(delete(WorkerRole).where(WorkerRole.worker_id == worker_id, WorkerRole.branch_id == MAIN_BRANCH))
     db.add_all(WorkerRole(worker_id=worker_id, branch_id=MAIN_BRANCH, role=role) for role in roles)
     return roles
+
+
+@router.get("/schedule-issues")
+async def schedule_issues(employee=employee_dependency):
+    db, actor = employee
+    if not (await access(db, actor))["can_manage_roles"]:
+        raise HTTPException(403)
+    rows = await db.scalars(select(ScheduleIssue).where(ScheduleIssue.day >= date.today()).order_by(ScheduleIssue.day))
+    return [f"{r.day:%d.%m.%Y} · {r.message}" for r in rows]
