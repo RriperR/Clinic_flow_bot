@@ -70,3 +70,22 @@ def test_sheet_headers():
         SheetsGateway.read_shifts(gateway)
     gateway.settings.require_aliases = False
     assert len(SheetsGateway.read_shifts(gateway)[0]) == 7
+
+
+async def test_manual_positions(db):
+    from datetime import date
+
+    from app.infrastructure.db.models import Shift
+    from app.web_shifts import choose, Selection
+    from sqlalchemy import select
+
+    day = date.today()
+    worker = await db.get(Worker, 2)
+    target = (await roster(db))[1][0].id
+    data = Selection(day=day, slot="morning", action="create", target=target, position_id=target)
+    await choose(db, worker, data, day, "morning")
+    data.action = "manual"
+    await choose(db, await db.get(Worker, 2), data, day, "morning")
+    row = (await db.scalars(select(Shift))).one()
+    assert row.plan.doctor_position == target and row.speciality == "Б"
+    assert row.assistant_id == 2 and not row.manual

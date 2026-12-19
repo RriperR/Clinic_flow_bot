@@ -140,7 +140,14 @@ async def upcoming(db, worker, roles):
             )
         if not as_doctor and not planned and shift.assistant_id != worker.id:
             continue
-        item = dict(id=shift.id, doctor=shift.doctor_name, room=shift.cabinet, day=shift.date, type=shift.type)
+        item = dict(
+            id=shift.id,
+            doctor=shift.doctor_name,
+            speciality=shift.speciality,
+            room=shift.cabinet,
+            day=shift.date,
+            type=shift.type,
+        )
         if as_doctor:
             item["team"] = {
                 "planned": shift.scheduled_assistant_name,

@@ -25,6 +25,7 @@ async def report_details(db, worker_id, start, end):
     workers, shifts = await report_data(db, start, end)
     return [
         dict(id=row.id, day=row.date, type=row.type, doctor=row.doctor_name, room=row.cabinet,
+             doctor_id=row.plan.doctor.worker_id if row.plan else None, speciality=row.speciality,
              planned=row.scheduled_assistant_name, actual=row.assistant_name or workers[row.assistant_id],
              metrics=metrics, manual=bool(row.manual))
         for key, row, metrics in contributions(workers, shifts, start, end)

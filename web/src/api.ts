@@ -1,4 +1,5 @@
 export interface Shift {
+  speciality?: string | null
   id: number
   status?: 'planned' | 'signed' | 'covered'
   team?: { planned: string | null; actual: string | null }

@@ -4,12 +4,14 @@ from typing import Literal
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 
 from app.application.shifts.admin_use_case import ShiftAdminService
 from app.application.shifts.use_case import ShiftService
 from app.domain.workers.roles import MAIN_BRANCH, Position
 from app.infrastructure.db.mappers import to_worker_entity
-from app.infrastructure.db.models import Shift, Worker, WorkerRole
+from app.infrastructure.db.models import Shift, ShiftPlan
+from app.infrastructure.db.positions import key, roster
 from app.infrastructure.db.repositories import SqlAlchemyShiftRepository, SqlAlchemyWorkerRepository
 from app.infrastructure.db.unit_of_work import SqlAlchemyUnitOfWork
 from app.staff import access, employee_dependency
@@ -26,16 +28,69 @@ class Selection(BaseModel):
     slot: str
     action: Literal["take", "cancel", "manual", "create", "delete"]
     target: int
+    position_id: int | None = None
 
 
 async def doctors(db):
-    result = await db.scalars(
-        select(Worker)
-        .join(WorkerRole)
-        .where(WorkerRole.role == Position.DOCTOR, WorkerRole.branch_id == MAIN_BRANCH, Worker.is_active.is_(True))
-        .order_by(Worker.full_name)
-    )
-    return [{"id": w.id, "name": w.full_name} for w in result]
+    return {
+        a.id: (a, w, alias.label if alias else None)
+        for a, alias, w in await roster(db)
+        if a.role == Position.DOCTOR and w.is_active
+    }
+
+
+def label(name, speciality, alias, worker_id):
+    return " · ".join(filter(None, [name, speciality, alias or f"№{worker_id}"]))
+
+
+async def slots(db, day, slot, lock=False):
+    stmt = select(Shift).where(Shift.branch_id == MAIN_BRANCH, Shift.date == day, Shift.type == slot).order_by(Shift.id)
+    return list(await db.scalars(stmt.with_for_update() if lock else stmt))
+
+
+async def choose(db, worker, data, day, slot):
+    if data.position_id != data.target:
+        raise HTTPException(422)
+    people = await doctors(db)
+    if data.target not in people:
+        raise HTTPException(409)
+    position, doctor, _ = people[data.target]
+    manual = data.action == "manual"
+    if manual and doctor.id == worker.id:
+        raise HTTPException(422)
+    rows = await slots(db, day, slot, lock=True)
+    if manual and any(r.assistant_id == worker.id for r in rows):
+        raise HTTPException(409)
+    matches = [r for r in rows if r.plan and r.plan.doctor_position == position.id]
+    legacy = [r for r in rows if not r.plan and key(r.doctor_name) == key(doctor.full_name)]
+    if legacy:
+        if sum(key(w.full_name) == key(doctor.full_name) for _, w, _ in people.values()) > 1:
+            raise HTTPException(409, "Выберите конкретную смену из графика")
+        matches.extend(legacy)
+    if matches and not manual:
+        raise HTTPException(409)
+    free = [r for r in matches if r.assistant_id is None]
+    if free:
+        row = min(free, key=lambda r: not (r.plan and r.plan.assistant and r.plan.assistant.worker_id == worker.id))
+    else:
+        row = Shift(
+            date=day,
+            type=slot,
+            doctor_name=doctor.full_name,
+            speciality=position.speciality,
+            manual=manual,
+            plan=ShiftPlan(doctor_position=position.id),
+        )
+        db.add(row)
+    if manual:
+        row.assistant_id = worker.id
+        row.assistant_name = worker.full_name
+    try:
+        await db.commit()
+    except IntegrityError as exc:
+        await db.rollback()
+        raise HTTPException(409) from exc
+    return True
 
 
 @router.get("")
@@ -50,24 +105,37 @@ async def options(employee=employee_dependency):
     result = {"day": day, "slot": slot, "assistant": assistant, "manager": manager}
     if not slot:
         return result
-    current = None
+    people = await doctors(db)
+    rows = await slots(db, day, slot)
+    current = next((r for r in rows if r.assistant_id == worker.id), None)
+
+    def title(row):
+        if row.plan:
+            info = people.get(row.plan.doctor_position)
+            return label(row.doctor_name, row.speciality, info[2] if info else None, row.plan.doctor.worker_id)
+        return " · ".join(filter(None, [row.doctor_name, row.speciality, row.cabinet]))
+
     free = []
-    if assistant:
-        offer = await service.prepare_signup(to_worker_entity(worker), day, slot)
-        current = offer.current_shift
-        free = offer.free_shifts
+    if assistant and not current:
+        for row in rows:
+            if row.assistant_id is not None or (row.plan and row.plan.doctor.worker_id == worker.id):
+                continue
+            preferred = (
+                row.plan.assistant and row.plan.assistant.worker_id == worker.id
+                if row.plan
+                else row.scheduled_assistant_name and key(row.scheduled_assistant_name) == key(worker.full_name)
+            )
+            free.append(dict(shift_id=row.id, label=("⭐ " if preferred else "") + title(row)))
     return {
         **result,
-        "current": {"id": current.id, "name": current.doctor_name} if current else None,
-        "free": free,
-        "doctors": await doctors(db),
-        "slots": [
-            {"id": row.id, "name": row.doctor_name, "occupied": row.assistant_id is not None}
-            for row in await admin.list_today_shifts()
-            if row.type == slot
-        ]
-        if manager
-        else [],
+        "current": dict(id=current.id, name=title(current)) if current else None,
+        "free": sorted(free, key=lambda f: not f["label"].startswith("⭐")),
+        "doctors": [
+            dict(id=a.id, name=label(w.full_name, a.speciality, alias, w.id))
+            for a, w, alias in people.values()
+            if manager or w.id != worker.id
+        ],
+        "slots": [dict(id=r.id, name=title(r), occupied=r.assistant_id is not None) for r in rows] if manager else [],
     }
 
 
@@ -80,20 +148,16 @@ async def change(data: Selection, employee=employee_dependency):
             raise HTTPException(403)
     elif not permissions["can_take_shifts"]:
         raise HTTPException(403)
-    doctor = None
-    if data.action in {"create", "manual"}:
-        doctor = next((d for d in await doctors(db) if d["id"] == data.target), None)
-        if not doctor or (data.action == "manual" and data.target == worker.id):
-            raise HTTPException(422)
     slot, day = service.guess_shift_type_from_now()
     if not slot or (day, slot) != (data.day, data.slot):
         raise HTTPException(409)
     if data.action == "take":
+        row = await db.get(Shift, data.target)
+        if not row or row.branch_id != MAIN_BRANCH or (row.plan and row.plan.doctor.worker_id == worker.id):
+            raise HTTPException(409)
         ok = (await service.signup_by_shift_id(to_worker_entity(worker), day, slot, data.target)).success
-    elif data.action == "manual":
-        ok = (await service.confirm_manual_signup(to_worker_entity(worker), data.target, day, slot)).success
-    elif data.action == "create":
-        ok = await admin.create_shift_today(doctor["name"], slot)
+    elif data.action in {"manual", "create"}:
+        ok = await choose(db, worker, data, day, slot)
     elif data.action == "delete":
         ok = await admin.delete_shift_today(data.target)
     else:

@@ -55,9 +55,9 @@ async def save_jobs(db, worker_id, roles, jobs):
     for j in jobs:
         label = " ".join(j.alias.split())
         spec = j.speciality.strip()
-        if (j.role, key(spec)) in seen or key(label) in {"n", "-----------"} or label.startswith("#"):
+        if (j.role, key(spec), key(label)) in seen or key(label) in {"n", "-----------"} or label.startswith("#"):
             raise HTTPException(422, "Повтор специальности или служебное имя")
-        seen.add((j.role, key(spec)))
+        seen.add((j.role, key(spec), key(label)))
         if j.id is None:
             a = Appointment(worker_id=worker_id, branch_id=MAIN_BRANCH, role=j.role, speciality=spec)
             db.add(a)
@@ -74,7 +74,12 @@ async def save_jobs(db, worker_id, roles, jobs):
             continue
         taken = aliases.get(key(label))
         if taken and taken.appointment_id != a.id:
-            raise HTTPException(409, "Имя в расписании занято")
+            owner = await db.get(Appointment, taken.appointment_id)
+            if owner.worker_id == worker_id and not owner.active:
+                await db.delete(taken)
+                await db.flush()
+            else:
+                raise HTTPException(409, "Имя в расписании занято")
         alias = existing or SheetAlias(appointment_id=a.id)
         alias.label, alias.key = label, key(label)
         aliases[alias.key] = alias

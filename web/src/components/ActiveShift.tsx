@@ -23,7 +23,7 @@ export function ActiveShift({ refresh }: { refresh: () => Promise<unknown> }) {
     if (!data || busy || !confirm(question)) return
     setBusy(true)
     try {
-      await api.changeSlot({ day:data.day, slot:data.slot, action, target })
+      await api.changeSlot({ day:data.day, slot:data.slot, action, target, position_id:action==='manual'||action==='create'?target:undefined })
       setMessage('Изменения сохранены')
     } catch {
       setMessage('Не удалось изменить смену. Проверьте актуальное расписание.')

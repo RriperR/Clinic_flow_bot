@@ -36,6 +36,7 @@ export function NextShift({ shift }: { shift?: Shift }) {
       <div className="assignment">
         {shift.team ? <Team team={shift.team}/> :
           <strong><Stethoscope/>{shift.doctor || 'Врач не указан'}</strong>}
+        {shift.speciality && <span>{shift.speciality}</span>}
         {shift.status && <span>{statuses[shift.status]}</span>}
         <span><DoorOpen/>{shift.room ? 'Кабинет ' + shift.room : 'Кабинет уточняется'}</span>
       </div>
@@ -52,6 +53,7 @@ export function ShiftList({ shifts }: { shifts: Shift[] }) {
       </time>
       <div className="doctor">
         {item.team ? <Team team={item.team}/> : <strong>{item.doctor || 'Врач не указан'}</strong>}
+        {item.speciality && <small>{item.speciality}</small>}
         {item.status && <small className="shift-status">{statuses[item.status]}</small>}
         <small>{item.room ? 'Кабинет ' + item.room : 'Кабинет уточняется'}</small>
       </div>

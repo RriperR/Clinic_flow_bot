@@ -15,7 +15,7 @@ type Details = {
   today:string
   starts:{ week:string; month:string }
   rows:{
-    id:number; day:string; type:string|null; doctor:string|null; room:string|null
+    id:number; day:string; type:string|null; doctor:string|null; doctor_id:number|null; speciality:string|null; room:string|null
     actual:string|null; planned:string|null; metrics:Metric[]; manual:boolean
   }[]
 }
@@ -47,10 +47,11 @@ function Summary({ worker }: { worker?:number }) {
   const filter = (key:Metric, col:'week'|'month') => data.rows.filter(row=>
     (range || row.day >= data.starts[col]) && row.metrics.includes(key))
   const rows = filter(metric,period)
-  const doctors = new Map<string,number>()
+  const doctors = new Map<string,{name:string;n:number}>()
   for (const row of filter('shifts',period)) {
     const name = row.doctor?.trim() || 'Врач не указан'
-    doctors.set(name,(doctors.get(name)??0)+1)
+    const id=row.doctor_id===null?'legacy-'+name:String(row.doctor_id)
+    doctors.set(id,{name:row.doctor_id===null?name:name+' · №'+id,n:(doctors.get(id)?.n??0)+1})
   }
   const start = range?.start ?? data.starts[period]
   const end = range?.end ?? data.today
@@ -93,12 +94,12 @@ function Summary({ worker }: { worker?:number }) {
     <p>{display(start)} — {display(end)}</p>
     {metric==='shifts' && doctors.size>0 && <details>
       <summary>Смены по врачам ▾</summary>
-      {[...doctors].sort((a,b)=>b[1]-a[1]).map(([name,n])=><p key={name}>{name} · {n}</p>)}
+      {[...doctors].sort((a,b)=>b[1].n-a[1].n).map(([id,{name,n}])=><p key={id}>{name} · {n}</p>)}
     </details>}
     {!rows.length && <p>За этот период таких смен нет.</p>}
     {rows.map(row=><article key={row.id}>
       <strong>{display(row.day)} · {row.type==='morning'?'Утро':row.type==='evening'?'Вечер':row.type || 'Смена'}</strong>
-      <p>{row.doctor || 'Врач не указан'}{row.room && ' · каб. '+row.room}</p>
+      <p>{row.doctor || 'Врач не указан'}{row.speciality && ' · '+row.speciality}{row.room && ' · каб. '+row.room}</p>
       <small>По графику · {row.planned || 'Не назначен'}</small>
       <small>По записи · {row.actual || 'Имя не указано'}</small>
       {row.manual && <small>Ручной выбор</small>}
