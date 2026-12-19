@@ -22,7 +22,9 @@ export interface Employee {
   report: Report
 }
 
+export type Job = {id?:number;role:Position;speciality:string;alias:string}
 export interface StaffRecord {
+  jobs:Job[]
   id: number | null
   name: string | null
   phone: string | null
@@ -79,7 +81,7 @@ export const api = {
   changeSlot: (data: object) => request('shifts',data),
   directory: () => request<StaffRecord[]>('staff/directory'),
   save: (row: StaffRecord) => request('staff/directory' + (row.id === null ? '' : '/' + row.id), {
-    name: row.name, phone: row.phone, speciality: row.speciality ?? '', roles: row.roles,
+    jobs: row.jobs, name: row.name, phone: row.phone, speciality: row.speciality ?? '', roles: row.roles,
   }),
   toggle: (row: StaffRecord) => request(`staff/directory/${row.id}/toggle?active=${!row.active}`, {}),
   staff: () => request<Employee[]>('staff'),

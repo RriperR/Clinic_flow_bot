@@ -9,6 +9,7 @@ from app.application.reports.actual import period_starts
 from app.config import BotSettings
 from app.domain.workers.roles import ASSISTANT_POSITIONS, MAIN_BRANCH, Position
 from app.infrastructure.db.models import AdminUser, Shift, Worker, WorkerRole
+from app.infrastructure.db.positions import Job, roster, save_jobs
 from app.infrastructure.db.reports import report_details, reports_for_staff
 from app.web_auth import current_employee
 
@@ -77,8 +78,9 @@ async def shift_report(
     starts = period_starts(today)
     if (start is None) != (end is None) or (start and end and start > end):
         raise HTTPException(422)
-    rows = await report_details(db, actor.id if worker_id is None else worker_id,
-                                start or min(starts.values()), min(end or today, today))
+    rows = await report_details(
+        db, actor.id if worker_id is None else worker_id, start or min(starts.values()), min(end or today, today)
+    )
     return {"today": today, "starts": starts, "rows": rows}
 
 
@@ -104,9 +106,9 @@ async def upcoming(db, worker, roles):
     name = schedule_name(worker.full_name) if Position.DOCTOR in roles else ""
     if name:
         doctors = await db.execute(
-            select(Worker.id, Worker.full_name).join(WorkerRole).where(
-                WorkerRole.branch_id == MAIN_BRANCH, WorkerRole.role == Position.DOCTOR
-            )
+            select(Worker.id, Worker.full_name)
+            .join(WorkerRole)
+            .where(WorkerRole.branch_id == MAIN_BRANCH, WorkerRole.role == Position.DOCTOR)
         )
         if [key for key, label in doctors if schedule_name(label) == name] != [worker.id]:
             name = ""
@@ -136,7 +138,8 @@ async def upcoming(db, worker, roles):
             item["team"] = {
                 "planned": shift.scheduled_assistant_name,
                 "actual": (assistant or shift.assistant_name or "Имя не указано")
-                if shift.assistant_id is not None else None,
+                if shift.assistant_id is not None
+                else None,
             }
         elif shift.assistant_id == worker.id:
             item["status"] = "signed"
@@ -165,6 +168,7 @@ async def me(employee=employee_dependency):
 
 
 class StaffData(BaseModel):
+    jobs: list[Job] | None = None
     name: str
     phone: str
     speciality: str = ""
@@ -190,6 +194,11 @@ async def directory(employee=employee_dependency):
     db, actor = employee
     if not (await access(db, actor))["can_view_team"]:
         raise HTTPException(403)
+    jobs = {}
+    for a, alias, _ in await roster(db):
+        jobs.setdefault(a.worker_id, []).append(
+            dict(id=a.id, role=a.role, speciality=a.speciality, alias=alias.label if alias else "")
+        )
     workers = await db.scalars(select(Worker).order_by(Worker.full_name))
     by_worker = {}
     for item in await db.scalars(select(WorkerRole).where(WorkerRole.branch_id == MAIN_BRANCH)):
@@ -197,6 +206,7 @@ async def directory(employee=employee_dependency):
     return [
         {
             "id": w.id,
+            "jobs": jobs.get(w.id, []),
             "name": w.full_name,
             "speciality": w.speciality,
             "phone": w.phone,
@@ -236,7 +246,7 @@ async def save_worker(data: StaffData, employee=employee_dependency, worker_id: 
     target.speciality = data.speciality.strip() or None
     target.phone = phone
     await db.flush()
-    await replace_roles(db, target.id, data.roles)
+    await replace_roles(db, target.id, data.roles, data.jobs)
     await db.commit()
     return {"ok": True}
 
@@ -256,9 +266,10 @@ async def change_status(worker_id: int, active: bool, employee=employee_dependen
     return {"ok": True}
 
 
-async def replace_roles(db, worker_id, roles):
+async def replace_roles(db, worker_id, roles, jobs=None):
     if Position.HEAD_NURSE in roles:
         roles = roles - {Position.ASSISTANT}
+    await save_jobs(db, worker_id, roles, jobs)
     await db.execute(delete(WorkerRole).where(WorkerRole.worker_id == worker_id, WorkerRole.branch_id == MAIN_BRANCH))
     db.add_all(WorkerRole(worker_id=worker_id, branch_id=MAIN_BRANCH, role=role) for role in roles)
     return roles

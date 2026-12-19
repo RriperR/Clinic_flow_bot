@@ -14,7 +14,7 @@ from sqlalchemy import (
     UniqueConstraint,
 )
 from sqlalchemy.ext.asyncio import async_sessionmaker, AsyncAttrs, create_async_engine
-from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 from app.config import DbSettings
 
@@ -101,6 +101,8 @@ class Answer(Base):
 
 
 class Shift(Base):
+    branch_id: Mapped[int] = mapped_column(ForeignKey("branches.id"), default=1)
+    plan: Mapped["ShiftPlan | None"] = relationship(lazy="selectin", cascade="all, delete-orphan")
     __tablename__ = "shifts"
     id: Mapped[int] = mapped_column(BigInteger().with_variant(Integer, "sqlite"), primary_key=True, autoincrement=True)
     assistant_id: Mapped[int | None] = mapped_column(BigInteger)
@@ -269,3 +271,36 @@ class MovePhotos(Base):
     worker_id: Mapped[int] = mapped_column(ForeignKey("workers.id"))
     before: Mapped[bytes]
     after: Mapped[bytes]
+
+
+class Appointment(Base):
+    __tablename__ = "appointments"
+    id: Mapped[int] = mapped_column(BigInteger().with_variant(Integer, "sqlite"), primary_key=True)
+    worker_id: Mapped[int] = mapped_column(ForeignKey("workers.id"))
+    branch_id: Mapped[int] = mapped_column(ForeignKey("branches.id"))
+    role: Mapped[str] = mapped_column(String(32))
+    speciality: Mapped[str] = mapped_column(String(255))
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+
+
+class SheetAlias(Base):
+    __tablename__ = "sheet_aliases"
+    appointment_id: Mapped[int] = mapped_column(ForeignKey("appointments.id"), primary_key=True)
+    label: Mapped[str] = mapped_column(Text)
+    key: Mapped[str] = mapped_column(Text, unique=True)
+
+
+class ShiftPlan(Base):
+    __tablename__ = "shift_plans"
+    shift_id: Mapped[int] = mapped_column(ForeignKey("shifts.id", ondelete="CASCADE"), primary_key=True)
+    doctor_position: Mapped[int] = mapped_column(ForeignKey("appointments.id"))
+    assistant_position: Mapped[int | None] = mapped_column(ForeignKey("appointments.id"))
+    doctor: Mapped[Appointment] = relationship(foreign_keys=[doctor_position], lazy="joined")
+    assistant: Mapped[Appointment | None] = relationship(foreign_keys=[assistant_position], lazy="joined")
+
+
+class ScheduleIssue(Base):
+    __tablename__ = "schedule_issues"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    day: Mapped[dt.date] = mapped_column(Date)
+    message: Mapped[str] = mapped_column(Text)
