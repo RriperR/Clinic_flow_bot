@@ -6,6 +6,11 @@ mode=single
 file=compose.production.yml
 env_file=${CLINIC_ENV:-.env.production}
 case "${1:-}" in
+  pwa)
+    shift
+    mode=pwa
+    file=compose.pwa.yml
+    ;;
   main)
     shift
     mode=main

@@ -1,0 +1,19 @@
+# Standalone application without polling or a published database port.
+services:
+  db:
+    extends: {file: compose.production.yml, service: db}
+  migrate:
+    extends: {file: compose.production.yml, service: migrate}
+    environment:
+      PWA_ONLY: "1"
+  web:
+    extends: {file: compose.production.yml, service: web}
+  scheduler:
+    extends: {file: compose.production.yml, service: scheduler}
+
+volumes:
+  pgdata:
+    external: true
+    name: ${PGDATA_VOLUME:?Set the existing PostgreSQL volume name}
+  uploads:
+  scheduler_logs:

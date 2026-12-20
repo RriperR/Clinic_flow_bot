@@ -20,7 +20,14 @@ def validate(settings, *, remote_bot=False):
     errors = []
     if os.getenv("APP_ENV") != "production" or os.getenv("LOCAL_DEMO", "0") != "0":
         errors.append("APP_ENV / LOCAL_DEMO")
-    if not re.fullmatch(r"[0-9]+:[A-Za-z0-9_-]{30,}", settings.bot.token):
+    needs_bot = remote_bot or os.getenv("PWA_ONLY") != "1"
+    if not remote_bot:
+        try:
+            methods = auth_config().methods
+            needs_bot = needs_bot or "telegram" in methods
+        except ValueError:
+            errors.append("AUTH_METHODS / AUTH_SECRET / SMS_RU_API_ID / PASSKEY_ORIGIN")
+    if needs_bot and not re.fullmatch(r"[0-9]+:[A-Za-z0-9_-]{30,}", settings.bot.token):
         errors.append("BOT_TOKEN")
     if any(not value.isdecimal() for value in settings.bot.admin_chat_ids):
         errors.append("ADMIN_CHAT_IDS")
@@ -65,10 +72,6 @@ def validate(settings, *, remote_bot=False):
         except (OSError, ValueError, TypeError, KeyError):
             errors.append("GOOGLE_KEY_FILE")
     if not remote_bot:
-        try:
-            auth_config()
-        except ValueError:
-            errors.append("AUTH_METHODS / AUTH_SECRET / SMS_RU_API_ID / PASSKEY_ORIGIN")
         try:
             media_settings()
         except ValueError:

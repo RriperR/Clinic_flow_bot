@@ -10,7 +10,7 @@ x-db: &db
 
 x-client: &client
   <<: *db
-  BOT_TOKEN: ${BOT_TOKEN:?Set BOT_TOKEN}
+  BOT_TOKEN: ${BOT_TOKEN:-}
   ADMIN_CHAT_IDS: ${ADMIN_CHAT_IDS:-}
   LLM_BASE_URL: ${LLM_BASE_URL:-}
   LLM_MODEL: ${LLM_MODEL:-}
