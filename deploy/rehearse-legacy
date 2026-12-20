@@ -126,3 +126,6 @@ BEGIN
   END LOOP;
 END $$;
 SQL
+if [[ -n "${REPORT_DATE:-}" ]]; then
+  app_image python - "$REPORT_DATE" < tools/check_legacy_reports.py
+fi
