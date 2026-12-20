@@ -44,6 +44,7 @@ web/                       PWA на React и TypeScript
 docker-compose.yml         сервисы проекта
 Dockerfile                 сборка Python и PWA
 requirements.txt           runtime-зависимости
+requirements-mcp.txt       только для локального tools/local_google_sheets_mcp.py
 ```
 
 ## Быстрый старт в Docker
