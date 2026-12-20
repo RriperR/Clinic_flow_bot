@@ -17,6 +17,37 @@ from app.logger import setup_logger
 logger = setup_logger("bot", "bot.log")
 
 
+def parse_schedule(rows: list[list[str]]) -> list[ShiftImportRow]:
+    schedule: list[ShiftImportRow] = []
+    for number, row in enumerate(rows, start=2):
+        fields = [cell.strip() for cell in row[1:7]]
+        if not any(fields):
+            continue
+        code, day, doctor, planned, speciality, cabinet = (fields + [""] * 6)[:6]
+        slot = {"1": "morning", "2": "evening"}.get(code)
+        if not slot or not doctor or any(cell.startswith("#") for cell in fields):
+            raise ValueError(f"Ошибка расписания в строке {number}")
+        try:
+            shift_date = parse_shift_date(day)
+        except ValueError as exc:
+            raise ValueError(f"Ошибка даты в строке {number}") from exc
+        schedule.append(
+            ShiftImportRow(
+                doctor_name=doctor,
+                date=shift_date,
+                type=slot,
+                scheduled_assistant_name=None if planned == "-----------" else planned or None,
+                speciality=speciality,
+                cabinet=cabinet,
+                doctor_alias=row[7].strip() if len(row) > 7 else None,
+                assistant_alias=row[8].strip() if len(row) > 8 and row[8].strip().casefold() != "n" else None,
+            )
+        )
+    if not schedule:
+        raise ValueError("Пустое расписание. Импорт пропущен")
+    return schedule
+
+
 class AdminSyncService:
     def __init__(
         self,
@@ -39,8 +70,10 @@ class AdminSyncService:
     async def export_workers(self) -> None:
         workers = await self.workers.list_all(include_inactive=True)
         headers = ["ID", "ФИО", "Специальность", "Телефон", "Активен"]
-        rows = [[str(w.id), w.full_name or "", w.speciality or "", w.phone or "", "Да" if w.is_active else "Нет"]
-                for w in workers]
+        rows = [
+            [str(w.id), w.full_name or "", w.speciality or "", w.phone or "", "Да" if w.is_active else "Нет"]
+            for w in workers
+        ]
         await asyncio.to_thread(self.gateway.export_workers, headers, rows)
         if self.gateway.positions_enabled() is True:
             columns = ["Имя графика", "ФИО", "Специальность", "Должность", "ID сотрудника", "ID позиции"]
@@ -113,28 +146,7 @@ class AdminSyncService:
         self._log_job_event("sync_shifts", "start")
         try:
             rows = await asyncio.to_thread(self.gateway.read_shifts)
-            schedule: list[ShiftImportRow] = []
-            for number, row in enumerate(rows, start=2):
-                fields = [cell.strip() for cell in row[1:7]]
-                if not any(fields):
-                    continue
-                code, day, doctor, planned, speciality, cabinet = (fields + [""] * 6)[:6]
-                slot = {"1": "morning", "2": "evening"}.get(code)
-                if not slot or not doctor or any(cell.startswith("#") for cell in fields):
-                    raise ValueError(f"Ошибка расписания в строке {number}")
-                try:
-                    shift_date = parse_shift_date(day)
-                except ValueError as exc:
-                    raise ValueError(f"Ошибка даты в строке {number}") from exc
-                schedule.append(ShiftImportRow(
-                    doctor_name=doctor, date=shift_date, type=slot,
-                    scheduled_assistant_name=None if planned == "-----------" else planned or None,
-                    speciality=speciality, cabinet=cabinet,
-                    doctor_alias=row[7].strip() if len(row) > 7 else None,
-                    assistant_alias=row[8].strip() if len(row) > 8 and row[8].strip().casefold() != "n" else None,
-                ))
-            if not schedule:
-                raise ValueError("Пустое расписание. Импорт пропущен")
+            schedule = parse_schedule(rows)
             count = await self.shifts.sync_schedule(schedule)
             self._log_job_event("sync_shifts", "ok", f"rows={count}")
             return count
@@ -216,7 +228,7 @@ class AdminSyncService:
                     ]
                     yield ["" if v is None else str(v) for v in row]
 
-            self.gateway.export_shifts(headers, serialize())
+            await asyncio.to_thread(self.gateway.export_shifts, headers, serialize())
             self._log_job_event("export_shifts", "ok", f"rows={len(shifts)} date={format_shift_date(target_date)}")
         except Exception as exc:
             self._log_job_event("export_shifts", "error", f"{type(exc).__name__}: {exc}")

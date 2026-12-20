@@ -5,7 +5,6 @@ from aiogram import Bot, Dispatcher
 from aiogram.enums import ChatType
 from aiogram.exceptions import TelegramNetworkError
 from aiogram.types import BotCommand
-from apscheduler.schedulers.asyncio import AsyncIOScheduler
 
 from app.container import build_container
 from app.error_handlers import GlobalErrorHandler
@@ -66,7 +65,7 @@ async def main():
     await async_main()
 
     if settings.sheets.main_table:
-        dp.include_router(create_admin_router(container.admin_sync))
+        dp.include_router(create_admin_router(container.admin_sync, container.admin_access))
     dp.include_router(create_register_router(container.registration))
     dp.include_router(create_survey_router(container.survey_flow))
     dp.include_router(create_shift_router(container.shift_service, container.worker_report))
@@ -78,12 +77,6 @@ async def main():
     dp.include_router(create_knowledge_router(container.knowledge_base))
     dp.include_router(create_agent_router(container.agent, container.shift_service))
 
-    scheduler = AsyncIOScheduler()
-    if settings.sheets.main_table:
-        scheduler.add_job(container.admin_sync.export_workers, "cron", hour=5, minute=55)
-        scheduler.add_job(container.admin_sync.sync_shifts, "cron", hour=6, minute=0)
-        scheduler.add_job(container.admin_sync.export_shifts, "cron", hour=4, minute=0)
-    scheduler.start()
     logger.info(
         "Bot started",
         extra={
@@ -91,7 +84,6 @@ async def main():
             "telegram_message": "🤖 Бот запущен\nстатус: ok",
         },
     )
-    logger.info("Scheduler started with jobs: %s", scheduler.get_jobs())
 
     try:
         await dp.start_polling(bot)
@@ -103,7 +95,6 @@ async def main():
                 "telegram_message": "🛑 Бот остановлен\nстатус: ok",
             },
         )
-        scheduler.shutdown(wait=False)
         await shutdown_telegram_logging()
 
 

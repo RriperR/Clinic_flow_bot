@@ -72,3 +72,37 @@ def test_no_fallback(monkeypatch):
 def test_invalid_source(rows):
     with pytest.raises(ValueError):
         schedule_rows(rows)
+
+
+@pytest.mark.parametrize(
+    ("source", "target", "jobs"),
+    [
+        ("", "", {}),
+        ("source", "", {"sync_shifts": (6, 0)}),
+        ("", "target", {"export_shifts": (4, 0), "export_workers": (5, 55), "sync_shifts": (6, 0)}),
+        ("source", "target", {"export_shifts": (4, 0), "export_workers": (5, 55), "sync_shifts": (6, 0)}),
+    ],
+)
+async def test_scheduler(source, target, jobs):
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
+    from app.scheduler import create_scheduler
+
+    cfg = settings(source, target)
+    scheduler = create_scheduler(cfg, AsyncMock())
+    now = datetime(2026, 1, 1, tzinfo=ZoneInfo("Europe/Moscow"))
+    assert str(scheduler.timezone) == "Europe/Moscow"
+    times = {job.id: job.trigger.get_next_fire_time(None, now) for job in scheduler.get_jobs()}
+    assert {k: (t.hour, t.minute) for k, t in times.items()} == jobs
+
+
+def test_readonly_check(capsys):
+    from app.scheduler import check_schedule
+
+    gateway = Mock()
+    gateway.read_shifts.return_value = [ROW]
+    check_schedule(gateway)
+    output = capsys.readouterr().out
+    assert "2030-12-20" in output and "Док" not in output
+    assert len(gateway.method_calls) == 1

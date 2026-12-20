@@ -49,6 +49,22 @@ services:
       DB_PORT: 5432
       CREDENTIALS_PATH: /run/secrets/q-bot-key2.json
 
+  scheduler:
+    <<: *backend
+    command: python -m app.scheduler
+    restart: unless-stopped
+    stop_grace_period: 90s
+    volumes:
+      - ./app:/code/app:ro
+      - ./secrets:/run/secrets:ro
+      - scheduler_logs:/code/logs
+    environment:
+      DB_HOST: db
+      DB_PORT: 5432
+      CREDENTIALS_PATH: /run/secrets/q-bot-key2.json
+      BOT_TOKEN: ""
+      LLM_API_KEY: ""
+
   web:
     <<: *backend
     command: python -m app.web
@@ -82,3 +98,4 @@ volumes:
   pgdata:
   uploads:
   logs:
+  scheduler_logs:
