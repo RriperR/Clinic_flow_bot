@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# Isolated databases, no bot polling and no external integrations.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+export CLINIC_ENV=.env.production.example
+export CLINIC_IMAGE="clinic-flow:$(git rev-parse --short=12 HEAD)"
+export DB_NAME=smoke DB_USER=smoke DB_PASSWORD='fake@%:/only'
+export BOT_TOKEN="111111111:xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx" FORWARDED_ALLOW_IPS=127.0.0.1 WEB_PORT=18149
+export GOOGLE_SCHEDULE_SPREADSHEET_ID='' GOOGLE_BOT_SPREADSHEET_ID='' LLM_API_KEY='' LLM_BASE_URL='' LLM_MODEL=''
+original="clinic_test_$(openssl rand -hex 8)"
+export COMPOSE_PROJECT_NAME="$original" PGDATA_VOLUME="${original}_db"
+export BACKUP_DIR
+BACKUP_DIR=$(mktemp -d)
+cleanup() {
+  for project in "$original" "${original}_restore"; do
+    export COMPOSE_PROJECT_NAME="$project" PGDATA_VOLUME="${project}_db"
+    deploy/clinic down -v
+    docker volume rm "$PGDATA_VOLUME" >/dev/null 2>&1 || true
+  done
+  rm -rf "$BACKUP_DIR"
+}
+trap cleanup EXIT
+docker volume create "$PGDATA_VOLUME"
+deploy/clinic check
+deploy/clinic up -d --wait --wait-timeout 120 web scheduler
+curl --fail --silent --show-error "http://127.0.0.1:$WEB_PORT/api/health"
+test "$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$WEB_PORT/api/demo")" = 404
+deploy/clinic exec -T web sh -ec 'echo example > uploads/test'
+snapshot=$(deploy/clinic backup)
+export COMPOSE_PROJECT_NAME="${original}_restore" PGDATA_VOLUME="${original}_restore_db"
+docker volume create "$PGDATA_VOLUME"
+deploy/clinic restore-empty "$snapshot"
+deploy/clinic run --rm --no-deps -T web grep -q example uploads/test

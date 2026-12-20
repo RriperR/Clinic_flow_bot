@@ -1,0 +1,4 @@
+# /etc/cron.d/clinic-flow on a Linux host. Replace the path and account before installation.
+SHELL=/bin/bash
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+15 2 * * * root cd /srv/clinic && flock -n /run/lock/clinic-backup.lock deploy/clinic backup
