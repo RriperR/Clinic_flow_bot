@@ -90,3 +90,15 @@ async def test_manual_positions(db):
     row = (await db.scalars(select(Shift))).one()
     assert row.plan.doctor_position == target and row.speciality == "Б"
     assert row.assistant_id == 2 and not row.manual
+
+
+def test_doctor_choice_labels():
+    from app.web_shifts import choice_labels
+
+    single = (1, "Иванов Иван", "Хирургия", "Иван")
+    assert choice_labels([single]) == {1: "Иванов Иван"}
+    other = (2, "иванов  Иван", "Терапия", "Иван К.")
+    assert choice_labels([single, other])[1] == "Иванов Иван · Хирургия"
+    twin = (3, "Иванов Иван", "Хирургия", "Иван М.")
+    assert choice_labels([single, twin])[3] == "Иванов Иван · Иван М."
+    assert choice_labels([single, (4, *single[1:])])[4] == "Иванов Иван · №4"

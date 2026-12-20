@@ -1,3 +1,4 @@
+from collections import defaultdict
 from datetime import date
 from typing import Literal
 
@@ -39,8 +40,26 @@ async def doctors(db):
     }
 
 
-def label(name, speciality, alias, worker_id):
-    return " · ".join(filter(None, [name, speciality, alias or f"№{worker_id}"]))
+def choice_labels(choices):
+    """Use one distinguishing detail only when names in the same list collide."""
+    groups = defaultdict(list)
+    labels = {}
+    for item_id, name, *details in choices:
+        labels[item_id] = " ".join((name or "").split()) or "Врач не указан"
+        groups[key(labels[item_id])].append((item_id, details))
+    for group in groups.values():
+        if len(group) < 2:
+            continue
+        for index in range(len(group[0][1])):
+            values = {key(details[index]) for _, details in group}
+            if "" not in values and len(values) == len(group):
+                for item_id, details in group:
+                    labels[item_id] += f" · {details[index]}"
+                break
+        else:
+            for item_id, _ in group:
+                labels[item_id] += f" · №{item_id}"
+    return labels
 
 
 async def slots(db, day, slot, lock=False):
@@ -109,33 +128,41 @@ async def options(employee=employee_dependency):
     rows = await slots(db, day, slot)
     current = next((r for r in rows if r.assistant_id == worker.id), None)
 
-    def title(row):
-        if row.plan:
-            info = people.get(row.plan.doctor_position)
-            return label(row.doctor_name, row.speciality, info[2] if info else None, row.plan.doctor.worker_id)
-        return " · ".join(filter(None, [row.doctor_name, row.speciality, row.cabinet]))
+    def slot_labels(items):
+        return choice_labels(
+            (
+                r.id,
+                r.doctor_name,
+                f"каб. {r.cabinet}" if r.cabinet else None,
+                r.speciality,
+                people[r.plan.doctor_position][2] if r.plan and r.plan.doctor_position in people else None,
+            )
+            for r in items
+        )
 
+    manual = choice_labels(
+        (a.id, w.full_name, a.speciality, alias) for a, w, alias in people.values() if manager or w.id != worker.id
+    )
+    management = slot_labels(rows) if manager else {}
     free = []
     if assistant and not current:
-        for row in rows:
-            if row.assistant_id is not None or (row.plan and row.plan.doctor.worker_id == worker.id):
-                continue
+        available = [r for r in rows if r.assistant_id is None and (not r.plan or r.plan.doctor.worker_id != worker.id)]
+        labels = slot_labels(available)
+        for row in available:
             preferred = (
                 row.plan.assistant and row.plan.assistant.worker_id == worker.id
                 if row.plan
                 else row.scheduled_assistant_name and key(row.scheduled_assistant_name) == key(worker.full_name)
             )
-            free.append(dict(shift_id=row.id, label=("⭐ " if preferred else "") + title(row)))
+            free.append(dict(shift_id=row.id, label=("⭐ " if preferred else "") + labels[row.id]))
     return {
         **result,
-        "current": dict(id=current.id, name=title(current)) if current else None,
+        "current": dict(id=current.id, name=current.doctor_name) if current else None,
         "free": sorted(free, key=lambda f: not f["label"].startswith("⭐")),
-        "doctors": [
-            dict(id=a.id, name=label(w.full_name, a.speciality, alias, w.id))
-            for a, w, alias in people.values()
-            if manager or w.id != worker.id
-        ],
-        "slots": [dict(id=r.id, name=title(r), occupied=r.assistant_id is not None) for r in rows] if manager else [],
+        "doctors": [dict(id=i, name=name) for i, name in manual.items()],
+        "slots": [dict(id=r.id, name=management[r.id], occupied=r.assistant_id is not None) for r in rows]
+        if manager
+        else [],
     }
 
 
