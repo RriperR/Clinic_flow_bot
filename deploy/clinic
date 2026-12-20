@@ -41,7 +41,7 @@ fi
 if [[ "$mode" == remote ]]; then
   case "${1:-}" in
     check) compose config --quiet; compose run --rm --no-deps -T bot python -m app.preflight --bot ;;
-    backup|restore-empty|bot-role|media-export|media-import|db-export|check-files) echo "Run on the application host" >&2; exit 1 ;;
+    offsite|backup|restore-empty|bot-role|media-stream|media-export|media-import|db-export|check-files) echo "Run on the application host" >&2; exit 1 ;;
     *) compose "$@" ;;
   esac
   exit
@@ -97,6 +97,8 @@ case "${1:-}" in
   media-export) media export ;;
   media-import) media import ;;
   check-files) compose run --rm --no-deps -T web python -m app.check_uploads ;;
+  offsite) shift; exec deploy/offsite "$mode" "$@" ;;
+  media-stream) media stream ;;
   backup) backup ;;
   restore-empty) restore_empty "${2:-}" ;;
   check) compose config --quiet; compose run --rm --no-deps -T migrate python -m app.preflight ;;

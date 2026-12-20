@@ -1,0 +1,63 @@
+#!/usr/bin/env bash
+# Called through deploy/clinic. Never expose repository credentials to the app or bot.
+set -euo pipefail
+umask 077
+cd "$(dirname "$0")/.."
+clinic=(deploy/clinic)
+case "${1:-}" in
+  single) ;;
+  main|pwa) clinic+=("$1") ;;
+  *) exit 2 ;;
+esac
+shift
+config=${CLINIC_BACKUP_ENV:-.env.backup}
+image=restic/restic:0.18.1
+args=(--rm -i --env-file "$config" --memory=384m --cpus=0.6 -e GOMAXPROCS=1 -e GOMEMLIMIT=240MiB)
+if [[ -n "${CLINIC_TEST_REPO:-}" ]]; then
+  # Only the offline smoke test uses a filesystem repository.
+  [[ "$config" != .env.backup && -d "$CLINIC_TEST_REPO" ]]
+  args+=(--network none --user "$(id -u):$(id -g)" -v "$CLINIC_TEST_REPO:/repo" -e RESTIC_REPOSITORY=/repo)
+else
+  grep -Eq '^RESTIC_REPOSITORY=s3:https://[^/ @]+/[^/ ]+' "$config" || { echo "Expected an HTTPS S3 repository" >&2; exit 1; }
+  for field in AWS_DEFAULT_REGION AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY; do
+    grep -Eq "^${field}=.+" "$config" || { echo "Missing $field" >&2; exit 1; }
+  done
+fi
+grep -Eq '^RESTIC_PASSWORD=.{32,}$' "$config" || { echo "Set a strong repository password" >&2; exit 1; }
+restic() {
+  docker run "${args[@]}" "$image" --no-cache --compression auto "$@"
+}
+backup() {
+  local id
+  id="$(date -u +%Y%m%dT%H%M%SZ)-$(openssl rand -hex 6)"
+  "${clinic[@]}" check-files >&2
+  # Pipe failures can leave a partial stdin snapshot. Only complete pairs are recoverable.
+  "${clinic[@]}" db-export | restic backup --host clinic --stdin --stdin-filename db.dump --tag "$id,db" >&2
+  restic dump --tag "$id,db" latest /db.dump | "${clinic[@]}" exec -T db pg_restore --list >/dev/null
+  "${clinic[@]}" media-stream | restic backup --host clinic --stdin --stdin-filename uploads.tar --tag "$id,media" >&2
+  restic tag --tag "$id,db" --add complete >&2
+  printf '%s\n' "$id"
+}
+fetch() {
+  local id=${1:?Supply a completed backup ID} root=${BACKUP_DIR:-backups} tmp
+  [[ "$id" =~ ^[0-9]{8}T[0-9]{6}Z-[a-f0-9]{12}$ ]] || { echo "Invalid backup ID" >&2; exit 1; }
+  mkdir -p "$root"
+  [[ ! -e "$root/$id" ]] || { echo "Destination already exists" >&2; exit 1; }
+  tmp=$(mktemp -d "$root/.partial-XXXXXXXX")
+  restic dump --tag "$id,db,complete" latest /db.dump > "$tmp/db.dump"
+  test -s "$tmp/db.dump"
+  restic dump --tag "$id,media" latest /uploads.tar | gzip -1 > "$tmp/uploads.tar.gz"
+  tar tzf "$tmp/uploads.tar.gz" >/dev/null
+  (cd "$tmp" && shasum -a 256 db.dump uploads.tar.gz > SHA256SUMS)
+  mv "$tmp" "$root/$id"
+  printf '%s\n' "$root/$id"
+}
+case "${1:-}" in
+  init) restic init ;;
+  backup) backup ;;
+  list) restic snapshots --tag complete ;;
+  check) restic check ;;
+  verify) restic check --read-data ;;
+  fetch) fetch "${2:-}" ;;
+  *) echo "Use init, backup, list, check, verify or fetch ID" >&2; exit 2 ;;
+esac

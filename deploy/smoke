@@ -143,6 +143,17 @@ async def seed():
 asyncio.run(seed())
 PY
 snapshot=$(deploy/clinic backup)
+export CLINIC_TEST_REPO="$BACKUP_DIR/repo" CLINIC_BACKUP_ENV="$BACKUP_DIR/test.env"
+mkdir "$CLINIC_TEST_REPO"
+printf 'RESTIC_PASSWORD=%s\n' "$(openssl rand -hex 32)" > "$CLINIC_BACKUP_ENV"
+deploy/clinic offsite init
+pair=$(deploy/clinic offsite backup)
+deploy/clinic offsite list | grep "$pair"
+if deploy/clinic offsite fetch 20000101T000000Z-000000000000 2>/dev/null; then exit 1; fi
+deploy/clinic offsite verify
+fetched=$(deploy/clinic offsite fetch "$pair")
+cmp <(tar -xzOf "$snapshot/uploads.tar.gz") <(tar -xzOf "$fetched/uploads.tar.gz")
+snapshot=$fetched
 export COMPOSE_PROJECT_NAME="${original}_restore" PGDATA_VOLUME="${original}_restore_db"
 docker volume create "$PGDATA_VOLUME"
 deploy/clinic restore-empty "$snapshot"

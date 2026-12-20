@@ -36,8 +36,8 @@ def require_empty(store):
         raise ValueError("Restore requires an empty uploads volume or S3 prefix")
 
 
-def export_files(store, stream):
-    with tarfile.open(fileobj=stream, mode="w|gz") as archive:
+def export_files(store, stream, *, compress=True):
+    with tarfile.open(fileobj=stream, mode="w|gz" if compress else "w|") as archive:
         for key, size in entries(store):
             info = tarfile.TarInfo(key)
             info.size = size
@@ -77,11 +77,11 @@ def import_files(store, stream):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("action", choices=("export", "empty", "import"))
+    parser.add_argument("action", choices=("export", "stream", "empty", "import"))
     action = parser.parse_args().action
     if action == "empty":
         require_empty(storage)
-    elif action == "export":
-        export_files(storage, sys.stdout.buffer)
+    elif action in {"export", "stream"}:
+        export_files(storage, sys.stdout.buffer, compress=action == "export")
     else:
         import_files(storage, sys.stdin.buffer)

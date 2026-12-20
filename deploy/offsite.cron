@@ -1,0 +1,5 @@
+# /etc/cron.d/clinic-offsite. Example for deploy/clinic pwa. Install instead of backup.cron.
+SHELL=/bin/bash
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+15 2 * * * root cd /srv/clinic && flock -n /run/lock/clinic-backup.lock deploy/clinic pwa offsite backup
+45 5 * * 0 root cd /srv/clinic && flock -n /run/lock/clinic-backup.lock deploy/clinic pwa offsite check
