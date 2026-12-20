@@ -9,6 +9,8 @@ const metrics = [
   ['manual', 'Выбрано вручную'],
 ] as const
 
+const periods = { today:'Сегодня', week:'Неделя', month:'Месяц' } as const
+type Period = keyof typeof periods
 type Metric = typeof metrics[number][0]
 type Range = { start:string; end:string }
 type Details = {
@@ -26,7 +28,7 @@ function Summary({ worker }: { worker?:number }) {
   const [data,setData] = useState<Details>()
   const [range,setRange] = useState<Range>()
   const [metric,setMetric] = useState<Metric>('shifts')
-  const [period,setPeriod] = useState<'week'|'month'>('week')
+  const [period,setPeriod] = useState<Period>('week')
   const [failed,setFailed] = useState(false)
   const [revision,setRevision] = useState(0)
   useEffect(()=>{
@@ -43,9 +45,10 @@ function Summary({ worker }: { worker?:number }) {
 
   if (!data) return failed ? <button className="link" onClick={()=>setRevision(revision+1)}>Ошибка загрузки · Повторить</button>
     : <p role="status">Загружаю отчёт…</p>
-  const columns = range ? [period] : ['week','month'] as const
-  const filter = (key:Metric, col:'week'|'month') => data.rows.filter(row=>
-    (range || row.day >= data.starts[col]) && row.metrics.includes(key))
+  const starts = { today:data.today, ...data.starts }
+  const columns:Period[] = range ? [period] : ['today','week','month']
+  const filter = (key:Metric, col:Period) => data.rows.filter(row=>
+    (range || row.day >= starts[col]) && row.metrics.includes(key))
   const rows = filter(metric,period)
   const doctors = new Map<string,{name:string;n:number}>()
   for (const row of filter('shifts',period)) {
@@ -53,17 +56,26 @@ function Summary({ worker }: { worker?:number }) {
     const id=row.doctor_id===null?'legacy-'+name:String(row.doctor_id)
     doctors.set(id,{name:row.doctor_id===null?name:name+' · №'+id,n:(doctors.get(id)?.n??0)+1})
   }
-  const start = range?.start ?? data.starts[period]
+  const start = range?.start ?? starts[period]
   const end = range?.end ?? data.today
 
   return <section className="summary shift-report">
-    <div className="periods">
-      <button aria-pressed={!range} onClick={()=>setRange(undefined)}>Неделя и месяц</button>
-      <button aria-pressed={range?.start===data.today && range.end===data.today}
-        onClick={()=>setRange({start:data.today,end:data.today})}>Сегодня</button>
+    {range && <p>{display(start)} — {display(end)}</p>}
+    <table>
+      <thead><tr><th>Смены</th>{columns.map(col=><th key={col} scope="col">{range?'Итого':periods[col]}</th>)}</tr></thead>
+      <tbody>{metrics.map(([key,title])=><tr key={key}>
+        <th>{title}</th>
+        {columns.map(col=><td key={col}><button aria-pressed={metric===key && period===col}
+          aria-label={title+' · '+(range?'период':periods[col])}
+          onClick={()=>{setMetric(key);setPeriod(col)}}>{filter(key,col).length}</button></td>)}
+      </tr>)}</tbody>
+    </table>
+    <small>Нажмите на число, чтобы увидеть смены.</small>
+    <div className="report-actions">
       <button aria-label="Обновить отчёт" onClick={()=>setRevision(revision+1)}>↻</button>
+      {range && <button onClick={()=>setRange(undefined)}>Сбросить даты</button>}
     </div>
-    <details>
+    <details key={period}>
       <summary>Выбрать даты ▾</summary>
       <form onSubmit={event=>{
         event.preventDefault()
@@ -79,19 +91,8 @@ function Summary({ worker }: { worker?:number }) {
         <button className="primary">Показать</button>
       </form>
     </details>
-    {range && <p>{display(start)} — {display(end)}</p>}
-    <table>
-      <thead><tr><th>Смены</th>{range ? <th>Итого</th> : <><th>Неделя</th><th>Месяц</th></>}</tr></thead>
-      <tbody>{metrics.map(([key,title])=><tr key={key}>
-        <th>{title}</th>
-        {columns.map(col=><td key={col}><button aria-pressed={metric===key && period===col}
-          aria-label={title+' · '+(range?'период':col==='week'?'неделя':'месяц')}
-          onClick={()=>{setMetric(key);setPeriod(col)}}>{filter(key,col).length}</button></td>)}
-      </tr>)}</tbody>
-    </table>
-    <small>Нажмите на число для детализации. Записи за сегодня учитываются сразу.</small>
     <h3>{metrics.find(([key])=>key===metric)?.[1]}</h3>
-    <p>{display(start)} — {display(end)}</p>
+    <p>{display(start)}{end!==start && ' — '+display(end)}</p>
     {metric==='shifts' && doctors.size>0 && <details>
       <summary>Смены по врачам ▾</summary>
       {[...doctors].sort((a,b)=>b[1].n-a[1].n).map(([id,{name,n}])=><p key={id}>{name} · {n}</p>)}

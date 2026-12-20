@@ -200,10 +200,19 @@ details.demo-picker { margin:0 0 18px; padding:0 14px; background:var(--mint); b
 .doctor { min-width:0; overflow-wrap:anywhere }
 .doctor .planned { display:block; font-size:13px; margin:5px 0; color:var(--muted) }
 
-.shift-report .periods { display:flex; gap:4px; background:var(--bg); padding:4px; border-radius:14px }
 .shift-report button { color:var(--teal); min-width:42px; border-radius:10px }
-.shift-report .periods button { flex:auto; font-size:14px }
-.shift-report .periods button:last-child { flex:0; font-size:22px }
+.shift-report > small { display:block }
+.shift-report .report-actions { float:right; display:flex; flex-direction:row-reverse; align-items:center; min-height:58px; font-size:13px }
+.shift-report .report-actions button:first-child { font-size:22px }
+.shift-report summary { min-height:58px }
+.shift-report form, .shift-report h3 { clear:both }
+.shift-report thead th { font-size:clamp(12px,3.5vw,14px); padding-inline:2px }
+.shift-report tbody th { overflow-wrap:anywhere; font-size:clamp(12px,3.6vw,14px) }
+.shift-report td button { width:100%; font-variant-numeric:tabular-nums }
+@media (max-width:360px) {
+  .shift-report { padding-inline:8px }
+  .shift-report .report-actions button:first-child { min-width:32px }
+}
 .shift-report button[aria-pressed=true] { background:var(--teal); color:white }
 .shift-report details { padding:0; color:var(--teal) }
 .shift-report form { padding:0; border:none; box-shadow:none }
