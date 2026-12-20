@@ -231,6 +231,9 @@ async def submit(pair_id: int, data: Reply, employee=employee_dependency):
     for question, value in zip(questions(survey), answers, strict=True):
         if not value or len(value) > 4000 or (question["rating"] and value not in {"1", "2", "3", "4", "5"}):
             raise HTTPException(422)
-    if not await flow.save_answers(to_pair_entity(pair), to_survey_entity(survey), answers):
+    assignment, template = to_pair_entity(pair), to_survey_entity(survey)
+    # The shared Telegram/PWA flow writes answers in its own transaction.
+    await db.rollback()
+    if not await flow.save_answers(assignment, template, answers):
         raise HTTPException(409)
     return {"ok": True}

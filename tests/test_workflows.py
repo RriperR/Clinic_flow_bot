@@ -23,12 +23,16 @@ from app.web import app
 from app.web_auth import current_employee
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+from sqlalchemy.pool import AsyncAdaptedQueuePool
 
 
 @pytest.fixture
 async def client(monkeypatch, tmp_path):
     monkeypatch.setattr(attachments, "storage", attachments.LocalStorage(tmp_path))
-    engine = create_async_engine("sqlite+aiosqlite://")
+    # No spare connections. A nested checkout while holding an auth transaction must fail.
+    engine = create_async_engine(
+        "sqlite+aiosqlite://", poolclass=AsyncAdaptedQueuePool, pool_size=1, max_overflow=0, pool_timeout=0.5
+    )
     sessions = async_sessionmaker(engine)
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
@@ -78,6 +82,22 @@ async def test_review(client):
     async with repositories.async_session() as db:
         (answer,) = list(await db.scalars(select(Answer)))
         assert (answer.answer1, answer.answer5, answer.object) == ("5", "г", "Б")
+
+
+async def test_take_with_one_connection(client, monkeypatch):
+    from app import web_shifts
+    from app.infrastructure.db.models import Shift
+    from app.infrastructure.db.unit_of_work import SqlAlchemyUnitOfWork
+
+    today = date.today()
+    async with repositories.async_session.begin() as db:
+        db.add(WorkerRole(worker_id=1, branch_id=1, role="assistant"))
+        db.add(Shift(id=1, date=today, type="morning", doctor_name="Врач"))
+    monkeypatch.setattr(web_shifts.service, "guess_shift_type_from_now", lambda: ("morning", today))
+    monkeypatch.setattr(web_shifts.service, "_uow_factory", lambda: SqlAlchemyUnitOfWork(repositories.async_session))
+    data = dict(day=today.isoformat(), slot="morning", action="take", target=1)
+    assert (await client.post("shifts", json=data)).status_code == 200
+    assert (await client.post("shifts", json=data)).status_code == 409
 
 
 async def test_route(client, tmp_path):

@@ -4,7 +4,7 @@ from typing import Literal
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from app import attachments
 from app.application.instruments.transfer_use_case import InstrumentTransferService
@@ -15,6 +15,7 @@ from app.infrastructure.db.repositories import (
     SqlAlchemyInstrumentMoveRepository,
     SqlAlchemyInstrumentRepository,
 )
+from app.text_utils import normalize_text
 from app.web_access import employee_dependency
 
 router = APIRouter(prefix="/api/instruments")
@@ -46,7 +47,14 @@ async def inventory(employee=employee_dependency):
     db, _ = employee
     cabinets = {c.id: c for c in await db.scalars(select(Cabinet))}
     instruments = {i.id: i for i in await db.scalars(select(Instrument).order_by(Instrument.name))}
-    sterilization = await service.get_sterilization_cabinet()
+    name = normalize_text(service.STERILIZATION_CABINET_NAME)
+    sterilization = next((c for c in cabinets.values() if c.is_active and normalize_text(c.name) == name), None)
+    last_moves = {}
+    if sterilization:
+        # Use the same session even when many instruments are awaiting return.
+        latest = select(func.max(InstrumentMove.id)).group_by(InstrumentMove.instrument_id)
+        rows = await db.scalars(select(InstrumentMove).where(InstrumentMove.id.in_(latest)))
+        last_moves = {move.instrument_id: move for move in rows}
     items = []
     for item in instruments.values():
         source = cabinets.get(item.cabinet_id)
@@ -54,7 +62,7 @@ async def inventory(employee=employee_dependency):
             continue
         target = sterilization
         if target and source.id == target.id:
-            last = await service.get_last_move_for_instrument(item.id)
+            last = last_moves.get(item.id)
             target = cabinets.get(last.from_cabinet_id) if last and last.to_cabinet_id == source.id else None
         items.append(
             dict(
@@ -86,15 +94,18 @@ async def inventory(employee=employee_dependency):
 
 @router.post("")
 async def transfer(data: Transfer, employee=employee_dependency):
-    _, actor = employee
+    db, actor = employee
+    worker_id, chat_id = actor.id, actor.chat_id or ""
+    # Release the authentication read before file I/O and the service's own transaction.
+    await db.rollback()
     before, after = jpeg(data.before), jpeg(data.after)
     async with (
         attachments.staged(attachments.single_chunk(before)) as before_key,
         attachments.staged(attachments.single_chunk(after)) as after_key,
     ):
-        photos = MovePhotoKeys(worker_id=actor.id, before_key=before_key, after_key=after_key)
+        photos = MovePhotoKeys(worker_id=worker_id, before_key=before_key, after_key=after_key)
         ok = await service.transfer_instrument(
-            data.instrument, data.source, data.target, "", "", actor.chat_id or "", photos=photos
+            data.instrument, data.source, data.target, "", "", chat_id, photos=photos
         )
         if not ok:
             raise HTTPException(409)

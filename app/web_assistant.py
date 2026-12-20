@@ -66,6 +66,8 @@ async def ask(data: Question, employee=employee_dependency):
     db, _ = employee
     configured = bool(settings.api_key and settings.base_url and settings.model)
     if configured:
+        # Tool calls have their own sessions. Never hold one while waiting on the provider.
+        await db.rollback()
         library = Library()
         agent = AgentService(OpenAICompatibleLlmClient(settings), ToolRegistry(knowledge_tools(library)), prompt)
         try:

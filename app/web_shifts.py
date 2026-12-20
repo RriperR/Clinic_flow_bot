@@ -188,7 +188,10 @@ async def change(data: Selection, employee=employee_dependency):
         row = await db.get(Shift, data.target)
         if not row or row.branch_id != MAIN_BRANCH or (row.plan and row.plan.doctor_id == worker.id):
             raise HTTPException(409)
-        ok = (await service.signup_by_shift_id(to_worker_entity(worker), day, slot, data.target)).success
+        actor = to_worker_entity(worker)
+        # Signup owns a separate transaction. Release the read connection before waiting for it.
+        await db.rollback()
+        ok = (await service.signup_by_shift_id(actor, day, slot, data.target)).success
     elif data.action in {"manual", "create"}:
         ok = await choose(db, worker, data, day, slot)
     elif data.action == "delete":
