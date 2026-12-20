@@ -23,8 +23,17 @@ async def db():
 
 async def test_positions(db):
     assert len(await roster(db)) == 4
-    with pytest.raises(HTTPException):
+    with pytest.raises(HTTPException) as conflict:
         await replace_roles(db, 4, {"doctor"}, [Job(role="doctor", alias=" а ")])
+    assert conflict.value.status_code == 409
+    assert conflict.value.detail == "Имя в расписании занято"
+
+
+async def test_invalid_positions(db):
+    with pytest.raises(HTTPException) as invalid:
+        await replace_roles(db, 4, {"doctor"}, [Job(role="assistant")])
+    assert invalid.value.status_code == 422
+    assert invalid.value.detail == "Проверьте должности"
 
 
 async def test_import_identity(db):

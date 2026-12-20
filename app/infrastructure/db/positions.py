@@ -1,10 +1,20 @@
-from fastapi import HTTPException
-from pydantic import BaseModel, Field
-from sqlalchemy import select, text
+from dataclasses import replace
 
+from pydantic import BaseModel, Field
+from sqlalchemy import delete, select, text
+
+from app.domain.shifts.value_objects import future_slot
 from app.domain.workers.roles import MAIN_BRANCH, Position
-from app.infrastructure.db.models import Appointment, SheetAlias, Worker
+from app.infrastructure.db.models import Appointment, ScheduleIssue, SheetAlias, Worker
 from app.text_utils import name_key as key
+
+
+class InvalidJobError(ValueError):
+    """The submitted positions or aliases are invalid."""
+
+
+class JobConflictError(Exception):
+    """An appointment changed or another employee owns its alias."""
 
 
 class Job(BaseModel):
@@ -46,14 +56,14 @@ async def save_jobs(db, worker_id, roles, jobs):
             db.add(Appointment(worker_id=worker_id, branch_id=MAIN_BRANCH, role=role, speciality=""))
         return
     if {j.role for j in jobs} != roles:
-        raise HTTPException(422, "Проверьте должности")
+        raise InvalidJobError("Проверьте должности")
     aliases = {a.key: a for a in await db.scalars(select(SheetAlias))}
     seen = set()
     for j in jobs:
         label = " ".join(j.alias.split())
         spec = j.speciality.strip()
         if (j.role, key(spec), key(label)) in seen or key(label) in {"n", "-----------"} or label.startswith("#"):
-            raise HTTPException(422, "Повтор специальности или служебное имя")
+            raise InvalidJobError("Повтор специальности или служебное имя")
         seen.add((j.role, key(spec), key(label)))
         if j.id is None:
             a = Appointment(worker_id=worker_id, branch_id=MAIN_BRANCH, role=j.role, speciality=spec)
@@ -62,7 +72,7 @@ async def save_jobs(db, worker_id, roles, jobs):
         else:
             a = current.pop(j.id, None)
             if not a or a.role != j.role:
-                raise HTTPException(409)
+                raise JobConflictError()
             a.speciality = spec
         existing = await db.get(SheetAlias, a.id)
         if not label:
@@ -76,7 +86,7 @@ async def save_jobs(db, worker_id, roles, jobs):
                 await db.delete(taken)
                 await db.flush()
             else:
-                raise HTTPException(409, "Имя в расписании занято")
+                raise JobConflictError("Имя в расписании занято")
         alias = existing or SheetAlias(appointment_id=a.id)
         alias.label, alias.key = label, key(label)
         aliases[alias.key] = alias
@@ -86,13 +96,6 @@ async def save_jobs(db, worker_id, roles, jobs):
 
 
 async def resolve_schedule(db, records, now):
-    from dataclasses import replace
-
-    from sqlalchemy import delete
-
-    from app.domain.shifts.value_objects import future_slot
-    from app.infrastructure.db.models import ScheduleIssue
-
     eligible = [r for r in records if future_slot(r.date, r.type, now)]
     if not eligible:
         return [], set()

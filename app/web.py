@@ -62,7 +62,7 @@ if __name__ == "__main__":
     import uvicorn
 
     uvicorn.run(
-        "app.web:app",
+        "app.web:app" if development else app,
         host="0.0.0.0",  # noqa: S104 - Docker publishes this port on loopback only.
         port=8148,
         access_log=development,

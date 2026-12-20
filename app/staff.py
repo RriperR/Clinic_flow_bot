@@ -9,7 +9,7 @@ from app.application.reports.actual import period_starts
 from app.domain.workers.roles import ASSISTANT_POSITIONS, MAIN_BRANCH, Position
 from app.infrastructure.db.audit import record
 from app.infrastructure.db.models import ScheduleIssue, Shift, Worker, WorkerRole
-from app.infrastructure.db.positions import Job, roster, save_jobs
+from app.infrastructure.db.positions import InvalidJobError, Job, JobConflictError, roster, save_jobs
 from app.infrastructure.db.reports import report_details, reports_for_staff
 from app.text_utils import name_key
 from app.web_access import (
@@ -260,7 +260,12 @@ async def change_status(worker_id: int, active: bool, employee=employee_dependen
 async def replace_roles(db, worker_id, roles, jobs=None):
     if Position.HEAD_NURSE in roles:
         roles = roles - {Position.ASSISTANT}
-    await save_jobs(db, worker_id, roles, jobs)
+    try:
+        await save_jobs(db, worker_id, roles, jobs)
+    except InvalidJobError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    except JobConflictError as exc:
+        raise HTTPException(409, str(exc) or None) from exc
     await db.execute(delete(WorkerRole).where(WorkerRole.worker_id == worker_id, WorkerRole.branch_id == MAIN_BRANCH))
     db.add_all(WorkerRole(worker_id=worker_id, branch_id=MAIN_BRANCH, role=role) for role in roles)
     return roles
