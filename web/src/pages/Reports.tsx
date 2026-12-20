@@ -1,4 +1,4 @@
-import { ReviewSummary } from '../components/ReviewTools'
+import { ReviewSummary, ReviewJournal } from '../components/ReviewTools'
 import { useEffect, useState } from 'react'
 import { api, positions, type Employee, type Position, type Profile, request } from '../api'
 
@@ -186,6 +186,7 @@ function Team({ profile, refresh }: Props) {
 export function Reports(props: Props) {
   return <div className="reports">
     <h1>Мой отчёт</h1>
+    {props.profile.can_manage_roles && <ReviewJournal/>}
     <Summary/>
     <ReviewSummary/>
     {props.profile.can_view_team && <Team {...props}/>}

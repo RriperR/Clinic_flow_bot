@@ -311,3 +311,23 @@ async def test_auto_reviews_after_shift(client):
         assert {(p.subject, p.object) for p in pairs} == {("А", "В"), ("В", "А")}
         assert len({p.survey for p in pairs}) == 2
     assert any(p["colleague"] == "В" for p in (await client.get("feedback")).json())
+
+
+async def test_named_feedback_admin_only(client):
+    from app.infrastructure.db.models import AdminUser
+
+    assert (await client.post("feedback/journal", json={})).status_code == 403
+    async with repositories.async_session.begin() as db:
+        db.add(WorkerRole(worker_id=1, branch_id=1, role="head_nurse"))
+        (await db.get(Worker, 1)).chat_id = "journal"
+    body = dict(survey_id=1, answers=["5", "текст", "3", "4", "Комментарий"])
+    assert (await client.post("feedback/1", json=body)).status_code == 200
+    assert (await client.post("feedback/journal", json={})).status_code == 403
+    async with repositories.async_session.begin() as db:
+        db.add(AdminUser(chat_id="journal"))
+    result = (await client.post("feedback/journal", json={"author": "А", "recipient": "Б"})).json()
+    (row,) = result["items"]
+    assert row["author"] == "А" and row["recipient"] == "Б" and row["submitted"]
+    assert [r["value"] for r in row["responses"]] == body["answers"]
+    for filters in [{"before": row["id"]}, {"recipient": "А"}, {"author": "Б"}]:
+        assert (await client.post("feedback/journal", json=filters)).json()["items"] == []

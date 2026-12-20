@@ -195,6 +195,43 @@ def published_summary(answers, surveys, today):
     )
 
 
+class JournalFilter(BaseModel):
+    author: str = Field("", max_length=255)
+    recipient: str = Field("", max_length=255)
+    before: int | None = None
+
+
+@router.post("/journal")
+async def journal(filters: JournalFilter, employee=employee_dependency):
+    db, actor = employee
+    if not (await access(db, actor))["can_manage_roles"]:
+        raise HTTPException(403)
+    query = select(Answer)
+    if filters.before is not None:
+        query = query.where(Answer.id < filters.before)
+    for column, term in [(Answer.subject, filters.author), (Answer.object, filters.recipient)]:
+        if term.strip():
+            query = query.where(column.icontains(term.strip(), autoescape=True))
+    rows = list(await db.scalars(query.order_by(Answer.id.desc()).limit(21)))
+    return dict(
+        more=len(rows) > 20,
+        items=[
+            dict(
+                id=row.id,
+                author=row.subject,
+                recipient=row.object,
+                title=row.survey,
+                day=row.survey_date,
+                submitted=row.completed_at,
+                responses=[
+                    dict(question=getattr(row, f"question{i}"), value=getattr(row, f"answer{i}")) for i in range(1, 6)
+                ],
+            )
+            for row in rows[:20]
+        ],
+    )
+
+
 @router.post("/{pair_id}")
 async def submit(pair_id: int, data: Reply, employee=employee_dependency):
     for pair, survey in await pending(*employee):
