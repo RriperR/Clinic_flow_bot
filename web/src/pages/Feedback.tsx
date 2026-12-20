@@ -1,4 +1,5 @@
-import { ReviewLaunch } from '../components/ReviewTools'
+import {displayDate} from '../dates'
+import { ReviewLaunch } from '../components/ReviewLaunch'
 import { useEffect, useState } from 'react'
 import { ApiError, request } from '../api'
 
@@ -21,7 +22,7 @@ function Review({survey,done}:{survey:Survey;done:()=>void}) {
     } finally { setBusy(false) }
   }
   return <form className="summary feedback" onSubmit={e=>{e.preventDefault(); void submit()}}>
-    <h2>{survey.colleague}</h2><p>{survey.day.split('-').reverse().join('.')} · {survey.title}</p>
+    <h2>{survey.colleague}</h2><p>{displayDate(survey.day)} · {survey.title}</p>
     <small>Только администраторы сразу увидят ваше имя и все ответы. Сотрудник и старшая медсестра увидят сводку без подписей 8-го числа следующего месяца, если на вопрос ответят хотя бы три разных коллеги. Не указывайте имена, даты или детали конкретной смены.</small>
     {survey.questions.map((q,i)=>{
       const update = (v:string)=>setAnswers(old=>old.map((a,j)=>i===j?v:a))

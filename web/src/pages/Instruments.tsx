@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react'
+import { useQuery } from '../hooks/useQuery'
+import { useState } from 'react'
 import { ChevronDown } from 'lucide-react'
 import { ApiError, request } from '../api'
 
@@ -50,17 +51,10 @@ function Move({item,done}:{item:Item;done:(sent:boolean)=>void}) {
 }
 
 export function Instruments() {
-  const [data,setData] = useState<Inventory>()
+  const {data, failed, reload:load}=useQuery<Inventory>("instruments")
   const [selected,setSelected] = useState<Item>()
-  const [failed,setFailed] = useState(false)
   const [sent,setSent] = useState(false)
   const [query,setQuery] = useState('')
-  function load() {
-    setFailed(false)
-    setData(undefined)
-    request<Inventory>('instruments').then(setData).catch(()=>setFailed(true))
-  }
-  useEffect(load,[])
   const items = data?.items.filter(i=>(i.room+' '+i.name).toLowerCase().includes(query.trim().toLowerCase()))
   return <div className="workflow">
     <a className="link" href="#home">← Главная</a>
