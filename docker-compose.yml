@@ -37,7 +37,6 @@ services:
         condition: service_healthy
     volumes:
       - ./migrations:/code/migrations:ro
-      - uploads:/code/uploads
 
   bot:
     <<: *backend

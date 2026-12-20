@@ -22,27 +22,44 @@ cleanup() {
 trap cleanup EXIT
 docker volume create "$PGDATA_VOLUME"
 deploy/clinic check
-# Both legacy images must survive the schema upgrade and backup/restore.
+# Reproduce the standalone index used by the deployed bot.
 deploy/clinic up -d --wait db
-deploy/clinic run --rm --no-deps -T migrate alembic upgrade 0013_shift_slot_constraint
+deploy/clinic run --rm --no-deps -T migrate alembic upgrade 0003_shift_unique_index
 deploy/clinic exec -T db psql -X -v ON_ERROR_STOP=1 -U smoke -d smoke <<'SQL'
 INSERT INTO workers (id, shifts_week, shifts_month, given_week, given_month,
                      replacement_week, replacement_month, manual_week, manual_month)
 VALUES (1,0,0,0,0,0,0,0,0);
 INSERT INTO instrument_moves (id) VALUES (1);
-INSERT INTO move_photos (move_id,worker_id,before,after)
-VALUES (1,1,decode('ffd8ff01ffd9','hex'),decode('ffd8ff02ffd9','hex'));
+ALTER TABLE shifts DROP CONSTRAINT uq_shift_assistant_slot;
+CREATE UNIQUE INDEX uq_shift_assistant_slot ON shifts (assistant_id, date, type);
+INSERT INTO shifts (id, assistant_id, date, type, speciality, cabinet, manual)
+VALUES (1,1,CURRENT_DATE+1,'morning','','',false), (2,1,CURRENT_DATE-1,'morning','','',false);
 SQL
 deploy/clinic up -d --wait --wait-timeout 120 web scheduler
 deploy/clinic exec -T web alembic check
 curl --fail --silent --show-error "http://127.0.0.1:$WEB_PORT/api/health"
 test "$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$WEB_PORT/api/demo")" = 404
-deploy/clinic exec -T web sh -ec 'echo example > uploads/test'
+deploy/clinic exec -T web python - <<'PY'
+import asyncio
+from app import attachments
+from app.infrastructure.db.models import MovePhotos, Shift, async_session
+
+async def seed():
+    async with async_session.begin() as db:
+        assert (await db.get(Shift, 1)).from_schedule
+        assert not (await db.get(Shift, 2)).from_schedule
+        async with (
+            attachments.staged(attachments.single_chunk(bytes.fromhex("ffd8ff01ffd9"))) as before,
+            attachments.staged(attachments.single_chunk(bytes.fromhex("ffd8ff02ffd9"))) as after,
+        ):
+            db.add(MovePhotos(move_id=1, worker_id=1, before_key=before, after_key=after))
+
+asyncio.run(seed())
+PY
 snapshot=$(deploy/clinic backup)
 export COMPOSE_PROJECT_NAME="${original}_restore" PGDATA_VOLUME="${original}_restore_db"
 docker volume create "$PGDATA_VOLUME"
 deploy/clinic restore-empty "$snapshot"
-deploy/clinic run --rm --no-deps -T web grep -q example uploads/test
 deploy/clinic run --rm --no-deps -T web python - <<'PY'
 import asyncio
 from pathlib import Path
