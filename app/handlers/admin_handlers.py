@@ -40,12 +40,6 @@ def create_admin_router(admin: AdminSyncService, access: AdminAccessService) -> 
         count = await admin.sync_shifts()
         await msg.edit_text(f"Смены обновлены. Загружено строк: {count}")
 
-    @router.message(Command("export"))
-    async def export_data(message: Message):
-        msg = await message.answer("Готовим выгрузку ответов...")
-        await admin.export_answers()
-        await msg.edit_text("Ответы выгружены в Google Sheets")
-
     @router.message(Command("exp_shifts"))
     async def export_shifts(message: Message):
         msg = await message.answer("Готовим выгрузку смен...")

@@ -5,7 +5,6 @@ from app.application.admin.ports import AdminSyncGateway
 from app.application.knowledge_base.use_case import KnowledgeBaseService
 from app.domain.entities import Pair, Survey
 from app.domain.repositories import (
-    AnswerRepository,
     PairRepository,
     ShiftRepository,
     SurveyRepository,
@@ -63,7 +62,6 @@ class AdminSyncService:
         workers: WorkerRepository,
         pairs: PairRepository,
         surveys: SurveyRepository,
-        answers: AnswerRepository,
         shifts: ShiftRepository,
         knowledge_base: KnowledgeBaseService | None = None,
     ):
@@ -71,7 +69,6 @@ class AdminSyncService:
         self.workers = workers
         self.pairs = pairs
         self.surveys = surveys
-        self.answers = answers
         self.shifts = shifts
         self.knowledge_base = knowledge_base
 
@@ -169,39 +166,6 @@ class AdminSyncService:
         await self.sync_pairs()
         # await self.sync_surveys()
         await self.sync_shifts()
-
-    async def export_answers(self) -> None:
-        self._log_job_event("export_answers", "start")
-        try:
-            answers = await self.answers.list_all()
-            headers = [
-                "object",
-                "subject",
-                "survey",
-                "survey_date",
-                "completed_at",
-                "question1",
-                "answer1",
-                "question2",
-                "answer2",
-                "question3",
-                "answer3",
-                "question4",
-                "answer4",
-                "question5",
-                "answer5",
-            ]
-
-            def serialize():
-                for ans in answers:
-                    row = [getattr(ans, f, "") for f in headers]
-                    yield ["" if cell is None else str(cell) for cell in row]
-
-            self.gateway.export_answers(headers, serialize())
-            self._log_job_event("export_answers", "ok", f"rows={len(answers)}")
-        except Exception as exc:
-            self._log_job_event("export_answers", "error", f"{type(exc).__name__}: {exc}")
-            raise
 
     async def export_shifts(self, target_date: date | None = None) -> None:
         self._log_job_event("export_shifts", "start")

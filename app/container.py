@@ -90,7 +90,6 @@ class Container:
             self.worker_repo,
             self.pair_repo,
             self.survey_repo,
-            self.answer_repo,
             self.shift_repo,
             self.knowledge_base,
         )

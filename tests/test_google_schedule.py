@@ -39,7 +39,7 @@ async def test_separate_clients():
             ["", "1", "20.12.2030", "#N/A"],
         ]
         repo = AsyncMock()
-        await AdminSyncService(gateway, Mock(), Mock(), Mock(), Mock(), repo).sync_shifts()
+        await AdminSyncService(gateway, Mock(), Mock(), Mock(), repo).sync_shifts()
         a, b = repo.sync_schedule.await_args.args[0]
         assert a.doctor_alias == "Док" and a.assistant_alias == "Асс"
         assert not b.assistant_alias and not b.scheduled_assistant_name
@@ -117,7 +117,7 @@ async def test_partial_day():
     bad[4] = "#N/A"
     source, repo = Mock(), AsyncMock()
     source.read_shifts.return_value = schedule_rows([HEADER, bad, ROW, ROW[:7] + ["#REF!", "Асс"]])
-    await AdminSyncService(source, Mock(), Mock(), Mock(), Mock(), repo).sync_shifts()
+    await AdminSyncService(source, Mock(), Mock(), Mock(), repo).sync_shifts()
     call = repo.sync_schedule.await_args
     assert len(call.args[0]) == 1
     assert call.kwargs["protected_dates"] == {date(2030, 12, 20)}

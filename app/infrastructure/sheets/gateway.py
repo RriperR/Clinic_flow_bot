@@ -128,13 +128,6 @@ class SheetsGateway:
         return [worksheet.title for worksheet in spreadsheet.worksheets()]
 
     # --- Writers ---
-    def export_answers(self, headers: list[str], rows: Iterable[list[str]]) -> None:
-        worksheet = self._require_main_sheet(self.settings.answers_sheet)
-        worksheet.clear()
-        worksheet.append_row(headers)
-        if rows:
-            worksheet.append_rows(list(rows), value_input_option="RAW")
-
     def export_shifts(self, headers: list[str], rows: Iterable[list[str]]) -> None:
         worksheet = self._require_main_sheet(self.settings.shift_report_sheet)
         existing = worksheet.get_all_values()

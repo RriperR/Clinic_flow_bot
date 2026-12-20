@@ -9,7 +9,7 @@ async def test_staff_export_active_only_and_no_telegram_identifiers():
     source = AsyncMock()
     source.list_all.return_value = [Worker(id=5, full_name="Тест", is_active=True, chat_id="999")]
     gateway = Mock()
-    service = AdminSyncService(gateway, source, Mock(), Mock(), Mock(), Mock())
+    service = AdminSyncService(gateway, source, Mock(), Mock(), Mock())
     await service.export_workers()
     source.list_all.assert_awaited_once_with(include_inactive=False)
     assert gateway.export_workers.call_args.args[1] == [["5", "Тест", "", "", "Да"]]

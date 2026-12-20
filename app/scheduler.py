@@ -16,7 +16,6 @@ from app.config import SheetsSettings
 from app.domain.shifts.value_objects import SHIFT_HOURS
 from app.infrastructure.db.models import async_session
 from app.infrastructure.db.repositories import (
-    SqlAlchemyAnswerRepository,
     SqlAlchemyPairRepository,
     SqlAlchemyShiftRepository,
     SqlAlchemySurveyRepository,
@@ -71,7 +70,6 @@ async def run():
         SqlAlchemyWorkerRepository(),
         SqlAlchemyPairRepository(),
         SqlAlchemySurveyRepository(),
-        SqlAlchemyAnswerRepository(),
         SqlAlchemyShiftRepository(),
     )
     scheduler = create_scheduler(settings, sync)

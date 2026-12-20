@@ -31,7 +31,7 @@ def test_only_finished_slots_generate_reviews():
 async def test_bad_sheet_does_not_replace_schedule(bad):
     source, repo = Mock(), AsyncMock()
     source.read_shifts.return_value = bad
-    service = AdminSyncService(source, Mock(), Mock(), Mock(), Mock(), repo)
+    service = AdminSyncService(source, Mock(), Mock(), Mock(), repo)
     with pytest.raises(ValueError):
         await service.sync_shifts()
     repo.sync_schedule.assert_not_awaited()

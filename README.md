@@ -209,7 +209,6 @@ make migrate                 # применит 0002 и последующие
 - `SURVEYS_SHEET_NAME` - лист опросов
 - `SHIFTS_SOURCE_SHEET_NAME` - лист-источник расписания смен
 - `SHIFT_REPORT_SHEET_NAME` - лист выгрузки отчёта по сменам
-- `ANSWERS_SHEET_NAME` - лист ответов, если эта интеграция используется в текущей ветке
 
 Полный шаблон есть в [.env.example](.env.example).
 

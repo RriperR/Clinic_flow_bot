@@ -49,7 +49,6 @@ class SheetsSettings(BaseSettings):
     surveys_sheet: str = Field("Опросы", validation_alias="SURVEYS_SHEET_NAME")
     shifts_source_sheet: str = Field("Расписание смен", validation_alias="SHIFTS_SOURCE_SHEET_NAME")
     shift_report_sheet: str = Field("Отчёт по сменам", validation_alias="SHIFT_REPORT_SHEET_NAME")
-    answers_sheet: str = Field("Ответы", validation_alias="ANSWERS_SHEET_NAME")
     main_table: str = Field("", validation_alias=AliasChoices("GOOGLE_BOT_SPREADSHEET_ID", "TABLE"))
     schedule_table: str = Field("", validation_alias="GOOGLE_SCHEDULE_SPREADSHEET_ID")
     schedule_sheet: str = Field("Таблицы", validation_alias="GOOGLE_SCHEDULE_WORKSHEET")
