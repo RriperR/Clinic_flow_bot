@@ -89,7 +89,7 @@ services:
     depends_on:
       db:
         condition: service_healthy
-    environment:
+    environment: &preview-env
       APP_ENV: development
       LOCAL_DEMO: "1"
       DB_HOST: db
@@ -101,6 +101,17 @@ services:
       - "127.0.0.1:8150:8148"
     volumes:
       - preview_uploads:/code/uploads
+
+  preview-scheduler:
+    profiles: [preview]
+    build:
+      context: .
+      target: development
+    command: python -m app.scheduler
+    environment: *preview-env
+    depends_on:
+      db:
+        condition: service_healthy
 
   frontend:
     profiles: [dev]

@@ -59,8 +59,8 @@ export function ReviewLaunch({refresh}:{refresh:()=>void}) {
     finally {setBusy(false)}
   }
   return <details className="reviews" onToggle={e=>{if(e.currentTarget.open) void load()}}>
-    <summary>Назначить анкеты по сменам ▾</summary>
-    <p>Завершённые смены за сегодня и вчера. Одна оценка в каждом направлении за день.</p>
+    <summary>Назначить анкеты вручную ▾</summary>
+    <p>Анкеты выдаются автоматически в 14:00 и 21:00 по Москве. Здесь доступны оставшиеся завершённые смены за сегодня и вчера. Одна оценка в каждом направлении за день.</p>
     <button className="link" disabled={busy} onClick={()=>void load()}>Обновить список</button>
     {message && <p role="status">{message}</p>}
     <details>

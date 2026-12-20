@@ -94,6 +94,8 @@ async def test_scheduler(source, target, jobs):
     now = datetime(2026, 1, 1, tzinfo=ZoneInfo("Europe/Moscow"))
     assert str(scheduler.timezone) == "Europe/Moscow"
     times = {job.id: job.trigger.get_next_fire_time(None, now) for job in scheduler.get_jobs()}
+    first = times.pop("feedback")
+    assert first.hour == 14 and scheduler.get_job("feedback").trigger.get_next_fire_time(first, first).hour == 21
     assert {k: (t.hour, t.minute) for k, t in times.items()} == jobs
 
 

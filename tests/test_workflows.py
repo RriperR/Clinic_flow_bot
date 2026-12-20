@@ -284,3 +284,30 @@ async def test_archived_employee_retained_but_excluded_from_reports(client):
         assert (await client.get(path, params={"worker_id": 4})).status_code == 404
     async with repositories.async_session() as db:
         assert (await db.get(Worker, 4)).full_name == "Архив"
+
+
+async def test_auto_reviews_after_shift(client):
+    from datetime import datetime
+
+    from app.infrastructure.db.models import Shift
+    from app.infrastructure.db.review_assignments import auto_assign
+
+    today = date.today()
+    now = datetime.now().replace(hour=14, minute=0)
+    async with repositories.async_session.begin() as db:
+        db.add_all(
+            [
+                Worker(id=3, full_name="В"),
+                WorkerRole(worker_id=1, branch_id=1, role="assistant"),
+                WorkerRole(worker_id=3, branch_id=1, role="doctor"),
+                Shift(date=today, type="morning", assistant_id=1, doctor_name="В"),
+                Shift(date=today, type="evening", assistant_id=1, doctor_name="В"),
+            ]
+        )
+        assert await auto_assign(db, now.replace(hour=13), {}) == (0, 0)
+        assert await auto_assign(db, now, {}) == (2, 0)
+        assert await auto_assign(db, now.replace(hour=21), {}) == (0, 0)
+        pairs = list(await db.scalars(select(Pair).where(Pair.status == "web")))
+        assert {(p.subject, p.object) for p in pairs} == {("А", "В"), ("В", "А")}
+        assert len({p.survey for p in pairs}) == 2
+    assert any(p["colleague"] == "В" for p in (await client.get("feedback")).json())

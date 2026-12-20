@@ -3,12 +3,15 @@
 import argparse
 import asyncio
 import logging
+import os
 import signal
+from datetime import datetime
 
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 
 from app.application.admin.sync_use_case import AdminSyncService, parse_schedule
 from app.config import SheetsSettings
+from app.infrastructure.db.models import async_session
 from app.infrastructure.db.repositories import (
     SqlAlchemyAnswerRepository,
     SqlAlchemyPairRepository,
@@ -16,13 +19,24 @@ from app.infrastructure.db.repositories import (
     SqlAlchemySurveyRepository,
     SqlAlchemyWorkerRepository,
 )
+from app.infrastructure.db.review_assignments import auto_assign
 from app.infrastructure.sheets.gateway import SheetsGateway
 
 log = logging.getLogger(__name__)
 
 
+async def issue_feedback():
+    ids = {
+        kind: int(value) for kind in ("doctor", "assistant") if (value := os.getenv(f"FEEDBACK_FOR_{kind.upper()}_ID"))
+    }
+    async with async_session.begin() as db:
+        count, skipped = await auto_assign(db, datetime.now(), ids)
+    log.info("Feedback assignments: %s, skipped shifts: %s", count, skipped)
+
+
 def create_scheduler(settings, sync):
     scheduler = AsyncIOScheduler(timezone="Europe/Moscow", job_defaults={"misfire_grace_time": 600})
+    scheduler.add_job(issue_feedback, "cron", id="feedback", hour="14,21", minute=0)
     if settings.main_table:
         scheduler.add_job(sync.export_shifts, "cron", id="export_shifts", hour=4, minute=0)
         scheduler.add_job(sync.export_workers, "cron", id="export_workers", hour=5, minute=55)
@@ -37,9 +51,7 @@ def check_schedule(gateway):
     skipped = []
     rows = parse_schedule(gateway.read_shifts(), skipped)
     dates = {row.date for row in rows}
-    print(
-        f"Смен: {len(rows)}, пропущено: {len(skipped)}, дат: {len(dates)}, период: {min(dates)} — {max(dates)}"
-    )
+    print(f"Смен: {len(rows)}, пропущено: {len(skipped)}, дат: {len(dates)}, период: {min(dates)} — {max(dates)}")
 
 
 async def run():
@@ -58,6 +70,7 @@ async def run():
     loop = asyncio.get_running_loop()
     for sig in (signal.SIGTERM, signal.SIGINT):
         loop.add_signal_handler(sig, stop.set)
+    scheduler.add_job(issue_feedback, "date", id="feedback_catchup")
     scheduler.start()
     log.info("Jobs (Europe/Moscow): %s", [j.id for j in scheduler.get_jobs()] or "Sheets disabled")
     try:

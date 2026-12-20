@@ -7,7 +7,7 @@ from sqlalchemy import delete, select, text
 from app.application.registration.phone import normalize_phone
 from app.application.reports.actual import period_starts
 from app.config import BotSettings
-from app.domain.workers.roles import ASSISTANT_POSITIONS, MAIN_BRANCH, Position
+from app.domain.workers.roles import ASSISTANT_POSITIONS, MAIN_BRANCH, Position, schedule_name as schedule_name
 from app.infrastructure.db.models import AdminUser, ScheduleIssue, Shift, Worker, WorkerRole
 from app.infrastructure.db.positions import Job, roster, save_jobs
 from app.infrastructure.db.reports import report_details, reports_for_staff
@@ -95,10 +95,6 @@ async def assign_roles(worker_id: int, data: Assignment, employee=employee_depen
     saved = await replace_roles(db, worker_id, data.roles)
     await db.commit()
     return sorted(saved)
-
-
-def schedule_name(value):
-    return " ".join((value or "").casefold().split())
 
 
 async def upcoming(db, worker, roles):

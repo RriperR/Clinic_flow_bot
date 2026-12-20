@@ -1,20 +1,20 @@
-from collections import Counter, defaultdict
-from datetime import date, datetime, time, timedelta
+from collections import defaultdict
+from datetime import date, datetime, timedelta
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
-from sqlalchemy import select, text
+from sqlalchemy import select
 
 from app.application.surveys.flow_use_case import SurveyFlowService
-from app.domain.workers.roles import ASSISTANT_POSITIONS, MAIN_BRANCH, Position
 from app.infrastructure.db.mappers import to_pair_entity, to_survey_entity
-from app.infrastructure.db.models import Answer, Pair, Shift, Survey, Worker, WorkerRole
+from app.infrastructure.db.models import Answer, Pair, Survey, Worker
 from app.infrastructure.db.repositories import (
     SqlAlchemyAnswerRepository,
     SqlAlchemyPairRepository,
     SqlAlchemySurveyRepository,
     SqlAlchemyWorkerRepository,
 )
+from app.infrastructure.db.review_assignments import candidates, create_pairs, lock_assignments, questions, templates
 from app.staff import access, employee_dependency, schedule_name
 
 router = APIRouter(prefix="/api/feedback")
@@ -52,11 +52,9 @@ async def pending(db, worker):
     ]
 
 
-def questions(survey):
-    return [
-        {"text": getattr(survey, f"question{i}"), "rating": getattr(survey, f"question{i}_type") == "int"}
-        for i in range(1, 6)
-    ]
+@router.get("/count")
+async def pending_count(employee=employee_dependency):
+    return {"count": len(await pending(*employee))}
 
 
 @router.get("")
@@ -78,67 +76,6 @@ async def require_manager(db, actor):
         raise HTTPException(403)
 
 
-async def candidates(db, now):
-    workers = list(await db.scalars(select(Worker)))
-    counts = Counter(schedule_name(w.full_name) for w in workers)
-    unique = {
-        w.id: w.full_name
-        for w in workers
-        if w.is_active and schedule_name(w.full_name) and counts[schedule_name(w.full_name)] == 1
-    }
-    roles = defaultdict(set)
-    for role in await db.scalars(select(WorkerRole).where(WorkerRole.branch_id == MAIN_BRANCH)):
-        roles[role.worker_id].add(role.role)
-    doctors = {schedule_name(n): n for i, n in unique.items() if Position.DOCTOR in roles[i]}
-    today = now.date()
-    yesterday = today - timedelta(days=1)
-    known = {
-        (p.date, p.subject, p.object) for p in await db.scalars(select(Pair).where(Pair.date.between(yesterday, today)))
-    }
-    result = []
-    skipped = 0
-    ends = {"morning": time(14), "evening": time(21)}
-    shifts = await db.scalars(
-        select(Shift)
-        .where(Shift.date.between(yesterday, today), Shift.assistant_id.is_not(None))
-        .order_by(Shift.date.desc(), Shift.id)
-    )
-    for shift in shifts:
-        if shift.type not in ends or datetime.combine(shift.date, ends[shift.type]) > now:
-            continue
-        if shift.plan and shift.plan.doctor_id is None:
-            continue
-        doctor = (
-            unique.get(shift.plan.doctor_id) if shift.plan else doctors.get(schedule_name(shift.doctor_name))
-        )
-        assistant = unique.get(shift.assistant_id)
-        if (
-            not doctor
-            or not assistant
-            or doctor == assistant
-            or not roles[shift.assistant_id].intersection(ASSISTANT_POSITIONS)
-        ):
-            skipped += 1
-            continue
-        targets = []
-        for subject, target, kind in [(assistant, doctor, "doctor"), (doctor, assistant, "assistant")]:
-            key = (shift.date, subject, target)
-            if key not in known:
-                known.add(key)
-                targets.append(kind)
-        if targets:
-            result.append(dict(id=shift.id, day=shift.date, doctor=doctor, assistant=assistant, targets=targets))
-    return result, skipped
-
-
-async def templates(db):
-    surveys = list(await db.scalars(select(Survey).order_by(Survey.speciality)))
-    counts = Counter(s.speciality for s in surveys)
-    return {
-        s.id: s for s in surveys if s.speciality and counts[s.speciality] == 1 and all(q["text"] for q in questions(s))
-    }
-
-
 class Template(BaseModel):
     title: str = Field(max_length=100)
     questions: list[str] = Field(min_length=5, max_length=5)
@@ -151,8 +88,7 @@ async def create_template(data: Template, employee=employee_dependency):
     await require_manager(db, actor)
     if not data.title.strip() or any(not q.strip() or len(q) > 500 for q in data.questions):
         raise HTTPException(422)
-    if db.get_bind().dialect.name == "postgresql":
-        await db.execute(text("SELECT pg_advisory_xact_lock(4819022)"))
+    await lock_assignments(db)
     title = "PWA · " + data.title.strip()
     existing = list(await db.scalars(select(Survey)))
     if any(schedule_name(s.speciality) == schedule_name(title) for s in existing):
@@ -183,32 +119,18 @@ async def preview(employee=employee_dependency):
 async def assign(data: Selection, employee=employee_dependency):
     db, actor = employee
     await require_manager(db, actor)
-    if db.get_bind().dialect.name == "postgresql":
-        await db.execute(text("SELECT pg_advisory_xact_lock(4819022)"))
+    await lock_assignments(db)
     surveys = await templates(db)
     if data.for_doctor not in surveys or data.for_assistant not in surveys:
         raise HTTPException(422)
     pairs, _ = await candidates(db, datetime.now())
     if not data.shifts.issubset({p["id"] for p in pairs}):
         raise HTTPException(409)
-    count = 0
-    for pair in pairs:
-        if pair["id"] not in data.shifts:
-            continue
-        for kind in pair["targets"]:
-            other = "assistant" if kind == "doctor" else "doctor"
-            survey = surveys[data.for_doctor if kind == "doctor" else data.for_assistant]
-            db.add(
-                Pair(
-                    subject=pair[other],
-                    object=pair[kind],
-                    date=pair["day"],
-                    survey=survey.speciality,
-                    status="web",
-                    weekday=pair["day"].strftime("%A"),
-                )
-            )
-            count += 1
+    count = create_pairs(
+        db,
+        [p for p in pairs if p["id"] in data.shifts],
+        {"doctor": surveys[data.for_doctor], "assistant": surveys[data.for_assistant]},
+    )
     await db.commit()
     return {"count": count}
 
