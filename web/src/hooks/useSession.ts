@@ -27,7 +27,10 @@ export function useSession() {
     }
     const sessionEvents = 'BroadcastChannel' in window ? new BroadcastChannel('clinic-session') : null
     if (sessionEvents) sessionEvents.onmessage = resume
-    const reconnect = () => { setOnline(true); resume() }
+    const reconnect = () => {
+      setOnline(true)
+      resume()
+    }
     const disconnect = () => setOnline(false)
     document.addEventListener('visibilitychange', resume)
     window.addEventListener('online', reconnect)

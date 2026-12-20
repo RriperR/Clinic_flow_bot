@@ -6,7 +6,7 @@ export function useInstall() {
   const [offer, setOffer] = useState<InstallEvent>()
   const [installed, setInstalled] = useState(
     matchMedia('(display-mode: standalone)').matches ||
-    Boolean((navigator as Navigator & { standalone?: boolean }).standalone)
+      Boolean((navigator as Navigator & { standalone?: boolean }).standalone),
   )
   useEffect(() => {
     const onOffer = (event: Event) => {
@@ -21,5 +21,13 @@ export function useInstall() {
       window.removeEventListener('appinstalled', done)
     }
   }, [])
-  return { installed, install: offer && (() => { setOffer(undefined); return offer.prompt() }) }
+  return {
+    installed,
+    install:
+      offer &&
+      (() => {
+        setOffer(undefined)
+        return offer.prompt()
+      }),
+  }
 }

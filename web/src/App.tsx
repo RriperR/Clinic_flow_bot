@@ -3,7 +3,7 @@ import { DemoPicker, switchProfile, useDemo } from './components/Demo'
 import { Instruments } from './pages/Instruments'
 import { Feedback } from './pages/Feedback'
 import { Quizzes } from './pages/Quizzes'
-import {usePage,type Page} from './hooks/usePage'
+import { usePage, type Page } from './hooks/usePage'
 import { BarChart3, BookOpen, CalendarDays, House, UserRound, WifiOff } from 'lucide-react'
 import { ShiftsPage } from './pages/ShiftsPage'
 import { Brand } from './components/Brand'
@@ -22,46 +22,73 @@ const tabs = [
   { id: 'knowledge', title: 'Знания', icon: BookOpen },
   { id: 'reports', title: 'Отчёты', icon: BarChart3 },
   { id: 'profile', title: 'Профиль', icon: UserRound },
-] satisfies {id:Page; title:string;icon:typeof House}[]
+] satisfies { id: Page; title: string; icon: typeof House }[]
 
 export function App() {
   const { profile, failed, online, refresh, logout } = useSession()
   const installation = useInstall()
   const demo = useDemo()
-  const tab=usePage(profile)
+  const tab = usePage(profile)
 
-  const notice = (!online || failed) && <div role="status" className="notice">
-    <WifiOff size={17}/>{!online ? 'Нет соединения' : 'Не удалось обновить данные'}
-    <button onClick={refresh}>Повторить</button>
-  </div>
+  const notice = (!online || failed) && (
+    <div role="status" className="notice">
+      <WifiOff size={17} />
+      {!online ? 'Нет соединения' : 'Не удалось обновить данные'}
+      <button onClick={refresh}>Повторить</button>
+    </div>
+  )
 
-  if (profile === undefined) return <main className="loading">
-    <Brand/>{notice || <p role="status">Проверяем вход…</p>}
-  </main>
-  if (!profile) return <>{notice}<Login refresh={refresh} picker={<DemoPicker demo={demo}/>}/></>
+  if (profile === undefined)
+    return (
+      <main className="loading">
+        <Brand />
+        {notice || <p role="status">Проверяем вход…</p>}
+      </main>
+    )
+  if (!profile)
+    return (
+      <>
+        {notice}
+        <Login refresh={refresh} picker={<DemoPicker demo={demo} />} />
+      </>
+    )
 
-  return <main className="cabinet">
-    <header>
-      <a href="#home"><Brand/></a>
-      <a href="#profile" aria-label="Открыть профиль" className="avatar">{initials(profile.name)}</a>
-    </header>
-    <DemoPicker demo={demo}/>
-    {notice}
-    {tab === 'admin' && <Admin/>}
-    {tab === 'directory' && <Directory admin={profile.can_manage_roles}/>}
-    {tab === 'home' && <Home data={profile}/>}
-    {tab==='shifts' && <ShiftsPage profile={profile} refresh={refresh}/>}
-    {tab === 'instruments' && <Instruments/>}
-    {tab === 'feedback' && <Feedback manager={profile.can_view_team}/>}
-    {tab === 'tests' && <Quizzes manager={profile.can_view_team}/>}
-    {tab === 'knowledge' && <Knowledge edit={profile.can_view_team}/>}
-    {tab === 'reports' && <Reports profile={profile} refresh={refresh}/>}
-    {tab === 'profile' && <ProfilePage user={profile} logout={demo?.preview ? ()=>switchProfile(0) : logout} installation={installation}/>}
-    <nav aria-label="Основное меню">
-      {tabs.map(({ id, title, icon: Icon }) =>
-        <a key={id} href={'#' + id} aria-current={tab === id ? 'page' : undefined}>
-          <Icon/>{title}
-        </a>)}
-    </nav>
-  </main>
+  return (
+    <main className="cabinet">
+      <header>
+        <a href="#home">
+          <Brand />
+        </a>
+        <a href="#profile" aria-label="Открыть профиль" className="avatar">
+          {initials(profile.name)}
+        </a>
+      </header>
+      <DemoPicker demo={demo} />
+      {notice}
+      {tab === 'admin' && <Admin />}
+      {tab === 'directory' && <Directory admin={profile.can_manage_roles} />}
+      {tab === 'home' && <Home data={profile} />}
+      {tab === 'shifts' && <ShiftsPage profile={profile} refresh={refresh} />}
+      {tab === 'instruments' && <Instruments />}
+      {tab === 'feedback' && <Feedback manager={profile.can_view_team} />}
+      {tab === 'tests' && <Quizzes manager={profile.can_view_team} />}
+      {tab === 'knowledge' && <Knowledge edit={profile.can_view_team} />}
+      {tab === 'reports' && <Reports profile={profile} refresh={refresh} />}
+      {tab === 'profile' && (
+        <ProfilePage
+          user={profile}
+          logout={demo?.preview ? () => switchProfile(0) : logout}
+          installation={installation}
+        />
+      )}
+      <nav aria-label="Основное меню">
+        {tabs.map(({ id, title, icon: Icon }) => (
+          <a key={id} href={'#' + id} aria-current={tab === id ? 'page' : undefined}>
+            <Icon />
+            {title}
+          </a>
+        ))}
+      </nav>
+    </main>
+  )
 }
