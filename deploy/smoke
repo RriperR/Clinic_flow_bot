@@ -22,6 +22,17 @@ cleanup() {
 trap cleanup EXIT
 docker volume create "$PGDATA_VOLUME"
 deploy/clinic check
+# Both legacy images must survive the schema upgrade and backup/restore.
+deploy/clinic up -d --wait db
+deploy/clinic run --rm --no-deps -T migrate alembic upgrade 0013_shift_slot_constraint
+deploy/clinic exec -T db psql -X -v ON_ERROR_STOP=1 -U smoke -d smoke <<'SQL'
+INSERT INTO workers (id, shifts_week, shifts_month, given_week, given_month,
+                     replacement_week, replacement_month, manual_week, manual_month)
+VALUES (1,0,0,0,0,0,0,0,0);
+INSERT INTO instrument_moves (id) VALUES (1);
+INSERT INTO move_photos (move_id,worker_id,before,after)
+VALUES (1,1,decode('ffd8ff01ffd9','hex'),decode('ffd8ff02ffd9','hex'));
+SQL
 deploy/clinic up -d --wait --wait-timeout 120 web scheduler
 deploy/clinic exec -T web alembic check
 curl --fail --silent --show-error "http://127.0.0.1:$WEB_PORT/api/health"
@@ -32,3 +43,16 @@ export COMPOSE_PROJECT_NAME="${original}_restore" PGDATA_VOLUME="${original}_res
 docker volume create "$PGDATA_VOLUME"
 deploy/clinic restore-empty "$snapshot"
 deploy/clinic run --rm --no-deps -T web grep -q example uploads/test
+deploy/clinic run --rm --no-deps -T web python - <<'PY'
+import asyncio
+from pathlib import Path
+from app.infrastructure.db.models import MovePhotos, async_session
+
+async def verify():
+    async with async_session() as db:
+        row = await db.get(MovePhotos, 1)
+        assert Path("uploads", row.before_key).read_bytes().hex() == "ffd8ff01ffd9"
+        assert Path("uploads", row.after_key).read_bytes().hex() == "ffd8ff02ffd9"
+
+asyncio.run(verify())
+PY
