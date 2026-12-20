@@ -3,7 +3,7 @@ from datetime import date, datetime, timedelta
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from app.application.surveys.flow_use_case import SurveyFlowService
 from app.infrastructure.db.mappers import to_pair_entity, to_survey_entity
@@ -14,7 +14,15 @@ from app.infrastructure.db.repositories import (
     SqlAlchemySurveyRepository,
     SqlAlchemyWorkerRepository,
 )
-from app.infrastructure.db.review_assignments import candidates, create_pairs, lock_assignments, questions, templates
+from app.infrastructure.db.review_assignments import (
+    candidates,
+    create_pairs,
+    lock_assignments,
+    pending_query,
+    questions,
+    templates,
+    unique_owner,
+)
 from app.text_utils import name_key
 from app.web_access import admin_dependency, employee_dependency, manager_dependency, require_manager
 
@@ -29,38 +37,26 @@ class Reply(BaseModel):
     answers: list[str] = Field(min_length=5, max_length=5)
 
 
-async def pending(db, worker):
-    # Existing imports identify a respondent by name. Never disclose a namesake's assignments.
-    owners = [w.id for w in await db.scalars(select(Worker)) if name_key(w.full_name) == name_key(worker.full_name)]
-    if not worker.full_name or owners != [worker.id]:
-        return []
-    rows = await db.execute(
-        select(Pair, Survey)
-        .join(Survey, Pair.survey == Survey.speciality)
-        .where(
-            Pair.subject == worker.full_name,
-            Pair.date.between(date.today() - timedelta(days=1), date.today()),
-            Pair.status.in_(("ready", "in_progress", "web")),
-        )
-        .order_by(Pair.id)
-    )
-    return [
-        (pair, survey)
-        for pair, survey in rows
-        if pair.object and all(getattr(survey, f"question{i}") for i in range(1, 6))
-    ]
-
-
 @router.get("/count")
 async def pending_count(employee=employee_dependency):
-    return {"count": len(await pending(*employee))}
+    db, worker = employee
+    # The home screen polls this endpoint. Avoid loading forms or the roster for an empty inbox.
+    query = pending_query(worker, date.today()).with_only_columns(func.count(), maintain_column_froms=True)
+    count = await db.scalar(query)
+    if count and not await unique_owner(db, worker):
+        count = 0
+    return {"count": count}
 
 
 @router.get("")
 async def assignments(employee=employee_dependency):
+    db, worker = employee
+    if not await unique_owner(db, worker):
+        return []
+    rows = await db.execute(pending_query(worker, date.today()).order_by(Pair.id))
     return [
         dict(id=p.id, day=p.date, colleague=p.object, title=p.survey, survey_id=s.id, questions=questions(s))
-        for p, s in await pending(*employee)
+        for p, s in rows
     ]
 
 
@@ -135,8 +131,7 @@ async def summary(worker_id: int | None = None, employee=employee_dependency):
         target = await db.get(Worker, worker_id)
         if not target or not target.is_active:
             raise HTTPException(404)
-    name = name_key(target.full_name)
-    if not name or sum(name_key(n) == name for n in await db.scalars(select(Worker.full_name))) != 1:
+    if not await unique_owner(db, target):
         raise HTTPException(409)
     surveys = {s.speciality: s for s in (await templates(db)).values()}
     answers = await db.scalars(select(Answer).where(Answer.object == target.full_name))
@@ -223,13 +218,16 @@ async def journal(filters: JournalFilter, employee=admin_dependency):
 
 @router.post("/{pair_id}")
 async def submit(pair_id: int, data: Reply, employee=employee_dependency):
-    for pair, survey in await pending(*employee):
-        if pair.id != pair_id or data.survey_id != survey.id:
-            continue
-        answers = [value.strip() for value in data.answers]
-        for question, value in zip(questions(survey), answers, strict=True):
-            if not value or len(value) > 4000 or (question["rating"] and value not in {"1", "2", "3", "4", "5"}):
-                raise HTTPException(422)
-        if await flow.save_answers(to_pair_entity(pair), to_survey_entity(survey), answers):
-            return {"ok": True}
-    raise HTTPException(409)
+    db, worker = employee
+    query = pending_query(worker, date.today()).where(Pair.id == pair_id, Survey.id == data.survey_id)
+    row = (await db.execute(query)).one_or_none()
+    if not row or not await unique_owner(db, worker):
+        raise HTTPException(409)
+    pair, survey = row
+    answers = [value.strip() for value in data.answers]
+    for question, value in zip(questions(survey), answers, strict=True):
+        if not value or len(value) > 4000 or (question["rating"] and value not in {"1", "2", "3", "4", "5"}):
+            raise HTTPException(422)
+    if not await flow.save_answers(to_pair_entity(pair), to_survey_entity(survey), answers):
+        raise HTTPException(409)
+    return {"ok": True}

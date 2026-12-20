@@ -331,3 +331,26 @@ async def test_named_feedback_admin_only(client):
     assert [r["value"] for r in row["responses"]] == body["answers"]
     for filters in [{"before": row["id"]}, {"recipient": "А"}, {"author": "Б"}]:
         assert (await client.post("feedback/journal", json=filters)).json()["items"] == []
+
+
+async def test_pending_count_matches_visible_forms(client):
+    from datetime import timedelta
+
+    async with repositories.async_session.begin() as db:
+        db.add_all(
+            [
+                Survey(id=2, speciality="Неполная", question1="Вопрос"),
+                Pair(subject="А", object="Б", survey="Неполная", date=date.today()),
+                Pair(subject="А", object="", survey="Врач", date=date.today()),
+                Pair(subject="А", object="В", survey="Врач", date=date.today() - timedelta(days=2)),
+            ]
+        )
+    assert (await client.get("feedback/count")).json() == {"count": 1}
+    assert len((await client.get("feedback")).json()) == 1
+    async with repositories.async_session.begin() as db:
+        db.add(Worker(id=5, full_name=" а ", is_active=False))
+    assert (await client.get("feedback/count")).json() == {"count": 0}
+    assert (await client.get("feedback")).json() == []
+    assert (await client.get("feedback/summary")).status_code == 409
+    body = {"survey_id": 1, "answers": ["5"] * 5}
+    assert (await client.post("feedback/1", json=body)).status_code == 409

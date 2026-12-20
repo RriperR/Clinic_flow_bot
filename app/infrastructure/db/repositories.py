@@ -77,6 +77,7 @@ from app.infrastructure.db.models import (
     WorkerRole,
 )
 from app.infrastructure.db.positions import resolve_schedule, roster
+from app.infrastructure.db.review_assignments import lock_assignments
 
 
 @asynccontextmanager
@@ -341,8 +342,7 @@ class SqlAlchemyPairRepository(PairRepository):
 
     async def add(self, pair: PairEntity) -> bool:
         async with async_session.begin() as session:
-            if session.get_bind().dialect.name == "postgresql":
-                await session.execute(text("SELECT pg_advisory_xact_lock(4819022)"))
+            await lock_assignments(session)
             exists = select(PairModel.id).where(
                 PairModel.subject == pair.subject, PairModel.object == pair.object, PairModel.date == pair.date
             )

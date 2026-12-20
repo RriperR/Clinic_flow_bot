@@ -21,6 +21,29 @@ def questions(survey):
     ]
 
 
+async def unique_owner(db, worker):
+    # Legacy answers and assignments reference full names, including archived workers.
+    name = name_key(worker.full_name)
+    if not name:
+        return False
+    rows = await db.execute(select(Worker.id, Worker.full_name))
+    return [wid for wid, label in rows if name_key(label) == name] == [worker.id]
+
+
+def pending_query(worker, today):
+    return (
+        select(Pair, Survey)
+        .join(Survey, Pair.survey == Survey.speciality)
+        .where(
+            Pair.subject == worker.full_name,
+            Pair.date.between(today - timedelta(days=1), today),
+            Pair.status.in_(("ready", "in_progress", "web")),
+            Pair.object != "",
+            *(getattr(Survey, f"question{i}") != "" for i in range(1, 6)),
+        )
+    )
+
+
 async def candidates(db, now):
     workers = list(await db.scalars(select(Worker)))
     counts = Counter(name_key(w.full_name) for w in workers)
