@@ -3,11 +3,10 @@ import { DemoPicker, switchProfile, useDemo } from './components/Demo'
 import { Instruments } from './pages/Instruments'
 import { Feedback } from './pages/Feedback'
 import { Quizzes } from './pages/Quizzes'
-import { useEffect, useState } from 'react'
+import {usePage,type Page} from './hooks/usePage'
 import { BarChart3, BookOpen, CalendarDays, House, UserRound, WifiOff } from 'lucide-react'
-import { ActiveShift } from './components/ActiveShift'
+import { ShiftsPage } from './pages/ShiftsPage'
 import { Brand } from './components/Brand'
-import { ShiftList } from './components/Shifts'
 import { useSession } from './hooks/useSession'
 import { useInstall } from './hooks/useInstall'
 import { Reports } from './pages/Reports'
@@ -23,30 +22,13 @@ const tabs = [
   { id: 'knowledge', title: 'Знания', icon: BookOpen },
   { id: 'reports', title: 'Отчёты', icon: BarChart3 },
   { id: 'profile', title: 'Профиль', icon: UserRound },
-]
-
-function currentTab() {
-  if (location.hash === '#admin') return 'admin'
-  if (location.hash === '#feedback') return 'feedback'
-  if (location.hash === '#instruments') return 'instruments'
-  if (location.hash === '#tests') return 'tests'
-  if (location.hash === '#directory') return 'directory'
-  return tabs.find(tab => '#' + tab.id === location.hash)?.id ?? 'home'
-}
+] satisfies {id:Page; title:string;icon:typeof House}[]
 
 export function App() {
   const { profile, failed, online, refresh, logout } = useSession()
   const installation = useInstall()
   const demo = useDemo()
-  const [tab, setTab] = useState(currentTab)
-  useEffect(() => {
-    const navigate = () => {
-      setTab(currentTab())
-      window.scrollTo(0, 0)
-    }
-    window.addEventListener('hashchange', navigate)
-    return () => window.removeEventListener('hashchange', navigate)
-  }, [])
+  const tab=usePage(profile)
 
   const notice = (!online || failed) && <div role="status" className="notice">
     <WifiOff size={17}/>{!online ? 'Нет соединения' : 'Не удалось обновить данные'}
@@ -65,18 +47,10 @@ export function App() {
     </header>
     <DemoPicker demo={demo}/>
     {notice}
-    {tab === 'admin' && (profile.can_manage_roles ? <Admin/> : <Home data={profile}/>)}
-    {tab === 'directory' && profile.can_view_team && <Directory admin={profile.can_manage_roles}/>}
-    {(tab === 'home' || (tab === 'directory' && !profile.can_view_team)) && <Home data={profile}/>}
-    {tab === 'shifts' && <>
-      <h1>Мои смены</h1>
-      {(profile.can_take_shifts || profile.can_manage_roles) && <ActiveShift refresh={refresh}/>}
-      <div className="heading">
-        <p className="role">Ближайшие смены по графику</p>
-        {profile.roles.includes('doctor') && <button className="link" onClick={refresh}>Обновить</button>}
-      </div>
-      <ShiftList shifts={profile.shifts}/>
-    </>}
+    {tab === 'admin' && <Admin/>}
+    {tab === 'directory' && <Directory admin={profile.can_manage_roles}/>}
+    {tab === 'home' && <Home data={profile}/>}
+    {tab==='shifts' && <ShiftsPage profile={profile} refresh={refresh}/>}
     {tab === 'instruments' && <Instruments/>}
     {tab === 'feedback' && <Feedback manager={profile.can_view_team}/>}
     {tab === 'tests' && <Quizzes manager={profile.can_view_team}/>}

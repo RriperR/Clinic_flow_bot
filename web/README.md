@@ -13,6 +13,7 @@
 | Ввести свой номер для проверки регистрации | `docker compose exec web python -m tools.seed --phone` |
 | Посмотреть логи | `docker compose logs -f web bot frontend` |
 | Перезапустить бота после правок | `docker compose restart bot` |
+| Проверить клиент | `docker compose run --rm --no-deps frontend sh -c 'npm test && npm run format:check && ../node_modules/.bin/tsc --noEmit'` |
 | Запустить тесты | `docker compose exec web python -m pytest -q` |
 | Остановить приложение и сохранить данные | `docker compose down` |
 
@@ -31,8 +32,13 @@
 
 ## Структура клиента
 
+- `src/reports` содержит отчёты и расчёт показателей по датам, `src/quizzes` — редактор, ответы и результаты. Тесты в `tests` запускаются через Node 24.
+- `src/hooks/useQuery.ts` загружает данные по пути API и отбрасывает запоздалые ответы при смене параметров.
+- Форматирование исходников через Prettier. При монтировании каталога клиента только для чтения используйте `docker compose run --rm --no-deps -v "$PWD/web:/work" -w /work frontend /web/node_modules/.bin/prettier --write src tests`.
+
+
 - `src/main.tsx` монтирует React и подключает service worker только в собранной версии.
-- `src/App.tsx` определяет доступный экран и переключает вкладки через URL-фрагменты.
+- `src/App.tsx` отображает экран, выбранный в `src/hooks/usePage.ts` по URL и роли.
 - `src/api.ts` описывает запросы, профиль и смены. Сервер хранит сессию в HttpOnly cookie.
 - `src/hooks/` управляет проверкой сессии, состоянием сети и установкой PWA.
 - `src/pages/` содержит вход, главную страницу и профиль. Общие элементы и список смен живут в `src/components/`.
