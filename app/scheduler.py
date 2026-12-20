@@ -23,6 +23,7 @@ from app.infrastructure.db.repositories import (
 )
 from app.infrastructure.db.review_assignments import auto_assign
 from app.infrastructure.sheets.gateway import SheetsGateway
+from app.operations import heartbeat, monitored, purge_expired
 
 log = logging.getLogger(__name__)
 
@@ -44,12 +45,16 @@ def create_scheduler(settings, sync):
             for hours in SHIFT_HOURS.values()
         ]
     )
-    scheduler.add_job(issue_feedback, shift_ends, id="feedback")
+    scheduler.add_job(monitored, shift_ends, args=("feedback", issue_feedback), id="feedback")
     if settings.main_table:
-        scheduler.add_job(sync.export_shifts, "cron", id="export_shifts", hour=4, minute=0)
-        scheduler.add_job(sync.export_workers, "cron", id="export_workers", hour=5, minute=55)
+        scheduler.add_job(
+            monitored, "cron", args=("export_shifts", sync.export_shifts), id="export_shifts", hour=4, minute=0
+        )
+        scheduler.add_job(
+            monitored, "cron", args=("export_workers", sync.export_workers), id="export_workers", hour=5, minute=55
+        )
     if settings.schedule_table or settings.main_table:
-        scheduler.add_job(sync.sync_shifts, "cron", id="sync_shifts", hour=6, minute=0)
+        scheduler.add_job(monitored, "cron", args=("sync_shifts", sync.sync_shifts), id="sync_shifts", hour=6, minute=0)
     return scheduler
 
 
@@ -77,7 +82,11 @@ async def run():
     loop = asyncio.get_running_loop()
     for sig in (signal.SIGTERM, signal.SIGINT):
         loop.add_signal_handler(sig, stop.set)
-    scheduler.add_job(issue_feedback, "date", id="feedback_catchup")
+    scheduler.add_job(monitored, "date", args=("feedback", issue_feedback), id="feedback_catchup")
+    scheduler.add_job(heartbeat, "interval", seconds=30, next_run_time=datetime.now(), id="heartbeat")
+    scheduler.add_job(
+        monitored, "interval", hours=1, next_run_time=datetime.now(), args=("cleanup", purge_expired), id="cleanup"
+    )
     scheduler.start()
     log.info("Jobs (Europe/Moscow): %s", [j.id for j in scheduler.get_jobs()] or "Sheets disabled")
     try:

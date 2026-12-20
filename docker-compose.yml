@@ -74,7 +74,7 @@ services:
     ports:
       - "127.0.0.1:8148:8148"
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8148/api/health',timeout=3)"]
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8148/api/ready',timeout=3)"]
       interval: 10s
       start_period: 5s
       timeout: 5s

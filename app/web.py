@@ -8,6 +8,7 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from app import staff, web_admin, web_assistant, web_feedback, web_instruments, web_knowledge, web_quizzes, web_shifts
+from app.operations import health_status
 from app.web_auth import router
 
 app = FastAPI(title="Clinic Flow")
@@ -42,8 +43,15 @@ async def auth_headers(request: Request, call_next):
 
 
 @app.get("/api/health")
-async def health() -> dict[str, str]:
-    return {"status": "ok"}
+async def health():
+    result = await health_status()
+    return JSONResponse(result, status_code=200 if result["status"] == "ok" else 503)
+
+
+@app.get("/api/ready")
+async def ready():
+    result = await health_status()
+    return JSONResponse({"database": result["database"]}, status_code=200 if result["database"] == "ok" else 503)
 
 
 dist = Path(__file__).resolve().parents[1] / "web" / "dist"

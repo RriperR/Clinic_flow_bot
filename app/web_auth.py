@@ -7,17 +7,48 @@ import time
 import httpx
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Request, Response
 from pydantic import BaseModel, Field
-from sqlalchemy import delete, select
+from sqlalchemy import case, delete, select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
 from app.application.registration.phone import normalize_phone
 from app.config import BotSettings
 from app.infrastructure.db.auth import login_worker, telegram_identity, unique_worker
-from app.infrastructure.db.models import Account, async_session, LoginCode, LoginIdentity, WebSession, Worker
+from app.infrastructure.db.models import (
+    Account,
+    async_session,
+    LoginCode,
+    LoginIdentity,
+    LoginLimit,
+    WebSession,
+    Worker,
+)
 
 router = APIRouter(prefix="/api/auth")
 TOKEN = BotSettings().token
 COOKIE = "__Host-clinic"
 LIFETIME = 30 * 86400
+
+
+async def check_rate(request: Request, action: str, limit: int):
+    # Uvicorn resolves trusted proxies. Never read a client-supplied forwarding header here.
+    client = request.client.host if request.client else "unknown"
+    key = hmac.digest(TOKEN.encode(), f"login:{action}:{client}".encode(), "sha256").hex()
+    now = int(time.time())
+    minute = now // 60
+    async with async_session.begin() as db:
+        insert = sqlite_insert if db.get_bind().dialect.name == "sqlite" else pg_insert
+        stmt = insert(LoginLimit).values(bucket=key, window=minute, requests=1)
+        stmt = stmt.on_conflict_do_update(
+            index_elements=[LoginLimit.bucket],
+            set_={
+                "window": minute,
+                "requests": case((LoginLimit.window == minute, LoginLimit.requests + 1), else_=1),
+            },
+        ).returning(LoginLimit.requests)
+        count = await db.scalar(stmt)
+    if count > limit:
+        raise HTTPException(429, headers={"Retry-After": str(60 - now % 60)})
 
 
 class Phone(BaseModel):
@@ -72,7 +103,8 @@ async def valid_worker(db, identity):
 
 
 @router.post("/request")
-async def request_code(data: Phone, tasks: BackgroundTasks):
+async def request_code(data: Phone, tasks: BackgroundTasks, request: Request):
+    await check_rate(request, "request", 20)
     if not TOKEN:
         raise HTTPException(503)
     challenge = secrets.token_urlsafe(24)
@@ -101,7 +133,8 @@ async def request_code(data: Phone, tasks: BackgroundTasks):
 
 
 @router.post("/verify")
-async def verify(data: Verification, response: Response):
+async def verify(data: Verification, response: Response, request: Request):
+    await check_rate(request, "verify", 60)
     now = int(time.time())
     async with async_session.begin() as db:
         worker_id = await db.scalar(select(LoginCode.worker_id).where(LoginCode.challenge == data.challenge))
@@ -119,7 +152,6 @@ async def verify(data: Verification, response: Response):
             record.attempts = 0
             token = secrets.token_urlsafe(32)
             db.add(WebSession(digest=session_hash(token), identity_id=identity.id, expires=now + LIFETIME))
-            await db.execute(delete(WebSession).where(WebSession.expires <= now))
             response.set_cookie(COOKIE, token, max_age=LIFETIME, secure=True, httponly=True, samesite="strict")
             return {"name": worker.full_name}
     # Commit the failed attempt before returning an error.

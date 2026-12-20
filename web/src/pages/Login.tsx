@@ -52,6 +52,10 @@ export function Login({ refresh, picker }: Props) {
         if (!(await refresh())) setError('Не удалось открыть кабинет. Обновите страницу.')
       }
     } catch (e) {
+      if (e instanceof ApiError && e.status === 429) {
+        setError('Слишком много попыток. Повторите через минуту.')
+        return
+      }
       setError(
         e instanceof ApiError && e.status === 401
           ? 'Код неверный или истёк. Проверьте код или запросите новый.'
