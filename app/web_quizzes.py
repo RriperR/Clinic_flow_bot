@@ -4,6 +4,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field, StrictInt, StringConstraints
 from sqlalchemy import select
 
+from app.infrastructure.db.audit import record
 from app.infrastructure.db.models import Attempt, Quiz, Worker
 from app.web_access import employee_dependency, manager_dependency
 
@@ -53,6 +54,7 @@ async def launch(data: Launch, employee=manager_dependency):
     quiz = Quiz(title=data.title, questions=[q.model_dump() for q in data.questions], creator_id=actor.id)
     db.add(quiz)
     await db.flush()
+    record(db, actor.id, "quiz.create", quiz.id, recipients=len(data.workers))
     return await assign(db, quiz, data.workers)
 
 
@@ -68,7 +70,7 @@ async def assign(db, quiz, workers):
 
 @router.post("/{quiz_id}/assign")
 async def extend(quiz_id: int, data: Recipients, employee=manager_dependency):
-    db, _ = employee
+    db, actor = employee
     quiz = await db.get(Quiz, quiz_id, with_for_update=True)
     if not quiz:
         raise HTTPException(404)
@@ -77,6 +79,7 @@ async def extend(quiz_id: int, data: Recipients, employee=manager_dependency):
     )
     if existing is not None:
         raise HTTPException(409)
+    record(db, actor.id, "quiz.assign", quiz.id, recipients=len(data.workers))
     return await assign(db, quiz, data.workers)
 
 

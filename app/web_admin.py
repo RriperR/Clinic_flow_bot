@@ -8,7 +8,8 @@ from sqlalchemy.exc import IntegrityError
 
 from app.application.instruments.transfer_use_case import InstrumentTransferService
 from app.config import BotSettings
-from app.infrastructure.db.models import AdminUser, Cabinet, Instrument, InstrumentMove, Worker
+from app.infrastructure.db.audit import record
+from app.infrastructure.db.models import AdminUser, AuditEvent, Cabinet, Instrument, InstrumentMove, Worker
 from app.text_utils import normalize_text
 from app.web_access import admin_dependency
 
@@ -49,6 +50,8 @@ async def rights(worker_id: int, grant: bool, employee=admin_dependency):
     if bool(actor.chat_id.startswith("demo-")) != bool(worker.chat_id.startswith("demo-")):
         raise HTTPException(403)
     admin = await db.scalar(select(AdminUser).where(AdminUser.chat_id == worker.chat_id))
+    if grant != bool(admin):
+        record(db, actor.id, "admin.grant" if grant else "admin.revoke", worker.id)
     if grant and not admin:
         db.add(AdminUser(chat_id=worker.chat_id, added_at=datetime.now()))
     if not grant and admin:
@@ -70,7 +73,7 @@ class Edit(BaseModel):
 
 @router.post("/catalog")
 async def catalog(data: Edit, employee=admin_dependency):
-    db, _ = employee
+    db, actor = employee
     room = data.kind == "room"
     model = Cabinet if room else Instrument
     name = " ".join(data.name.split())
@@ -130,5 +133,36 @@ async def catalog(data: Edit, employee=admin_dependency):
                 if await db.scalar(select(Instrument.id).where(latest == obj.id).limit(1)) is not None:
                     raise HTTPException(409)
             obj.is_active = False
+    await db.flush()
+    record(db, actor.id, f"{data.kind}.{data.action}", obj.id)
     await db.commit()
     return {"ok": True}
+
+
+@router.get("/audit")
+async def audit(before: int | None = None, employee=admin_dependency):
+    db, _ = employee
+    query = select(AuditEvent).order_by(AuditEvent.id.desc()).limit(51)
+    if before is not None:
+        query = query.where(AuditEvent.id < before)
+    events = list(await db.scalars(query))
+    actors = {e.actor_id for e in events}
+    actors.update(e.target_id for e in events if e.action.startswith(("staff.", "admin.")))
+    workers = dict((await db.execute(select(Worker.id, Worker.full_name).where(Worker.id.in_(actors)))).all())
+    return {
+        "more": len(events) > 50,
+        "items": [
+            dict(
+                id=e.id,
+                created=e.created,
+                source=e.source,
+                action=e.action,
+                actor=workers.get(e.actor_id),
+                actor_id=e.actor_id,
+                target_id=e.target_id,
+                target=workers.get(e.target_id) if e.action.startswith(("staff.", "admin.")) else None,
+                details=e.details,
+            )
+            for e in events[:50]
+        ],
+    }

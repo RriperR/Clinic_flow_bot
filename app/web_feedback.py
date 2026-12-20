@@ -6,6 +6,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 
 from app.application.surveys.flow_use_case import SurveyFlowService
+from app.infrastructure.db.audit import record
 from app.infrastructure.db.mappers import to_pair_entity, to_survey_entity
 from app.infrastructure.db.models import Answer, Pair, Survey, Worker
 from app.infrastructure.db.repositories import (
@@ -87,6 +88,7 @@ async def create_template(data: Template, employee=manager_dependency):
     for i, (question, rating) in enumerate(zip(data.questions, data.ratings, strict=True), 1):
         setattr(survey, f"question{i}", question.strip())
         setattr(survey, f"question{i}_type", "int" if rating else "str")
+    record(db, employee[1].id, "feedback.template", survey.id)
     db.add(survey)
     await db.commit()
     return {"ok": True}
@@ -118,6 +120,7 @@ async def assign(data: Selection, employee=manager_dependency):
         [p for p in pairs if p["id"] in data.shifts],
         {"doctor": surveys[data.for_doctor], "assistant": surveys[data.for_assistant]},
     )
+    record(db, employee[1].id, "feedback.assign", None, count=count)
     await db.commit()
     return {"count": count}
 

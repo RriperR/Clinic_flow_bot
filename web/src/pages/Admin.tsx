@@ -1,3 +1,4 @@
+import { AuditLog } from '../components/AuditLog'
 import { useEffect, useState } from 'react'
 import { ChevronDown } from 'lucide-react'
 import { ApiError, request } from '../api'
@@ -144,6 +145,7 @@ export function Admin() {
                 ))}
             </details>
           ))}
+          <AuditLog />
           <small>Удалять можно только архивные записи без истории перемещений.</small>
         </>
       )}

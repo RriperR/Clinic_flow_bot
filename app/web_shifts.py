@@ -7,9 +7,9 @@ from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
-from app.application.shifts.admin_use_case import ShiftAdminService
 from app.application.shifts.use_case import ShiftService
 from app.domain.workers.roles import MAIN_BRANCH, Position
+from app.infrastructure.db.audit import record
 from app.infrastructure.db.mappers import to_worker_entity
 from app.infrastructure.db.models import Shift, ShiftPlan
 from app.infrastructure.db.positions import roster
@@ -22,7 +22,6 @@ router = APIRouter(prefix="/api/shifts")
 workers = SqlAlchemyWorkerRepository()
 shifts = SqlAlchemyShiftRepository()
 service = ShiftService(workers, shifts, SqlAlchemyUnitOfWork)
-admin = ShiftAdminService(workers, shifts)
 
 
 class Selection(BaseModel):
@@ -109,6 +108,9 @@ async def choose(db, worker, data, day, slot):
         row.assistant_id = worker.id
         row.assistant_name = worker.full_name
     try:
+        if not manual:
+            await db.flush()
+            record(db, worker.id, "shift.create", row.id, day=str(day), slot=slot, position=position.id)
         await db.commit()
     except IntegrityError as exc:
         await db.rollback()
@@ -190,7 +192,17 @@ async def change(data: Selection, employee=employee_dependency):
     elif data.action in {"manual", "create"}:
         ok = await choose(db, worker, data, day, slot)
     elif data.action == "delete":
-        ok = await admin.delete_shift_today(data.target)
+        row = await db.scalar(
+            select(Shift)
+            .where(Shift.id == data.target, Shift.date == day, Shift.type == slot, Shift.branch_id == MAIN_BRANCH)
+            .with_for_update()
+        )
+        if not row:
+            raise HTTPException(409)
+        record(db, worker.id, "shift.delete", row.id, day=str(day), slot=slot, assistant=row.assistant_id)
+        await db.delete(row)
+        await db.commit()
+        ok = True
     else:
         row = await db.scalar(
             select(Shift)

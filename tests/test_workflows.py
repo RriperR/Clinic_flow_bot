@@ -354,3 +354,22 @@ async def test_pending_count_matches_visible_forms(client):
     assert (await client.get("feedback/summary")).status_code == 409
     body = {"survey_id": 1, "answers": ["5"] * 5}
     assert (await client.post("feedback/1", json=body)).status_code == 409
+
+
+async def test_audit_admin_only(client):
+    from app.infrastructure.db.models import AdminUser
+
+    async with repositories.async_session.begin() as db:
+        db.add(WorkerRole(worker_id=1, branch_id=1, role="head_nurse"))
+        (await db.get(Worker, 1)).chat_id = "audit"
+    assert (await client.get("admin/audit")).status_code == 403
+    assert (await client.post("knowledge/sections", json={"title": "Инструкции"})).status_code == 200
+    async with repositories.async_session.begin() as db:
+        db.add(AdminUser(chat_id="audit"))
+    assert (
+        await client.post("admin/catalog", json={"kind": "room", "action": "create", "name": ""})
+    ).status_code == 422
+    result = (await client.get("admin/audit")).json()
+    (entry,) = result["items"]
+    assert entry["action"] == "section.create" and entry["actor_id"] == 1
+    assert (await client.get("admin/audit", params={"before": entry["id"]})).json()["items"] == []

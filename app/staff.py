@@ -7,6 +7,7 @@ from sqlalchemy import delete, select, text
 from app.application.registration.phone import normalize_phone
 from app.application.reports.actual import period_starts
 from app.domain.workers.roles import ASSISTANT_POSITIONS, MAIN_BRANCH, Position
+from app.infrastructure.db.audit import record
 from app.infrastructure.db.models import ScheduleIssue, Shift, Worker, WorkerRole
 from app.infrastructure.db.positions import Job, roster, save_jobs
 from app.infrastructure.db.reports import report_details, reports_for_staff
@@ -68,11 +69,13 @@ async def shift_report(
 
 @router.post("/{worker_id}/roles")
 async def assign_roles(worker_id: int, data: Assignment, employee=admin_dependency):
-    db, _ = employee
+    db, actor = employee
     target = await db.get(Worker, worker_id, with_for_update=True)
     if not target or not target.is_active:
         raise HTTPException(404)
+    previous = await positions(db, worker_id)
     saved = await replace_roles(db, worker_id, data.roles)
+    record(db, actor.id, "staff.roles", worker_id, previous=previous, roles=sorted(saved))
     await db.commit()
     return sorted(saved)
 
@@ -232,7 +235,8 @@ async def save_worker(data: StaffData, employee=employee_dependency, worker_id: 
     target.speciality = data.speciality.strip() or None
     target.phone = phone
     await db.flush()
-    await replace_roles(db, target.id, data.roles, data.jobs)
+    roles = await replace_roles(db, target.id, data.roles, data.jobs)
+    record(db, actor.id, "staff.create" if worker_id is None else "staff.update", target.id, roles=sorted(roles))
     await db.commit()
     return {"ok": True}
 
@@ -245,6 +249,7 @@ async def change_status(worker_id: int, active: bool, employee=employee_dependen
     if not target:
         raise HTTPException(404)
     await editable(db, actor, target, set())
+    record(db, actor.id, "staff.activate" if active else "staff.deactivate", target.id)
     target.is_active = active
     if not active:
         target.chat_id = None

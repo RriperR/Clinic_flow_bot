@@ -9,6 +9,7 @@ from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, Message, TelegramObject
 
 from app.domain.repositories import WorkerRepository
+from app.infrastructure.db.audit import telegram_actor
 from app.logger import setup_logger
 
 actions_logger = setup_logger("actions", "actions.log")
@@ -46,6 +47,7 @@ class UserActionLoggingMiddleware(BaseMiddleware):
         data["user_log_context"] = context
         data["action_name"] = action
 
+        token = telegram_actor.set((context.worker_id, context.chat_id))
         try:
             result = await handler(event, data)
         except Exception as exc:
@@ -59,6 +61,8 @@ class UserActionLoggingMiddleware(BaseMiddleware):
                 error=exc,
             )
             raise
+        finally:
+            telegram_actor.reset(token)
 
         duration_ms = int((time.monotonic() - started_at) * 1000)
         self._log_action(

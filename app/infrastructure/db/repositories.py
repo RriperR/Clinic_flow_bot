@@ -34,6 +34,7 @@ from app.domain.repositories import (
 )
 from app.domain.shifts.value_objects import future_slot, ShiftImportRow
 from app.domain.workers.roles import MAIN_BRANCH
+from app.infrastructure.db.audit import record_telegram
 from app.infrastructure.db.mappers import (
     from_admin_entity,
     from_answer_entity,
@@ -120,6 +121,8 @@ class SqlAlchemyAdminRepository(AdminRepository):
             if existing.scalar_one_or_none():
                 return False
             session.add(from_admin_entity(admin))
+            target = await session.scalar(select(WorkerModel.id).where(WorkerModel.chat_id == admin.chat_id))
+            record_telegram(session, "admin.grant", target, **({} if target else {"target_chat_id": admin.chat_id}))
             await session.commit()
             return True
 
@@ -130,6 +133,8 @@ class SqlAlchemyAdminRepository(AdminRepository):
             admin = result.scalar_one_or_none()
             if not admin:
                 return False
+            target = await session.scalar(select(WorkerModel.id).where(WorkerModel.chat_id == admin.chat_id))
+            record_telegram(session, "admin.revoke", target, **({} if target else {"target_chat_id": admin.chat_id}))
             await session.delete(admin)
             await session.commit()
             return True
@@ -140,7 +145,8 @@ class SqlAlchemyWorkerRepository(WorkerRepository):
         async with async_session() as session:
             return [
                 [alias.label, w.full_name, a.speciality, a.role, str(w.id), str(a.id)]
-                for a, alias, w in await roster(session) if alias and w.is_active
+                for a, alias, w in await roster(session)
+                if alias and w.is_active
             ]
 
     @staticmethod
@@ -360,11 +366,18 @@ class SqlAlchemyPairRepository(PairRepository):
 class SqlAlchemyAnswerRepository(AnswerRepository):
     async def save(self, answer: AnswerEntity, pair_id: int) -> bool:
         async with async_session.begin() as session:
-            result = await session.execute(update(PairModel).where(
-                PairModel.id == pair_id, PairModel.status.in_(("ready", "in_progress", "web")),
-                PairModel.subject == answer.subject, PairModel.object == answer.object,
-                PairModel.date == answer.survey_date, PairModel.survey == answer.survey,
-            ).values(status="done"))
+            result = await session.execute(
+                update(PairModel)
+                .where(
+                    PairModel.id == pair_id,
+                    PairModel.status.in_(("ready", "in_progress", "web")),
+                    PairModel.subject == answer.subject,
+                    PairModel.object == answer.object,
+                    PairModel.date == answer.survey_date,
+                    PairModel.survey == answer.survey,
+                )
+                .values(status="done")
+            )
             if not result.rowcount:
                 return False
             session.add(from_answer_entity(answer))
@@ -411,8 +424,10 @@ class SqlAlchemyShiftRepository(ShiftRepository):
                 return 0
             # The current sheet may truncate at exactly 30 rows. Larger exports have lifted that cap.
             rows = await session.scalars(
-                select(ShiftModel).where(ShiftModel.date.in_(dates), ShiftModel.branch_id == MAIN_BRANCH)
-                .order_by(ShiftModel.id).with_for_update()
+                select(ShiftModel)
+                .where(ShiftModel.date.in_(dates), ShiftModel.branch_id == MAIN_BRANCH)
+                .order_by(ShiftModel.id)
+                .with_for_update()
             )
             pending = dict.fromkeys(row for row in records if future_slot(row.date, row.type, now))
             count = len(pending)
@@ -420,25 +435,40 @@ class SqlAlchemyShiftRepository(ShiftRepository):
                 if not future_slot(shift.date, shift.type, now) or shift.manual:
                     continue
                 record = ShiftImportRow(
-                    doctor_name=shift.doctor_name, date=shift.date, type=shift.type,
+                    doctor_name=shift.doctor_name,
+                    date=shift.date,
+                    type=shift.type,
                     scheduled_assistant_name=shift.scheduled_assistant_name,
-                    speciality=shift.speciality or "", cabinet=shift.cabinet or "",
+                    speciality=shift.speciality or "",
+                    cabinet=shift.cabinet or "",
                     doctor_position=shift.plan.doctor_position if shift.plan else None,
                     assistant_position=shift.plan.assistant_position if shift.plan else None,
                 )
                 if record in pending:
                     del pending[record]
-                elif (not may_be_truncated and shift.date not in incomplete
-                      and shift.from_schedule and shift.assistant_id is None):
+                elif (
+                    not may_be_truncated
+                    and shift.date not in incomplete
+                    and shift.from_schedule
+                    and shift.assistant_id is None
+                ):
                     await session.delete(shift)
             for row in pending:
-                session.add(ShiftModel(
-                    doctor_name=row.doctor_name, date=row.date, type=str(row.type),
-                    scheduled_assistant_name=row.scheduled_assistant_name,
-                    speciality=row.speciality, cabinet=row.cabinet, manual=False, from_schedule=True,
-                    plan=ShiftPlan(doctor_position=row.doctor_position, assistant_position=row.assistant_position)
-                    if row.doctor_position or (row.sterilization and row.assistant_position) else None,
-                ))
+                session.add(
+                    ShiftModel(
+                        doctor_name=row.doctor_name,
+                        date=row.date,
+                        type=str(row.type),
+                        scheduled_assistant_name=row.scheduled_assistant_name,
+                        speciality=row.speciality,
+                        cabinet=row.cabinet,
+                        manual=False,
+                        from_schedule=True,
+                        plan=ShiftPlan(doctor_position=row.doctor_position, assistant_position=row.assistant_position)
+                        if row.doctor_position or (row.sterilization and row.assistant_position)
+                        else None,
+                    )
+                )
             if owns:
                 await session.commit()
             return count
@@ -540,6 +570,8 @@ class SqlAlchemyShiftRepository(ShiftRepository):
                 manual=False,
             )
             session.add(shift)
+            await session.flush()
+            record_telegram(session, "shift.create", shift.id, day=str(date), slot=shift_type)
             if owns:
                 await session.commit()
             return True
@@ -549,6 +581,9 @@ class SqlAlchemyShiftRepository(ShiftRepository):
             shift = await session.get(ShiftModel, shift_id)
             if not shift:
                 return False
+            record_telegram(
+                session, "shift.delete", shift.id, day=str(shift.date), slot=shift.type, assistant=shift.assistant_id
+            )
             await session.delete(shift)
             if owns:
                 await session.commit()

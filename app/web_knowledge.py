@@ -9,6 +9,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 
+from app.infrastructure.db.audit import record
 from app.infrastructure.db.models import ArticleFile, KnowledgeItem, KnowledgeManipulation, KnowledgeSection
 from app.web_access import employee_dependency, manager_dependency
 
@@ -90,7 +91,10 @@ async def create_section(data: Heading, employee=manager_dependency):
     db, _ = employee
     if not data.title.strip():
         raise HTTPException(422)
-    db.add(KnowledgeSection(title=data.title.strip()))
+    section = KnowledgeSection(title=data.title.strip())
+    db.add(section)
+    await db.flush()
+    record(db, employee[1].id, "section.create", section.id)
     await db.commit()
     return {"ok": True}
 
@@ -136,6 +140,7 @@ async def save_article(data: ArticleEdit, employee=manager_dependency):
         item.position = pos
         item.title, item.item_number, item.text, item.extra = block.title, block.item_number, block.text, block.extra
         db.add(item)
+    record(db, employee[1].id, "article.create" if data.id is None else "article.update", article.id)
     result = {"id": article.id}
     await db.commit()
     return result
@@ -163,6 +168,7 @@ async def upload(article_id: int, name: str, request: Request, employee=manager_
                 await file.write(chunk)
         if not prefix.startswith(formats[mime], 4 if formats[mime] == b"ftyp" else 0):
             raise HTTPException(415)
+        record(db, employee[1].id, "article.upload", article_id)
         db.add(ArticleFile(id=key, article_id=article_id, name=name, mime=mime))
         await db.commit()
     except BaseException:
@@ -212,6 +218,7 @@ async def visibility(article_id: int, data: Visibility, employee=manager_depende
         raise HTTPException(404)
     if article.is_active == data.active or (not data.active and (await contents(db, article))[2] != data.version):
         raise HTTPException(409)
+    record(db, employee[1].id, "article.restore" if data.active else "article.archive", article_id)
     article.is_active = data.active
     await db.commit()
     return {"ok": True}
@@ -224,6 +231,7 @@ async def remove_file(article_id: int, key: str, employee=manager_dependency):
     file = await db.get(ArticleFile, key)
     if not file or file.article_id != article_id:
         raise HTTPException(404)
+    record(db, employee[1].id, "article.remove_file", article_id)
     await db.delete(file)
     await db.commit()
     (storage / key).unlink(missing_ok=True)
