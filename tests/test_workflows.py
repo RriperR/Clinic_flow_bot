@@ -232,3 +232,22 @@ async def test_article_archive(client, monkeypatch, tmp_path):
     assert (await client.get("knowledge/files/" + key)).status_code == 200
     assert (await client.post(path + "/files/" + key + "/remove", json={})).status_code == 200
     assert not list(tmp_path.iterdir())
+
+
+async def test_multiple_choice_and_personal_score(client):
+    from app.infrastructure.db.models import WorkerRole
+
+    async with repositories.async_session.begin() as db:
+        db.add(WorkerRole(worker_id=1, branch_id=1, role="head_nurse"))
+    question = dict(text="Вопрос", options=["А", "Б", "В"], correct=[0, 2])
+    launch = dict(title="Тест", workers=[1], questions=[question] * 3)
+    assert (await client.post("quizzes", json=launch)).status_code == 200
+    (attempt,) = (await client.get("quizzes")).json()
+    assert attempt["questions"][0]["multiple"] and attempt["score"] is None
+    path = f"quizzes/{attempt['id']}"
+    data = dict(answers=[[0, 0], [0], [0, 1, 2]], finish=True, version=0)
+    assert (await client.post(path, json=data)).status_code == 422
+    data["answers"][0] = [2, 0]
+    assert (await client.post(path, json=data)).json()["score"] == 1
+    assert (await client.get("quizzes")).json()[0]["score"] == 1
+    assert (await client.post(path, json=data)).status_code == 409
