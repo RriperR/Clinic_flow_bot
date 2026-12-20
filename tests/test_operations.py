@@ -124,3 +124,19 @@ async def test_survey_log_does_not_send_ratings(monkeypatch):
     await middleware(handler, callback, {})
     handler.assert_awaited_once()
     assert not logger.mock_calls
+
+
+def test_remote_bot_rejects_public_db(monkeypatch):
+    from app.config import load_settings
+    from app.preflight import validate
+
+    monkeypatch.setenv("APP_ENV", "production")
+    monkeypatch.setenv("BOT_TOKEN", "123:" + "x" * 35)
+    monkeypatch.setenv("MEDIA_BACKEND", "s3")
+    settings = load_settings()
+    settings.db.user = settings.db.name = settings.db.password = "fake"  # noqa: S105
+    settings.db.host = "10.77.0.1"
+    assert not validate(settings, remote_bot=True)
+    for host in ("0.0.0.0", "127.0.0.1", "8.8.8.8", "invalid"):  # noqa: S104
+        settings.db.host = host
+        assert validate(settings, remote_bot=True) == ["BOT_DB_HOST"]

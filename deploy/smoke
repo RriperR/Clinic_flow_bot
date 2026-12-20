@@ -2,7 +2,7 @@
 # Isolated databases, no bot polling and no external integrations.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-export CLINIC_ENV=.env.production.example
+export CLINIC_ENV=.env.production.example MEDIA_BACKEND=local
 export CLINIC_IMAGE="clinic-flow:$(git rev-parse --short=12 HEAD)"
 export DB_NAME=smoke DB_USER=smoke DB_PASSWORD='fake@%:/only'
 export BOT_TOKEN="111111111:xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx" FORWARDED_ALLOW_IPS=127.0.0.1 WEB_PORT=18149
@@ -22,6 +22,9 @@ cleanup() {
 trap cleanup EXIT
 docker volume create "$PGDATA_VOLUME"
 deploy/clinic check
+# Resolve both split configurations, without publishing any PostgreSQL port.
+test "$(CLINIC_DB_BIND=10.77.0.1 deploy/clinic main config --services | sort | xargs)" = "db migrate scheduler web"
+if CLINIC_DB_BIND=0.0.0.0 deploy/clinic main config --quiet 2>/dev/null; then exit 1; fi
 # Reproduce the standalone index used by the deployed bot.
 deploy/clinic up -d --wait db
 deploy/clinic run --rm --no-deps -T migrate alembic upgrade 0003_shift_unique_index
@@ -37,6 +40,31 @@ VALUES (1,1,CURRENT_DATE+1,'morning','','',false), (2,1,CURRENT_DATE-1,'morning'
 SQL
 deploy/clinic up -d --wait --wait-timeout 120 web scheduler
 deploy/clinic exec -T web alembic check
+# Simulate the remote host on the isolated project network, never start Telegram polling.
+deploy/clinic bot-role
+deploy/clinic exec -T db psql -X -v ON_ERROR_STOP=1 -U smoke -d smoke \
+  -c "ALTER ROLE clinic_bot PASSWORD 'offline-only';"
+export BOT_DB_HOST BOT_DB_NAME=smoke BOT_DB_PASSWORD=offline-only
+BOT_DB_HOST=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$(deploy/clinic ps -q db)")
+test "$(deploy/clinic remote config --services)" = bot
+deploy/clinic remote check
+deploy/clinic remote run --rm --no-deps -T bot python - <<'PY'
+import asyncio
+from sqlalchemy import text
+from app.infrastructure.db.models import async_session
+from app.infrastructure.db.repositories import SqlAlchemyWorkerRepository
+
+async def verify():
+    async with async_session.begin() as db:
+        assert not await db.scalar(text("SELECT has_table_privilege('web_sessions','SELECT')"))
+        assert not await db.scalar(text("SELECT has_table_privilege('workers','DELETE')"))
+        assert not await db.scalar(text("SELECT has_table_privilege('alembic_version','UPDATE')"))
+        await db.execute(text("UPDATE workers SET chat_id='1000001' WHERE id=1"))
+    assert (await SqlAlchemyWorkerRepository().get_by_chat_id(1000001)).id == 1
+
+asyncio.run(verify())
+PY
+test "$(deploy/clinic exec -T db psql -XAt -U smoke -d smoke -c 'SELECT chat_id FROM workers WHERE id=1')" = 1000001
 curl --fail --silent --show-error "http://127.0.0.1:$WEB_PORT/api/health"
 test "$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$WEB_PORT/api/demo")" = 404
 deploy/clinic exec -T web python - <<'PY'

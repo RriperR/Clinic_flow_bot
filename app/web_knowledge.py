@@ -162,8 +162,11 @@ async def upload(article_id: int, name: str, request: Request, employee=manager_
     mime = request.headers.get("content-type", "")
     if mime not in formats or not name or len(name) > 255 or not name.isprintable():
         raise HTTPException(415)
+    actor_id = employee[1].id
+    await db.rollback()
     async with attachments.staged(checked_chunks(request, formats[mime])) as key:
-        record(db, employee[1].id, "article.upload", article_id)
+        await get_article(db, article_id, lock=True)
+        record(db, actor_id, "article.upload", article_id)
         db.add(ArticleFile(id=key, article_id=article_id, name=name, mime=mime))
         await db.commit()
     return {"ok": True}
@@ -176,7 +179,9 @@ async def download(key: str, employee=employee_dependency):
     if not file:
         raise HTTPException(404)
     await get_article(db, file.article_id)
-    return await attachments.storage.download(file.id, file.mime, file.name)
+    mime, name = file.mime, file.name
+    await db.rollback()
+    return await attachments.storage.download(key, mime, name)
 
 
 @router.get("/archive")

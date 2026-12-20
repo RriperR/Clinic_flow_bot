@@ -2,20 +2,64 @@
 set -euo pipefail
 umask 077
 cd "$(dirname "$0")/.."
+mode=single
+file=compose.production.yml
+env_file=${CLINIC_ENV:-.env.production}
+case "${1:-}" in
+  main)
+    shift
+    mode=main
+    file=compose.main.yml
+    env_file=${CLINIC_ENV:-.env.main}
+    ;;
+  remote)
+    shift
+    mode=remote
+    file=compose.bot.yml
+    env_file=${CLINIC_ENV:-.env.bot}
+    ;;
+esac
 compose() {
-  docker compose --env-file "${CLINIC_ENV:-.env.production}" -f compose.production.yml "$@"
+  docker compose --env-file "$env_file" -f "$file" "$@"
 }
+if [[ "$mode" == main ]]; then
+  # Validate the resolved bind address before Docker publishes any port.
+  bind=$(compose config --environment | sed -n 's/^CLINIC_DB_BIND=//p')
+  if ! awk -F. 'NF != 4 {exit 1}
+    {for(i=1;i<=4;i++) if ($i !~ /^(0|[1-9][0-9]?[0-9]?)$/ || $i>255) exit 1}
+    !($1==10 || ($1==172 && $2>=16 && $2<=31) || ($1==192 && $2==168)) {exit 1}
+    END {if(NR!=1) exit 1}' <<<"$bind"; then
+    echo "CLINIC_DB_BIND must be the private IPv4 address on the VPN interface" >&2
+    exit 1
+  fi
+fi
+if [[ "$mode" == remote ]]; then
+  case "${1:-}" in
+    check) compose config --quiet; compose run --rm --no-deps -T bot python -m app.preflight --bot ;;
+    backup|restore-empty|bot-role|media-export|media-import|db-export|check-files) echo "Run on the application host" >&2; exit 1 ;;
+    *) compose "$@" ;;
+  esac
+  exit
+fi
 db() {
   compose exec -T db sh -ec "$1"
 }
+db_export() {
+  db 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc --no-owner --no-acl'
+}
+media() {
+  compose run --rm --no-deps -T web python -m app.media_archive "$1"
+}
 backup() {
   local root tmp
+  # A wrong but empty S3 prefix would otherwise produce a valid empty tarball.
+  compose run --rm --no-deps -T web python -m app.check_uploads >&2
   root=${BACKUP_DIR:-backups}
   mkdir -p "$root"
   tmp=$(mktemp -d "$root/.partial-XXXXXXXX")
-  db 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc --no-owner --no-acl' > "$tmp/db.dump"
+  db_export > "$tmp/db.dump"
   db 'pg_restore --list' < "$tmp/db.dump" > /dev/null
-  compose run --rm --no-deps -T web tar czf - -C /code/uploads . > "$tmp/uploads.tar.gz"
+  media export > "$tmp/uploads.tar.gz"
   tar tzf "$tmp/uploads.tar.gz" > /dev/null
   (cd "$tmp" && shasum -a 256 db.dump uploads.tar.gz > SHA256SUMS)
   local dest="$root/$(date -u +%Y%m%dT%H%M%SZ)-${tmp##*-}"
@@ -36,13 +80,18 @@ restore_empty() {
     echo "Refusing to restore into a non-empty DB" >&2
     exit 1
   fi
-  compose run --rm --no-deps -T web sh -ec 'test -z "$(ls -A /code/uploads)"'
+  media empty
   db 'pg_restore --no-owner --no-acl --exit-on-error --single-transaction -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < "$dir/db.dump"
-  compose run --rm --no-deps -T web tar xzf - -C /code/uploads < "$dir/uploads.tar.gz"
+  media import < "$dir/uploads.tar.gz"
   db 'psql -XAt -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "SELECT version_num FROM alembic_version"'
   compose run --rm --no-deps -T web python -m app.check_uploads
 }
 case "${1:-}" in
+  bot-role) db 'psql -X -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < deploy/bot-role.psql ;;
+  db-export) db_export ;;
+  media-export) media export ;;
+  media-import) media import ;;
+  check-files) compose run --rm --no-deps -T web python -m app.check_uploads ;;
   backup) backup ;;
   restore-empty) restore_empty "${2:-}" ;;
   check) compose config --quiet; compose run --rm --no-deps -T migrate python -m app.preflight ;;

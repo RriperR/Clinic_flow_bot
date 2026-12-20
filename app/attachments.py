@@ -11,6 +11,8 @@ import anyio
 from fastapi import HTTPException, Response
 from fastapi.responses import FileResponse
 
+from app.media_config import media_settings
+
 
 class AttachmentStorage(Protocol):
     async def put(self, key: str, chunks: AsyncIterator[bytes]) -> None:
@@ -63,7 +65,16 @@ class LocalStorage:
         )
 
 
-storage: AttachmentStorage = LocalStorage(Path("uploads"))
+def create_storage() -> AttachmentStorage:
+    settings = media_settings()
+    if settings is None:
+        return LocalStorage(Path("uploads"))
+    from app.infrastructure.s3 import S3Storage
+
+    return S3Storage(settings)
+
+
+storage = create_storage()
 
 
 async def single_chunk(data: bytes) -> AsyncIterator[bytes]:

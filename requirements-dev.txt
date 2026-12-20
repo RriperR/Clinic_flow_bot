@@ -7,3 +7,4 @@ ruff
 mypy
 
 aiosqlite
+moto[s3]>=5,<6

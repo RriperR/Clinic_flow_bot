@@ -119,4 +119,5 @@ async def photo(move_id: int, side: Literal["before", "after"], employee=employe
     key = await db.scalar(select(column).where(MovePhotos.move_id == move_id))
     if not key:
         raise HTTPException(404)
+    await db.rollback()
     return await attachments.storage.download(key, "image/jpeg")

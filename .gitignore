@@ -27,3 +27,4 @@ uploads/
 .env.*
 !.env.example
 !.env.production.example
+!.env.bot.example

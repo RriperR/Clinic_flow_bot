@@ -1,0 +1,19 @@
+# Application host only. Publish the DB solely on the host's private VPN address.
+services:
+  db:
+    extends: {file: compose.production.yml, service: db}
+    ports:
+      - "${CLINIC_DB_BIND:?Set the private VPN IPv4 address}:5432:5432"
+  migrate:
+    extends: {file: compose.production.yml, service: migrate}
+  web:
+    extends: {file: compose.production.yml, service: web}
+  scheduler:
+    extends: {file: compose.production.yml, service: scheduler}
+
+volumes:
+  pgdata:
+    external: true
+    name: ${PGDATA_VOLUME:?Set the existing PostgreSQL volume name}
+  uploads:
+  scheduler_logs:
