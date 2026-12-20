@@ -6,7 +6,7 @@ import time
 from sqlalchemy import delete, select
 from sqlalchemy.exc import SQLAlchemyError
 
-from app.infrastructure.db.models import async_session, JobState, LoginCode, LoginLimit, WebSession
+from app.infrastructure.db.models import async_session, JobState, LoginCode, LoginLimit, PasskeyChallenge, WebSession
 
 
 async def purge_expired():
@@ -14,7 +14,8 @@ async def purge_expired():
     async with async_session.begin() as db:
         await db.execute(delete(WebSession).where(WebSession.expires <= now))
         await db.execute(delete(LoginCode).where(LoginCode.issued <= now - 300))
-        await db.execute(delete(LoginLimit).where(LoginLimit.window < now // 60 - 1))
+        await db.execute(delete(PasskeyChallenge).where(PasskeyChallenge.expires <= now))
+        await db.execute(delete(LoginLimit).where(LoginLimit.window < now // 60 - 1440))
 
 
 async def mark(job, ok):

@@ -8,14 +8,27 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from app import staff, web_admin, web_assistant, web_feedback, web_instruments, web_knowledge, web_quizzes, web_shifts
+from app import (
+    staff,
+    web_admin,
+    web_assistant,
+    web_feedback,
+    web_instruments,
+    web_knowledge,
+    web_passkeys,
+    web_quizzes,
+    web_shifts,
+)
+from app.auth_config import auth_config
 from app.operations import health_status
 from app.web_auth import router
 
 app = FastAPI(title="Clinic Flow", openapi_url=None if os.getenv("APP_ENV") == "production" else "/openapi.json")
 
 
+auth_config()
 app.include_router(router)
+app.include_router(web_passkeys.router)
 app.include_router(staff.router)
 app.include_router(web_admin.router)
 app.include_router(web_feedback.router)

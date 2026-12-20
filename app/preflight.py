@@ -10,6 +10,7 @@ from urllib.parse import urlsplit
 from google.oauth2.service_account import Credentials
 from pydantic import ValidationError
 
+from app.auth_config import auth_config
 from app.config import load_settings
 from app.infrastructure.sheets.gateway import book_id, SheetsGateway
 from app.media_config import media_settings
@@ -64,6 +65,10 @@ def validate(settings, *, remote_bot=False):
         except (OSError, ValueError, TypeError, KeyError):
             errors.append("GOOGLE_KEY_FILE")
     if not remote_bot:
+        try:
+            auth_config()
+        except ValueError:
+            errors.append("AUTH_METHODS / AUTH_SECRET / SMS_RU_API_ID / PASSKEY_ORIGIN")
         try:
             media_settings()
         except ValueError:

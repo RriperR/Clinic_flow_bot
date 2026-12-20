@@ -18,6 +18,12 @@ x-client: &client
   LLM_MAX_TOKENS: ${LLM_MAX_TOKENS:-1024}
   LLM_TIMEOUT: ${LLM_TIMEOUT:-30}
 
+x-auth: &auth
+  AUTH_METHODS: ${AUTH_METHODS:-telegram}
+  AUTH_SECRET: ${AUTH_SECRET:-}
+  SMS_RU_API_ID: ${SMS_RU_API_ID:-}
+  PASSKEY_ORIGIN: ${PASSKEY_ORIGIN:-}
+
 x-media: &media
   MEDIA_BACKEND: ${MEDIA_BACKEND:-local}
   S3_ENDPOINT_URL: ${S3_ENDPOINT_URL:-}
@@ -83,7 +89,7 @@ services:
       db:
         condition: service_healthy
     environment:
-      <<: [*client, *google, *feedback, *media]
+      <<: [*client, *google, *feedback, *media, *auth]
       FORWARDED_ALLOW_IPS: ${FORWARDED_ALLOW_IPS:?Set trusted proxy IP}
     volumes:
       - ./secrets:/run/secrets:ro
@@ -92,7 +98,7 @@ services:
   web:
     <<: *service
     environment:
-      <<: [*client, *media]
+      <<: [*client, *media, *auth]
       FORWARDED_ALLOW_IPS: ${FORWARDED_ALLOW_IPS}
     command: ["python", "-m", "app.web"]
     ports:

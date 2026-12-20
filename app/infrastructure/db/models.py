@@ -216,6 +216,23 @@ class LoginCode(Base):
     digest: Mapped[str] = mapped_column(String(64))
     issued: Mapped[int] = mapped_column(BigInteger)
     attempts: Mapped[int] = mapped_column(Integer)
+    method: Mapped[str] = mapped_column(String(30), server_default="telegram")
+    reference: Mapped[str | None] = mapped_column(String(128))
+
+
+class Passkey(Base):
+    __tablename__ = "passkeys"
+    credential: Mapped[str] = mapped_column(String(1400), primary_key=True)
+    identity_id: Mapped[int] = mapped_column(ForeignKey("login_identities.id", ondelete="CASCADE"))
+    public_key: Mapped[str] = mapped_column(Text)
+    counter: Mapped[int] = mapped_column(BigInteger)
+
+
+class PasskeyChallenge(Base):
+    __tablename__ = "passkey_challenges"
+    challenge: Mapped[str] = mapped_column(String(64), primary_key=True)
+    session_digest: Mapped[str | None] = mapped_column(String(64))
+    expires: Mapped[int] = mapped_column(BigInteger)
 
 
 class WebSession(Base):

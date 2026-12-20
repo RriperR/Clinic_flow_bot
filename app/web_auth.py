@@ -3,6 +3,7 @@ import hmac
 import logging
 import secrets
 import time
+from typing import Literal
 
 import httpx
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Request, Response
@@ -12,8 +13,9 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
 from app.application.registration.phone import normalize_phone
+from app.auth_config import auth_config, CALLS
 from app.config import BotSettings
-from app.infrastructure.db.auth import login_worker, telegram_identity, unique_worker
+from app.infrastructure.db.auth import login_identity, login_worker, unique_worker
 from app.infrastructure.db.models import (
     Account,
     async_session,
@@ -23,6 +25,7 @@ from app.infrastructure.db.models import (
     WebSession,
     Worker,
 )
+from app.infrastructure.phone_calls import CallUnavailableError, SmsRu
 
 router = APIRouter(prefix="/api/auth")
 TOKEN = BotSettings().token
@@ -30,12 +33,12 @@ COOKIE = "__Host-clinic"
 LIFETIME = 30 * 86400
 
 
-async def check_rate(request: Request, action: str, limit: int):
+async def check_rate(request: Request, action: str, limit: int, *, subject=None, minutes=1):
     # Uvicorn resolves trusted proxies. Never read a client-supplied forwarding header here.
-    client = request.client.host if request.client else "unknown"
-    key = hmac.digest(TOKEN.encode(), f"login:{action}:{client}".encode(), "sha256").hex()
+    client = subject or (request.client.host if request.client else "unknown")
+    key = hmac.digest((auth_config().secret or TOKEN).encode(), f"login:{action}:{client}".encode(), "sha256").hex()
     now = int(time.time())
-    minute = now // 60
+    minute = now // 60 // minutes * minutes
     async with async_session.begin() as db:
         insert = sqlite_insert if db.get_bind().dialect.name == "sqlite" else pg_insert
         stmt = insert(LoginLimit).values(bucket=key, window=minute, requests=1)
@@ -48,22 +51,26 @@ async def check_rate(request: Request, action: str, limit: int):
         ).returning(LoginLimit.requests)
         count = await db.scalar(stmt)
     if count > limit:
-        raise HTTPException(429, headers={"Retry-After": str(60 - now % 60)})
+        raise HTTPException(429, headers={"Retry-After": str(minutes * 60 - now % (minutes * 60))})
 
 
 class Phone(BaseModel):
     phone: str = Field(max_length=32)
+    method: Literal["telegram", "flash_call", "call_check"] = "telegram"
 
 
-class Verification(BaseModel):
+class Challenge(BaseModel):
     challenge: str = Field(pattern=r"^[A-Za-z0-9_-]{32}$")
-    code: str = Field(pattern=r"^[0-9]{6}$")
 
 
-def code_hash(challenge, code, worker):
+class Verification(Challenge):
+    code: str = Field(pattern=r"^(?:[0-9]{4}|[0-9]{6})$")
+
+
+def code_hash(challenge, code, worker, method):
     return hmac.digest(
-        TOKEN.encode(),
-        f"clinic-login:{worker.id}:{worker.phone}:{worker.chat_id}:{challenge}:{code}".encode(),
+        (auth_config().secret or TOKEN).encode(),
+        f"clinic-login:{method}:{worker.id}:{worker.phone}:{worker.chat_id}:{challenge}:{code}".encode(),
         "sha256",
     ).hex()
 
@@ -91,71 +98,172 @@ async def deliver(chat_id, code):
 
 
 async def valid_worker(db, identity):
-    if not identity or identity.provider != "telegram":
+    if not identity or identity.provider not in auth_config().methods:
         return None
     account = await db.get(Account, identity.account_id)
     if not account or account.blocked:
         return None
-    row = await unique_worker(db, identity.phone)
-    if row and row.id == account.worker_id and row.chat_id == identity.subject:
+    row = await unique_worker(db, identity.phone, identity.provider)
+    if row and row.id == account.worker_id and (identity.provider != "telegram" or row.chat_id == identity.subject):
         return await db.get(Worker, row.id)
     return None
 
 
+@router.get("/methods")
+async def methods():
+    return {"methods": auth_config().methods}
+
+
+def issue_session(db, response, identity):
+    token = secrets.token_urlsafe(32)
+    db.add(WebSession(digest=session_hash(token), identity_id=identity.id, expires=int(time.time()) + LIFETIME))
+    response.set_cookie(COOKIE, token, max_age=LIFETIME, secure=True, httponly=True, samesite="strict")
+
+
+def calls():
+    return SmsRu(auth_config().sms_key)
+
+
+async def flash_delivery(phone, ip, challenge):
+    try:
+        code = await calls().flash(phone, ip)
+    except CallUnavailableError:
+        logging.warning("Flash call unavailable")
+        return
+    async with async_session.begin() as db:
+        pair = (
+            await db.execute(
+                select(LoginCode, Worker)
+                .join(Worker, Worker.id == LoginCode.worker_id)
+                .where(LoginCode.challenge == challenge)
+                .with_for_update(of=LoginCode)
+            )
+        ).first()
+        if pair and normalize_phone(pair.Worker.phone) == phone:
+            pair.LoginCode.digest = code_hash(challenge, code, pair.Worker, "flash_call")
+
+
 @router.post("/request")
 async def request_code(data: Phone, tasks: BackgroundTasks, request: Request):
+    method = data.method
+    if method not in auth_config().methods:
+        raise HTTPException(403)
     await check_rate(request, "request", 20)
-    if not TOKEN:
+    if method == "telegram" and not TOKEN:
         raise HTTPException(503)
     challenge = secrets.token_urlsafe(24)
     reply = {"challenge": challenge}
     phone = normalize_phone(data.phone)
+    if method in CALLS:
+        if not phone or not phone.startswith("79"):
+            raise HTTPException(422)
+        await check_rate(request, "calls", 5, subject=phone, minutes=60)
     now = int(time.time())
     async with async_session.begin() as db:
-        row = await unique_worker(db, phone)
-        if not row:
-            return reply
-        worker = await login_worker(db, row.id)
-        if not worker or normalize_phone(worker.phone) != phone or worker.chat_id != row.chat_id:
+        row = await unique_worker(db, phone, method)
+        worker = await login_worker(db, row.id, method) if row else None
+        if not worker or normalize_phone(worker.phone) != phone:
+            if method == "call_check":
+                raise HTTPException(409)
             return reply
         old = await db.get(LoginCode, worker.id, with_for_update=True)
         if old and old.issued > now - 60:
+            if method == "call_check":
+                raise HTTPException(409)
             return reply
-        code = f"{secrets.randbelow(1000000):06d}"
         record = old or LoginCode(worker_id=worker.id)
         record.challenge = challenge
-        record.digest = code_hash(challenge, code, worker)
+        record.method = method
+        record.reference = None
+        record.digest = ""
         record.issued = now
-        record.attempts = 5
+        record.attempts = 5 if method == "telegram" else 3
         db.add(record)
-        tasks.add_task(deliver, row.chat_id, code)
+        if method == "telegram":
+            code = f"{secrets.randbelow(1000000):06d}"
+            record.digest = code_hash(challenge, code, worker, method)
+            tasks.add_task(deliver, worker.chat_id, code)
+    if method in CALLS:
+        await check_rate(request, "call_budget", 100, subject="clinic", minutes=1440)
+    if method == "flash_call":
+        tasks.add_task(flash_delivery, phone, request.client.host if request.client else "", challenge)
+    if method == "call_check":
+        try:
+            ref, number = await calls().start(phone)
+        except CallUnavailableError:
+            raise HTTPException(503) from None
+        async with async_session.begin() as db:
+            record = await db.scalar(select(LoginCode).where(LoginCode.challenge == challenge).with_for_update())
+            if not record:
+                raise HTTPException(409)
+            record.reference = ref
+            record.digest = code_hash(challenge, ref, await db.get(Worker, record.worker_id), method)
+        reply["number"] = number
     return reply
+
+
+async def complete(challenge, response, *, code=None, reference=None):
+    now = int(time.time())
+    async with async_session.begin() as db:
+        row = (
+            await db.execute(select(LoginCode.worker_id, LoginCode.method).where(LoginCode.challenge == challenge))
+        ).first()
+        if not row or row.method not in auth_config().methods or (row.method == "telegram" and not TOKEN):
+            raise HTTPException(401)
+        worker = await login_worker(db, row.worker_id, row.method)
+        if not worker:
+            raise HTTPException(401)
+        record = await db.get(LoginCode, worker.id, with_for_update=True)
+        if not record or record.challenge != challenge or record.attempts <= 0 or record.issued <= now - 300:
+            raise HTTPException(401)
+        if record.method == "call_check":
+            if not reference or record.reference != reference:
+                raise HTTPException(401)
+        elif not code or not record.digest:
+            raise HTTPException(401)
+        record.attempts -= 1
+        if hmac.compare_digest(record.digest, code_hash(challenge, reference or code, worker, record.method)):
+            identity = await login_identity(db, worker, record.method)
+            if not identity:
+                raise HTTPException(401)
+            record.attempts = 0
+            issue_session(db, response, identity)
+            return {"name": worker.full_name}
+    raise HTTPException(401)
 
 
 @router.post("/verify")
 async def verify(data: Verification, response: Response, request: Request):
     await check_rate(request, "verify", 60)
-    now = int(time.time())
-    async with async_session.begin() as db:
-        worker_id = await db.scalar(select(LoginCode.worker_id).where(LoginCode.challenge == data.challenge))
-        worker = await login_worker(db, worker_id) if worker_id else None
-        if not TOKEN or not worker:
-            raise HTTPException(401)
-        record = await db.get(LoginCode, worker_id, with_for_update=True)
-        if not record or record.challenge != data.challenge or record.attempts <= 0 or record.issued <= now - 300:
-            raise HTTPException(401)
-        record.attempts -= 1
-        if hmac.compare_digest(record.digest, code_hash(data.challenge, data.code, worker)):
-            identity = await telegram_identity(db, worker)
-            if not identity:
-                raise HTTPException(401)
-            record.attempts = 0
-            token = secrets.token_urlsafe(32)
-            db.add(WebSession(digest=session_hash(token), identity_id=identity.id, expires=now + LIFETIME))
-            response.set_cookie(COOKIE, token, max_age=LIFETIME, secure=True, httponly=True, samesite="strict")
-            return {"name": worker.full_name}
-    # Commit the failed attempt before returning an error.
-    raise HTTPException(401)
+    return await complete(data.challenge, response, code=data.code)
+
+
+@router.post("/call-status")
+async def call_status(data: Challenge, response: Response, request: Request):
+    if "call_check" not in auth_config().methods:
+        raise HTTPException(403)
+    await check_rate(request, "poll", 120)
+    await check_rate(request, "poll_one", 20, subject=data.challenge)
+    async with async_session() as db:
+        ref = await db.scalar(
+            select(LoginCode.reference).where(
+                LoginCode.challenge == data.challenge,
+                LoginCode.method == "call_check",
+                LoginCode.attempts > 0,
+                LoginCode.issued > int(time.time()) - 300,
+            )
+        )
+    if not ref:
+        raise HTTPException(401)
+    try:
+        status = await calls().status(ref)
+    except CallUnavailableError:
+        raise HTTPException(503) from None
+    if status == "expired":
+        raise HTTPException(401)
+    if status == "confirmed":
+        await complete(data.challenge, response, reference=ref)
+    return {"status": status}
 
 
 async def current_employee(request: Request):
