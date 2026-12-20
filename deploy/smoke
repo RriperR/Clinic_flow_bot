@@ -102,14 +102,17 @@ async def verify():
     web_auth.calls = lambda: provider
     async with async_session.begin() as db:
         worker = await db.get(Worker, 1)
+        worker.is_active = True
         worker.phone = "79000000011"
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app),
         base_url="https://clinic.test/api/auth/", headers={"X-Clinic-Flow":"1"}) as client:
         attempt = await client.post("request", json={"phone":"79000000011","method":"call_check"})
         attempt.raise_for_status()
         result = await client.post("call-status", json={"challenge":attempt.json()["challenge"]})
+        result.raise_for_status()
         assert result.json()["status"] == "confirmed"
         opts = await client.post("passkeys/register/options")
+        opts.raise_for_status()
         assert opts.json()["rp"]["id"] == "clinic.test"
         async with async_session.begin() as db:
             (await db.get(Worker,1)).is_active = False
