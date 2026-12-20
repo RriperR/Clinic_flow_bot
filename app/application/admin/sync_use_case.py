@@ -17,20 +17,28 @@ from app.logger import setup_logger
 logger = setup_logger("bot", "bot.log")
 
 
-def parse_schedule(rows: list[list[str]]) -> list[ShiftImportRow]:
+def parse_schedule(rows: list[list[str]], skipped: list[date | None] | None = None) -> list[ShiftImportRow]:
+    if skipped is None:
+        skipped = []
     schedule: list[ShiftImportRow] = []
-    for number, row in enumerate(rows, start=2):
+    for row in rows:
         fields = [cell.strip() for cell in row[1:7]]
         if not any(fields):
             continue
         code, day, doctor, planned, speciality, cabinet = (fields + [""] * 6)[:6]
         slot = {"1": "morning", "2": "evening"}.get(code)
-        if not slot or not doctor or any(cell.startswith("#") for cell in fields):
-            raise ValueError(f"Ошибка расписания в строке {number}")
         try:
             shift_date = parse_shift_date(day)
-        except ValueError as exc:
-            raise ValueError(f"Ошибка даты в строке {number}") from exc
+        except ValueError:
+            skipped.append(None)
+            continue
+        aliases = [cell.strip().casefold() for cell in row[7:9]]
+        missing_alias = aliases and (
+            aliases[0] in ("", "n") or (planned.strip("-") and (len(aliases) < 2 or aliases[1] in ("", "n")))
+        )
+        if not slot or not doctor or missing_alias or any(cell.startswith("#") for cell in fields + aliases):
+            skipped.append(shift_date)
+            continue
         schedule.append(
             ShiftImportRow(
                 doctor_name=doctor,
@@ -146,8 +154,11 @@ class AdminSyncService:
         self._log_job_event("sync_shifts", "start")
         try:
             rows = await asyncio.to_thread(self.gateway.read_shifts)
-            schedule = parse_schedule(rows)
-            count = await self.shifts.sync_schedule(schedule)
+            skipped: list[date | None] = []
+            schedule = parse_schedule(rows, skipped)
+            if skipped:
+                logger.warning("Skipped invalid schedule rows: %d", len(skipped))
+            count = await self.shifts.sync_schedule(schedule, protected_dates=set(skipped))
             self._log_job_event("sync_shifts", "ok", f"rows={count}")
             return count
         except Exception as exc:

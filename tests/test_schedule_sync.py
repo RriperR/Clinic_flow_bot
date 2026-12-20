@@ -69,3 +69,20 @@ async def test_sync_schedule(monkeypatch):
         await repo.sync_schedule([first] * 30)
         assert len((await db.scalars(select(Shift))).all()) == 7
     await engine.dispose()
+
+
+async def test_incomplete_date_preserves_previous_slots():
+    engine = create_async_engine("sqlite+aiosqlite://")
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+    day = datetime.now().date() + timedelta(days=1)
+    async with async_sessionmaker(engine)() as db:
+        repo = SqlAlchemyShiftRepository(db)
+        first = ShiftImportRow("А", day, "morning", None, "", "1")
+        other = ShiftImportRow("Б", day, "evening", None, "", "2")
+        await repo.sync_schedule([first])
+        await repo.sync_schedule([other], protected_dates={day})
+        assert set(await db.scalars(select(Shift.doctor_name))) == {"А", "Б"}
+        await repo.sync_schedule([other])
+        assert list(await db.scalars(select(Shift.doctor_name))) == ["Б"]
+    await engine.dispose()

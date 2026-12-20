@@ -44,7 +44,7 @@ async def test_import_identity(db):
     assert await repo.sync_schedule([row]) == 1
     await db.commit()
     assert await repo.sync_schedule([row]) == 1
-    assert await repo.sync_schedule([row, replace(row, doctor_alias="???")]) == 0
+    assert await repo.sync_schedule([row, replace(row, doctor_alias="???")]) == 1
     assert await db.scalar(select(ScheduleIssue))
     shift = (await db.scalars(select(Shift))).one()
     assert shift.plan.doctor.worker_id == 1

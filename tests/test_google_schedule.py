@@ -1,7 +1,7 @@
 from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
-from app.application.admin.sync_use_case import AdminSyncService
+from app.application.admin.sync_use_case import AdminSyncService, parse_schedule
 from app.config import SheetsSettings
 from app.infrastructure.sheets.gateway import schedule_rows, SHEETS, SheetsGateway
 
@@ -71,7 +71,7 @@ def test_no_fallback(monkeypatch):
 )
 def test_invalid_source(rows):
     with pytest.raises(ValueError):
-        schedule_rows(rows)
+        parse_schedule(schedule_rows(rows))
 
 
 @pytest.mark.parametrize(
@@ -106,3 +106,16 @@ def test_readonly_check(capsys):
     output = capsys.readouterr().out
     assert "2030-12-20" in output and "Док" not in output
     assert len(gateway.method_calls) == 1
+
+
+async def test_partial_day():
+    from datetime import date
+
+    bad = ROW.copy()
+    bad[4] = "#N/A"
+    source, repo = Mock(), AsyncMock()
+    source.read_shifts.return_value = schedule_rows([HEADER, bad, ROW, ROW[:7] + ["#REF!", "Асс"]])
+    await AdminSyncService(source, Mock(), Mock(), Mock(), Mock(), repo).sync_shifts()
+    call = repo.sync_schedule.await_args
+    assert len(call.args[0]) == 1
+    assert call.kwargs["protected_dates"] == {date(2030, 12, 20)}

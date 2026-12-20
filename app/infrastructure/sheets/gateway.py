@@ -23,19 +23,14 @@ def schedule_rows(rows):
     if not rows or [v.strip().casefold() for v in rows[0][7:9]] != ["врач (имя)", "ассистент (имя)"]:
         raise ValueError("Проверьте заголовки H и I в исходном графике")
     result = []
-    for number, raw in enumerate(rows[1:], 2):
+    for raw in rows[1:]:
         row = [str(v).strip() for v in (list(raw) + [""] * 9)[:9]]
         # Empty chairs still have date, slot, room and sometimes lookup errors in D:F.
-        if not row[7] or row[7].casefold() == "n":
-            if row[8].casefold() not in ("", "n") or (row[3] and not row[3].startswith("#") and row[3].strip("-")):
-                raise ValueError(f"Нет имени врача в строке {number}")
+        vacant = row[8].casefold() in ("", "n")
+        if row[7].casefold() in ("", "n") and vacant and (not row[3].strip("-") or row[3] in ("#N/A", "#Н/Д")):
             continue
-        if row[8].casefold() in ("", "n"):
-            if row[4].strip("-") and row[4] not in ("#N/A", "#Н/Д"):
-                raise ValueError(f"Нет имени ассистента в строке {number}")
+        if vacant and (not row[4].strip("-") or row[4] in ("#N/A", "#Н/Д")):
             row[4] = row[8] = ""
-        if row[7].startswith("#") or row[8].startswith("#"):
-            raise ValueError(f"Ошибка формулы в строке {number}")
         result.append(row)
     if not result:
         raise ValueError("Пустой график")

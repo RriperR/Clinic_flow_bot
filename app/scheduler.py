@@ -34,9 +34,12 @@ def create_scheduler(settings, sync):
 def check_schedule(gateway):
     if not gateway.settings.schedule_table:
         raise SystemExit("Укажите GOOGLE_SCHEDULE_SPREADSHEET_ID")
-    rows = parse_schedule(gateway.read_shifts())
+    skipped = []
+    rows = parse_schedule(gateway.read_shifts(), skipped)
     dates = {row.date for row in rows}
-    print(f"Прочитано смен: {len(rows)}, дат: {len(dates)}, период: {min(dates)} — {max(dates)}")
+    print(
+        f"Смен: {len(rows)}, пропущено: {len(skipped)}, дат: {len(dates)}, период: {min(dates)} — {max(dates)}"
+    )
 
 
 async def run():

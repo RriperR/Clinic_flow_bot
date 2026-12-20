@@ -42,7 +42,7 @@ export function Directory({ admin }: {admin: boolean}) {
     <h1>Сотрудники</h1>
     {admin && issues.length>0 && <section className="summary" role="alert">
       <strong>Проверьте импорт расписания</strong>
-      <p>План на указанные даты не обновлён. Проверьте имена и дождитесь повторного импорта.</p>
+      <p>Некоторые смены пропущены. Проверьте имена и дождитесь повторного импорта.</p>
       {issues.map((s,i)=><p key={i}>{s}</p>)}
     </section>}
     {person ? <>

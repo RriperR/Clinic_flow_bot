@@ -98,7 +98,7 @@ async def resolve_schedule(db, records, now):
 
     eligible = [r for r in records if future_slot(r.date, r.type, now)]
     if not eligible:
-        return []
+        return [], set()
     aliases = {alias.key: (a, w) for a, alias, w in await roster(db) if alias and w.is_active}
     await db.execute(delete(ScheduleIssue).where(ScheduleIssue.day.in_({r.date for r in eligible})))
     resolved = []
@@ -132,4 +132,4 @@ async def resolve_schedule(db, records, now):
                 speciality=r.speciality or doctor.speciality,
             )
         )
-    return [r for r in resolved if r.date not in rejected]
+    return resolved, rejected

@@ -389,7 +389,9 @@ class SqlAlchemyShiftRepository(ShiftRepository):
             if owns:
                 await session.commit()
 
-    async def sync_schedule(self, records: list[ShiftImportRow]) -> int:
+    async def sync_schedule(
+        self, records: list[ShiftImportRow], *, protected_dates: set[date_cls | None] | None = None
+    ) -> int:
         """Reconcile unstarted slots only on dates represented in the snapshot."""
         if not records:
             raise ValueError("Empty schedule")
@@ -398,7 +400,10 @@ class SqlAlchemyShiftRepository(ShiftRepository):
                 await session.execute(text("SELECT pg_advisory_xact_lock(4819021)"))
             now = datetime.now()
             may_be_truncated = len(records) == 30
-            records = await resolve_schedule(session, records, now)
+            records, unresolved = await resolve_schedule(session, records, now)
+            # Missing rows cannot prove deletion when part of a snapshot was rejected.
+            incomplete = unresolved.union(protected_dates or ())
+            may_be_truncated = may_be_truncated or None in incomplete
             dates = {row.date for row in records}
             if not dates:
                 if owns:
@@ -423,7 +428,8 @@ class SqlAlchemyShiftRepository(ShiftRepository):
                 )
                 if record in pending:
                     del pending[record]
-                elif not may_be_truncated and shift.from_schedule and shift.assistant_id is None:
+                elif (not may_be_truncated and shift.date not in incomplete
+                      and shift.from_schedule and shift.assistant_id is None):
                     await session.delete(shift)
             for row in pending:
                 session.add(ShiftModel(
