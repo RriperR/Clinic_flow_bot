@@ -1,0 +1,128 @@
+#!/usr/bin/env bash
+# Read a trusted PostgreSQL custom dump via stdin. Never use the configured database.
+set -euo pipefail
+umask 077
+cd "$(dirname "$0")/.."
+image=${CLINIC_IMAGE:-clinic-flow:$(git rev-parse --short=12 HEAD)}
+docker image inspect "$image" >/dev/null
+name=clinic_rehearsal_$(openssl rand -hex 8)
+password=$(openssl rand -hex 24)
+docker network create --internal "$name" >/dev/null
+cleanup() {
+  docker rm -fv "$name" >/dev/null 2>&1 || true
+  docker network rm "$name" >/dev/null
+}
+trap cleanup EXIT
+docker run --pull never --name "$name" --network "$name" --network-alias db --log-driver none \
+  --tmpfs /var/lib/postgresql/data:rw,size=768m -d -e POSTGRES_PASSWORD="$password" postgres:16 >/dev/null
+for _ in {1..60}; do
+  if docker exec "$name" pg_isready -h 127.0.0.1 -U postgres >/dev/null; then break; fi
+  sleep 1
+done
+# pg_restore errors can include the contents of a row. Do not copy them into logs.
+docker exec -i "$name" pg_restore -U postgres -d postgres --single-transaction --no-owner --no-acl 2>/dev/null || {
+  echo 'Could not restore the legacy dump into the isolated PostgreSQL instance.' >&2
+  exit 1
+}
+sql() {
+  docker exec -i "$name" psql -X -q -v ON_ERROR_STOP=1 -U postgres -d postgres
+}
+sql <<'SQL'
+DO $$ BEGIN
+  IF (SELECT version_num FROM alembic_version) IS DISTINCT FROM '0003_shift_unique_index'
+    THEN RAISE EXCEPTION 'Expected the legacy 0003 revision'; END IF;
+END $$;
+CREATE SCHEMA before_pwa;
+SELECT format('CREATE TABLE before_pwa.%I AS TABLE public.%I',tablename,tablename)
+FROM pg_tables WHERE schemaname='public' AND tablename <> 'alembic_version' \gexec
+SQL
+app_image() {
+  docker run --rm -i --pull never --network "$name" --log-driver none \
+    -e DB_HOST=db -e DB_NAME=postgres -e DB_USER=postgres -e DB_PASSWORD="$password" "$image" "$@"
+}
+migrate() {
+  app_image alembic "$@"
+}
+compare() {
+  sql <<'SQL'
+DO $$
+DECLARE
+  t text;
+  cols text;
+  n bigint;
+  total bigint := 0;
+  changed boolean;
+BEGIN
+  FOR t IN SELECT tablename FROM pg_tables WHERE schemaname='before_pwa' ORDER BY tablename LOOP
+    SELECT string_agg(quote_ident(column_name), ', ' ORDER BY ordinal_position) INTO cols
+      FROM information_schema.columns WHERE table_schema='before_pwa' AND table_name=t;
+    EXECUTE format('SELECT count(*) FROM before_pwa.%I', t) INTO n;
+    EXECUTE format('SELECT EXISTS (
+      (TABLE before_pwa.%1$I EXCEPT ALL SELECT %2$s FROM public.%1$I)
+      UNION ALL
+      (SELECT %2$s FROM public.%1$I EXCEPT ALL TABLE before_pwa.%1$I))', t, cols) INTO changed;
+    IF changed THEN RAISE EXCEPTION 'Legacy data mismatch in %', t; END IF;
+    RAISE NOTICE '%: % rows unchanged', t, n;
+    total := total+n;
+  END LOOP;
+  RAISE NOTICE 'Total unchanged rows: %', total;
+END $$;
+SQL
+}
+migrate upgrade 0004_pwa
+compare
+migrate upgrade head
+compare
+migrate check
+sql <<'SQL'
+SELECT version_num FROM alembic_version;
+SELECT count(*) AS missing_branch FROM shifts WHERE branch_id IS DISTINCT FROM 1;
+SELECT count(*) AS historical_shifts_marked_for_import FROM shifts WHERE date < CURRENT_DATE AND from_schedule;
+SELECT count(*) AS active_workers, count(*) FILTER (WHERE phone IS NULL OR btrim(phone)='') AS missing_phone,
+       count(*) FILTER (WHERE chat_id IS NULL OR btrim(chat_id)='') AS missing_chat
+FROM workers WHERE is_active;
+SELECT count(*) AS positions_after_upgrade FROM appointments;
+SQL
+# Run the real phone matching rules, without delivering codes or creating sessions.
+app_image python - <<'PY'
+import asyncio
+from sqlalchemy import select
+from app.application.registration.phone import normalize_phone
+from app.infrastructure.db.auth import unique_worker
+from app.infrastructure.db.models import AdminUser, Worker, async_session
+
+async def audit():
+    async with async_session() as db:
+        workers = (await db.scalars(select(Worker).where(Worker.is_active.is_(True)))).all()
+        admins = set(await db.scalars(select(AdminUser.chat_id)))
+        for method in ("telegram", "flash_call"):
+            ready = []
+            for worker in workers:
+                phone = normalize_phone(worker.phone)
+                if not phone or (method == "flash_call" and not phone.startswith("79")):
+                    continue
+                match = await unique_worker(db, phone, method)
+                if match and match.id == worker.id:
+                    ready.append(worker)
+            print(method, "eligible:", len(ready), "including DB admins:", sum(w.chat_id in admins for w in ready))
+asyncio.run(audit())
+PY
+sql <<'SQL'
+DO $$
+DECLARE
+  t text;
+  seq regclass;
+  candidate bigint;
+  highest bigint;
+BEGIN
+  FOR t IN SELECT tablename FROM pg_tables WHERE schemaname='before_pwa' ORDER BY tablename LOOP
+    seq := pg_get_serial_sequence(format('public.%I',t),'id');
+    IF seq IS NULL THEN CONTINUE; END IF;
+    EXECUTE format('SELECT last_value + is_called::int FROM %s',seq) INTO candidate;
+    EXECUTE format('SELECT max(id) FROM public.%I',t) INTO highest;
+    IF candidate <= highest THEN
+      RAISE WARNING 'Check sequence before using generated IDs in %',t;
+    END IF;
+  END LOOP;
+END $$;
+SQL
