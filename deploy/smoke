@@ -23,6 +23,7 @@ trap cleanup EXIT
 docker volume create "$PGDATA_VOLUME"
 deploy/clinic check
 deploy/clinic up -d --wait --wait-timeout 120 web scheduler
+deploy/clinic exec -T web alembic check
 curl --fail --silent --show-error "http://127.0.0.1:$WEB_PORT/api/health"
 test "$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$WEB_PORT/api/demo")" = 404
 deploy/clinic exec -T web sh -ec 'echo example > uploads/test'
