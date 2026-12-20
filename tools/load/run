@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+# No network, host ports, secrets, production data or persistent volumes.
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+bench="$PWD/tools/load"
+image="${LOAD_IMAGE:-clinic-flow:$(git rev-parse --short=12 HEAD)}"
+docker image inspect "$image" >/dev/null 2>&1 || docker build --quiet --target production -t "$image" .
+db="clinic-load-$$-db"
+app="clinic-load-$$-app"
+cleanup() {
+  docker rm -fv "$app" "$db" >/dev/null 2>&1 || true
+}
+trap cleanup EXIT
+docker run -d --name "$db" --network none --cpuset-cpus=0 --memory=160m --memory-swap=160m \
+  -e POSTGRES_DB=load -e POSTGRES_HOST_AUTH_METHOD=trust -e TZ=Europe/Moscow postgres:16 >/dev/null
+for _ in {1..30}; do
+  if docker exec "$db" pg_isready -h 127.0.0.1 -U postgres -d load >/dev/null; then break; fi
+  sleep 1
+done
+local_net=(--network "container:$db" -v "$bench:/bench:ro" -v "$PWD/app:/code/app:ro" -v "$PWD/migrations:/code/migrations:ro")
+settings=(-e DB_HOST=127.0.0.1 -e DB_USER=postgres -e DB_NAME=load -e APP_ENV=production)
+docker run --rm "${local_net[@]}" "${settings[@]}" "$image" alembic upgrade head
+sql() { docker exec -i "$db" psql -X -v ON_ERROR_STOP=1 -At -U postgres -d load "$@"; }
+sql < "$bench/seed.sql"
+docker run -d --name "$app" "${local_net[@]}" "${settings[@]}" --cpuset-cpus=0 --memory="${APP_MIB:-440}m" --memory-swap="${APP_MIB:-440}m" \
+  -e BOT_TOKEN=111111111:offline-test-only "$image" sh -ec '
+  python -m app.scheduler &
+  python /bench/stack.py bot &
+  exec python /bench/stack.py web' >/dev/null
+for _ in {1..45}; do
+  if docker logs "$app" 2>&1 | grep -q 'Bot ready' && docker logs "$app" 2>&1 | grep -q 'Uvicorn running'; then break; fi
+  sleep 1
+done
+docker logs "$app" 2>&1 | tail -10
+docker logs "$app" 2>&1 | grep -q 'Bot ready'
+docker exec -d "$app" sh -ec 'python /bench/sample.py >/tmp/stats'
+docker exec -d "$db" sh -ec 'cd /sys/fs/cgroup; while true; do
+  echo "$(date +%s%3N) $(($(cat memory.current)-$(grep "^inactive_file " memory.stat|cut -d" " -f2))) $(head -1 cpu.stat|cut -d" " -f2)"
+  sleep 0.25
+done >/tmp/stats'
+docker exec -d "$app" sh -ec 'while sleep 30; do python -m app.operations && echo ok >> /tmp/probes; done'
+result=0
+docker run --rm "${local_net[@]}" --cpuset-cpus=1 "$image" python /bench/drive.py || result=$?
+docker logs "$app" 2>&1 | grep -E 'Error:|Traceback|Exception:' | sort | uniq -c | head -10 || true
+docker inspect --format 'OOM killed={{.State.OOMKilled}} exit={{.State.ExitCode}}' "$app"
+sql -c 'select count(*) as winners from shifts where id between 7000 and 7002 and assistant_id is not null' \
+    -c 'select count(*) from move_photos' -c 'select count(*) from article_files'
+for container in "$app" "$db"; do
+  echo "$container"
+  docker exec "$container" sh -ec 'cat /sys/fs/cgroup/memory.events; cat /sys/fs/cgroup/memory.peak; cat /tmp/stats' |
+    awk 'NF != 3 {print; next} {if (!start) {start=$1;cpu=$3}; if ($2>peak) peak=$2;
+       if (t && $1>t && ($3-u)/($1-t)>max) max=($3-u)/($1-t); t=$1; u=$3}
+       END {if(t>start) printf "peak working %.1f MiB, mean CPU %.1f%%, max CPU %.1f%%\n",peak/1048576,(u-cpu)/(t-start)/10,max/10}'
+done
+test "$(sql -c 'select count(*) from shifts where id between 7000 and 7002 and assistant_id is not null')" = 3
+test "$(sql -c 'select count(*) from move_photos')" = 85
+test "$(sql -c 'select count(*) from article_files')" = 3
+docker exec "$app" sh -ec 'test "$(wc -l </tmp/probes)" -ge 2; grep -q "^oom_kill 0$" /sys/fs/cgroup/memory.events'
+docker exec "$app" python -m app.check_uploads
+exit "$result"

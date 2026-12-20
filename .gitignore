@@ -5,6 +5,7 @@ __pycache__/
 .ruff_cache/
 .pytest_cache/
 *.sql
+!tools/load/seed.sql
 *.env
 *.json
 .env
