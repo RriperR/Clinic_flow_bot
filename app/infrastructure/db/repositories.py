@@ -437,7 +437,7 @@ class SqlAlchemyShiftRepository(ShiftRepository):
                     scheduled_assistant_name=row.scheduled_assistant_name,
                     speciality=row.speciality, cabinet=row.cabinet, manual=False, from_schedule=True,
                     plan=ShiftPlan(doctor_position=row.doctor_position, assistant_position=row.assistant_position)
-                    if row.doctor_position else None,
+                    if row.doctor_position or (row.sterilization and row.assistant_position) else None,
                 ))
             if owns:
                 await session.commit()

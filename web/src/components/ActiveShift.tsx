@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { api, type ActiveSlot } from '../api'
+import { api, ApiError, type ActiveSlot } from '../api'
 
 export function ActiveShift({ refresh }: { refresh: () => Promise<unknown> }) {
   const [data, setData] = useState<ActiveSlot>()
@@ -23,7 +23,14 @@ export function ActiveShift({ refresh }: { refresh: () => Promise<unknown> }) {
     if (!data || busy || !confirm(question)) return
     setBusy(true)
     try {
-      await api.changeSlot({ day:data.day, slot:data.slot, action, target, position_id:action==='manual'||action==='create'?target:undefined })
+      const selection={day:data.day,slot:data.slot,action,target,position_id:action==='manual'||action==='create'?target:undefined}
+      try {
+        await api.changeSlot(selection)
+      } catch (e) {
+        if (!(e instanceof ApiError) || e.status!==412 || action!=='manual') throw e
+        if (!confirm('У этого врача уже есть другой ассистент. Создать дополнительную смену?')) return
+        await api.changeSlot({...selection,extra_confirmed:true})
+      }
       setMessage('Изменения сохранены')
     } catch {
       setMessage('Не удалось изменить смену. Проверьте актуальное расписание.')
@@ -39,11 +46,11 @@ export function ActiveShift({ refresh }: { refresh: () => Promise<unknown> }) {
     {data && !data.slot && <p>Сейчас нет активной смены.</p>}
     {data?.slot && <>
       {data.assistant && (data.current ? <>
-        <p>Вы записаны к врачу {data.current.name}</p>
+        <p>Ваша смена · {data.current.name}</p>
         <button className="logout" disabled={busy}
           onClick={() => change('cancel',data.current!.id,'Отменить вашу запись на текущую смену?')}>Отменить запись</button>
       </> : <>
-        <p>Выберите врача по расписанию</p>
+        <p>Выберите смену по расписанию</p>
         {data.free.map(item => <button key={item.shift_id} className="choice" disabled={busy}
           onClick={() => change('take',item.shift_id,'Выбрать смену — '+item.label+'?')}>{item.label}</button>)}
         {!data.free.length && <p>Свободных мест нет.</p>}

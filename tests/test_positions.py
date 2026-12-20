@@ -90,6 +90,12 @@ async def test_manual_positions(db):
     row = (await db.scalars(select(Shift))).one()
     assert row.plan.doctor_position == target and row.speciality == "Б"
     assert row.assistant_id == 2 and not row.manual
+    with pytest.raises(HTTPException) as exc:
+        await choose(db, await db.get(Worker, 3), data, day, "morning")
+    assert exc.value.status_code == 412
+    data.extra_confirmed = True
+    await choose(db, await db.get(Worker, 3), data, day, "morning")
+    assert set(await db.scalars(select(Shift.assistant_id))) == {2, 3}
 
 
 def test_doctor_choice_labels():
@@ -102,3 +108,26 @@ def test_doctor_choice_labels():
     twin = (3, "Иванов Иван", "Хирургия", "Иван М.")
     assert choice_labels([single, twin])[3] == "Иванов Иван · Иван М."
     assert choice_labels([single, (4, *single[1:])])[4] == "Иванов Иван · №4"
+
+
+async def test_sterilization_plan(db):
+    from datetime import date, timedelta
+
+    from app.domain.shifts.value_objects import ShiftImportRow
+    from app.infrastructure.db.models import Shift
+    from app.infrastructure.db.reports import report_details
+    from app.infrastructure.db.repositories import SqlAlchemyShiftRepository
+    from app.staff import upcoming
+    from sqlalchemy import select
+
+    day = date.today() + timedelta(days=1)
+    row = ShiftImportRow("Стерилизационная", day, "morning", "А", "Стерилизация", "Ст.1", "Ст", "2")
+    repo = SqlAlchemyShiftRepository(db)
+    for _ in range(2):
+        assert await repo.sync_schedule([row]) == 1
+    shift = (await db.scalars(select(Shift))).one()
+    assert shift.plan.doctor_id is None and shift.plan.assistant.worker_id == 2
+    assert (await upcoming(db, await db.get(Worker, 2), ["assistant"]))[0]["status"] == "planned"
+    assert await repo.add_by_id(3, "Тёзка", shift.id)
+    assert (await report_details(db, 2, day, day))[0]["metrics"] == ["given"]
+    assert (await report_details(db, 3, day, day))[0]["doctor_id"] is None

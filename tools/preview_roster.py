@@ -54,7 +54,7 @@ def assignments(rows, by_alias, now):
             continue
         doc = by_alias.get(key(row.doctor_alias))
         assistant = by_alias.get(key(row.assistant_alias))
-        if doc is None or (row.assistant_alias and assistant is None) or doc == assistant:
+        if (not row.sterilization and (doc is None or doc == assistant)) or (row.assistant_alias and assistant is None):
             continue
         yield row, doc, assistant
 
@@ -80,10 +80,11 @@ async def populate():
     plans = [
         (r, d, a)
         for r, d, a in assignments(rows, by_alias, datetime.now())
-        if slots[key(r.doctor_alias)] == "doctor" and (not a or slots[key(r.assistant_alias)] == "assistant")
+        if (r.sterilization or slots[key(r.doctor_alias)] == "doctor")
+        and (not a or slots[key(r.assistant_alias)] == "assistant")
     ]
     roles = {k: {j.role for _, j in v} for k, v in groups.items()}
-    candidates = [(r, d, a) for r, d, a in plans if a and roles[d] == {"doctor"} and roles[a] == {"assistant"}]
+    candidates = [(r, d, a) for r, d, a in plans if d and a and roles[d] == {"doctor"} and roles[a] == {"assistant"}]
     _, doc, assistant = min(candidates, key=lambda x: (x[0].date, x[0].type != "morning"))
     previews = {doc: -304, assistant: -303}
     async with async_session.begin() as db:
@@ -117,18 +118,20 @@ async def populate():
             db.add(LoginIdentity(account_id=account.id, provider="demo", subject=str(wid), phone=worker.phone))
         positions = {alias.key: (a, w) for a, alias, w in await roster(db) if alias}
         for row, _, planned in plans:
-            doctor, w = positions[key(row.doctor_alias)]
+            doctor, w = (None, None) if row.sterilization else positions[key(row.doctor_alias)]
             a, other = positions[key(row.assistant_alias)] if planned else (None, None)
             db.add(
                 Shift(
                     date=row.date,
                     type=row.type,
-                    doctor_name=w.full_name,
+                    doctor_name=w.full_name if w else "Стерилизационная",
                     scheduled_assistant_name=other.full_name if other else None,
                     speciality=row.speciality,
                     cabinet=row.cabinet,
                     from_schedule=True,
-                    plan=ShiftPlan(doctor_position=doctor.id, assistant_position=a.id if a else None),
+                    plan=ShiftPlan(
+                        doctor_position=doctor.id if doctor else None, assistant_position=a.id if a else None
+                    ),
                 )
             )
     print("workers", len(groups), "positions", len(positions), "plans", len(plans), "invalid", len(skipped))

@@ -110,11 +110,13 @@ async def resolve_schedule(db, records, now):
         doctor, doc = aliases.get(key(r.doctor_alias), (None, None))
         assistant, worker = aliases.get(key(r.assistant_alias), (None, None))
         problem = None
-        if not doctor or doctor.role != Position.DOCTOR:
+        if not r.sterilization and (not doctor or doctor.role != Position.DOCTOR):
             problem = f"Врач · {r.doctor_alias or 'нет имени'}"
         elif not r.assistant_alias and r.scheduled_assistant_name:
             problem = "Пропущено имя ассистента"
-        elif r.assistant_alias and (not assistant or assistant.role == Position.DOCTOR or worker.id == doc.id):
+        elif r.assistant_alias and (
+            not assistant or assistant.role == Position.DOCTOR or (not r.sterilization and worker.id == doc.id)
+        ):
             problem = f"Ассистент · {r.assistant_alias}"
         if problem:
             rejected.add(r.date)
@@ -125,9 +127,9 @@ async def resolve_schedule(db, records, now):
                 r,
                 doctor_alias=None,
                 assistant_alias=None,
-                doctor_position=doctor.id,
+                doctor_position=None if r.sterilization else doctor.id,
                 assistant_position=assistant.id if assistant else None,
-                doctor_name=doc.full_name,
+                doctor_name="Стерилизационная" if r.sterilization else doc.full_name,
                 scheduled_assistant_name=worker.full_name if worker else None,
                 speciality=r.speciality or doctor.speciality,
             )

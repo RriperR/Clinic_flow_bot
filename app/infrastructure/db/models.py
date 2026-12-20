@@ -293,10 +293,14 @@ class SheetAlias(Base):
 class ShiftPlan(Base):
     __tablename__ = "shift_plans"
     shift_id: Mapped[int] = mapped_column(ForeignKey("shifts.id", ondelete="CASCADE"), primary_key=True)
-    doctor_position: Mapped[int] = mapped_column(ForeignKey("appointments.id"))
+    doctor_position: Mapped[int | None] = mapped_column(ForeignKey("appointments.id"))
     assistant_position: Mapped[int | None] = mapped_column(ForeignKey("appointments.id"))
-    doctor: Mapped[Appointment] = relationship(foreign_keys=[doctor_position], lazy="joined")
+    doctor: Mapped[Appointment | None] = relationship(foreign_keys=[doctor_position], lazy="joined")
     assistant: Mapped[Appointment | None] = relationship(foreign_keys=[assistant_position], lazy="joined")
+
+    @property
+    def doctor_id(self) -> int | None:
+        return self.doctor.worker_id if self.doctor else None
 
 
 class ScheduleIssue(Base):

@@ -132,7 +132,7 @@ async def upcoming(db, worker, roles):
         as_doctor = bool(name and schedule_name(shift.doctor_name) == name)
         planned = bool(plan_name and schedule_name(shift.scheduled_assistant_name) == plan_name)
         if shift.plan:
-            as_doctor = Position.DOCTOR in roles and shift.plan.doctor.worker_id == worker.id
+            as_doctor = Position.DOCTOR in roles and shift.plan.doctor_id == worker.id
             planned = bool(
                 shift.plan.assistant
                 and shift.plan.assistant.worker_id == worker.id

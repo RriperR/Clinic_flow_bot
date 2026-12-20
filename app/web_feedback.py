@@ -106,8 +106,10 @@ async def candidates(db, now):
     for shift in shifts:
         if shift.type not in ends or datetime.combine(shift.date, ends[shift.type]) > now:
             continue
+        if shift.plan and shift.plan.doctor_id is None:
+            continue
         doctor = (
-            unique.get(shift.plan.doctor.worker_id) if shift.plan else doctors.get(schedule_name(shift.doctor_name))
+            unique.get(shift.plan.doctor_id) if shift.plan else doctors.get(schedule_name(shift.doctor_name))
         )
         assistant = unique.get(shift.assistant_id)
         if (

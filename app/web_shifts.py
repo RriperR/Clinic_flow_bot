@@ -30,6 +30,7 @@ class Selection(BaseModel):
     action: Literal["take", "cancel", "manual", "create", "delete"]
     target: int
     position_id: int | None = None
+    extra_confirmed: bool = False
 
 
 async def doctors(db):
@@ -89,6 +90,8 @@ async def choose(db, worker, data, day, slot):
     if matches and not manual:
         raise HTTPException(409)
     free = [r for r in matches if r.assistant_id is None]
+    if manual and matches and not free and not data.extra_confirmed:
+        raise HTTPException(412, "У врача уже есть ассистент")
     if free:
         row = min(free, key=lambda r: not (r.plan and r.plan.assistant and r.plan.assistant.worker_id == worker.id))
     else:
@@ -146,7 +149,7 @@ async def options(employee=employee_dependency):
     management = slot_labels(rows) if manager else {}
     free = []
     if assistant and not current:
-        available = [r for r in rows if r.assistant_id is None and (not r.plan or r.plan.doctor.worker_id != worker.id)]
+        available = [r for r in rows if r.assistant_id is None and (not r.plan or r.plan.doctor_id != worker.id)]
         labels = slot_labels(available)
         for row in available:
             preferred = (
@@ -180,7 +183,7 @@ async def change(data: Selection, employee=employee_dependency):
         raise HTTPException(409)
     if data.action == "take":
         row = await db.get(Shift, data.target)
-        if not row or row.branch_id != MAIN_BRANCH or (row.plan and row.plan.doctor.worker_id == worker.id):
+        if not row or row.branch_id != MAIN_BRANCH or (row.plan and row.plan.doctor_id == worker.id):
             raise HTTPException(409)
         ok = (await service.signup_by_shift_id(to_worker_entity(worker), day, slot, data.target)).success
     elif data.action in {"manual", "create"}:

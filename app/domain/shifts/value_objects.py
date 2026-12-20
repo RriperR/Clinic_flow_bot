@@ -25,6 +25,10 @@ class ShiftImportRow:
     doctor_position: int | None = None
     assistant_position: int | None = None
 
+    @property
+    def sterilization(self) -> bool:
+        return (self.speciality or "").strip().casefold() == "стерилизация"
+
 
 def format_shift_date(value: date | datetime) -> str:
     return value.strftime(SHIFT_DATE_FORMAT)
