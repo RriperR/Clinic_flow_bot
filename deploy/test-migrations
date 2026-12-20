@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+# Called only by deploy/smoke. Never downgrade the application's database.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+[[ ${COMPOSE_PROJECT_NAME:-} =~ ^clinic_test_[0-9a-f]{16}$ && ${DB_NAME:-} == smoke && ${DB_USER:-} == smoke ]]
+target="roundtrip_$(openssl rand -hex 6)"
+deploy/clinic exec -T db createdb -U smoke "$target"
+
+migrate() {
+  deploy/clinic run --rm --no-deps -T -e DB_NAME="$target" migrate sh -ec "$1"
+}
+sql() {
+  deploy/clinic exec -T db psql -X -v ON_ERROR_STOP=1 -U smoke -d "$target"
+}
+
+# A new installation, then the path back to the last release before phone login.
+migrate 'alembic upgrade head && alembic check && alembic downgrade 0004_pwa'
+sql <<'SQL'
+INSERT INTO workers (id, is_active, shifts_week, shifts_month, given_week, given_month,
+                     replacement_week, replacement_month, manual_week, manual_month)
+VALUES (1,true,0,0,0,0,0,0,0,0);
+INSERT INTO accounts (id, worker_id) VALUES (1,1);
+INSERT INTO login_identities (id,account_id,provider,subject,phone)
+VALUES (1,1,'telegram','1000001','79000000011');
+INSERT INTO web_sessions VALUES ('existing',1,9999999999);
+INSERT INTO login_codes (worker_id,challenge,digest,issued,attempts) VALUES (1,'old','test',1,5);
+SQL
+migrate 'alembic upgrade head && alembic upgrade head'
+sql <<'SQL'
+DO $$ BEGIN
+  IF (SELECT method FROM login_codes WHERE worker_id=1) IS DISTINCT FROM 'telegram'
+    THEN RAISE EXCEPTION 'legacy login method changed'; END IF;
+END $$;
+INSERT INTO login_identities (id,account_id,provider,subject,phone)
+VALUES (2,1,'passkey','sample','79000000011');
+INSERT INTO web_sessions VALUES ('new',2,9999999999);
+INSERT INTO passkeys VALUES ('test',2,'test',0);
+SQL
+migrate 'alembic downgrade 0004_pwa'
+sql <<'SQL'
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT FROM web_sessions WHERE digest='existing')
+    OR EXISTS (SELECT FROM web_sessions WHERE digest='new')
+    THEN RAISE EXCEPTION 'unexpected session state after downgrade'; END IF;
+END $$;
+SQL
+
+# The baseline constraint survives 0003 -> 0002. Also simulate a stamped DB without it.
+migrate 'alembic downgrade 0002_normalize_dates'
+sql <<'SQL'
+ALTER TABLE shifts DROP CONSTRAINT uq_shift_assistant_slot;
+SQL
+migrate 'alembic upgrade 0003_shift_unique_index && alembic downgrade 0002_normalize_dates'
+sql <<'SQL'
+DO $$ BEGIN
+  IF to_regclass('uq_shift_assistant_slot') IS NOT NULL
+    THEN RAISE EXCEPTION 'standalone index survived rollback'; END IF;
+END $$;
+SQL
+migrate 'alembic downgrade base && alembic upgrade head && alembic check'

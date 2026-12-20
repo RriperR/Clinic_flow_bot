@@ -31,6 +31,7 @@ test "$(CLINIC_DB_BIND=10.77.0.1 deploy/clinic main config --services | sort | x
 if CLINIC_DB_BIND=0.0.0.0 deploy/clinic main config --quiet 2>/dev/null; then exit 1; fi
 # Reproduce the standalone index used by the deployed bot.
 deploy/clinic up -d --wait db
+deploy/test-migrations
 deploy/clinic run --rm --no-deps -T migrate alembic upgrade 0003_shift_unique_index
 deploy/clinic exec -T db psql -X -v ON_ERROR_STOP=1 -U smoke -d smoke <<'SQL'
 INSERT INTO workers (id, shifts_week, shifts_month, given_week, given_month,
