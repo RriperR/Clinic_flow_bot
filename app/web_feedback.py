@@ -106,8 +106,9 @@ async def candidates(db, now):
     for shift in shifts:
         if shift.type not in ends or datetime.combine(shift.date, ends[shift.type]) > now:
             continue
-        doctor = (unique.get(shift.plan.doctor.worker_id) if shift.plan
-                  else doctors.get(schedule_name(shift.doctor_name)))
+        doctor = (
+            unique.get(shift.plan.doctor.worker_id) if shift.plan else doctors.get(schedule_name(shift.doctor_name))
+        )
         assistant = unique.get(shift.assistant_id)
         if (
             not doctor
@@ -217,42 +218,55 @@ async def summary(worker_id: int | None = None, employee=employee_dependency):
     if worker_id is not None and worker_id != actor.id:
         await require_manager(db, actor)
         target = await db.get(Worker, worker_id)
-        if not target:
+        if not target or not target.is_active:
             raise HTTPException(404)
     name = schedule_name(target.full_name)
     if not name or sum(schedule_name(n) == name for n in await db.scalars(select(Worker.full_name))) != 1:
         raise HTTPException(409)
-    today = date.today()
     surveys = {s.speciality: s for s in (await templates(db)).values()}
-    scores = defaultdict(list)
-    comments = []
-    answers = await db.scalars(
-        select(Answer)
-        .where(Answer.object == target.full_name, Answer.survey_date <= today)
-        .order_by(Answer.survey_date.desc())
-    )
+    answers = await db.scalars(select(Answer).where(Answer.object == target.full_name))
+    return published_summary(answers, surveys, date.today())
+
+
+def published_summary(answers, surveys, today):
+    # Publish only whole cohorts. Totals must never include a suppressed cohort.
+    cutoff = (today - timedelta(days=7)).replace(day=1)
+    last = (cutoff - timedelta(days=1)).replace(day=1)
+    groups = defaultdict(list)
     for answer in answers:
+        author = schedule_name(answer.subject)
+        submitted = answer.completed_at.date() if answer.completed_at else answer.survey_date
         survey = surveys.get(answer.survey)
-        if not survey:
+        if not author or not survey or not submitted or submitted >= cutoff:
             continue
-        age = (today - answer.survey_date).days
+        batch = submitted.replace(day=1)
         for i, q in enumerate(questions(survey), 1):
             value = (getattr(answer, f"answer{i}") or "").strip()
             question = getattr(answer, f"question{i}") or q["text"]
-            if q["rating"] and value in {"1", "2", "3", "4", "5"}:
-                scores[(answer.survey, question)].append((age, int(value)))
-            elif not q["rating"] and value and age < 30:
-                comments.append(dict(title=answer.survey, question=question, value=value))
+            if value and (not q["rating"] or value in {"1", "2", "3", "4", "5"}):
+                groups[batch, answer.survey, question, q["rating"]].append((author, value))
 
-    def average(values, days=None):
-        numbers = [n for age, n in values if days is None or age < days]
+    ratings = defaultdict(list)
+    comments = []
+    for (batch, title, question, rating), entries in groups.items():
+        if len({author for author, _ in entries}) < 3:
+            continue
+        age = (last.year - batch.year) * 12 + last.month - batch.month
+        if rating:
+            ratings[title, question].extend((age, int(value)) for _, value in entries)
+        elif batch == last:
+            comments.extend(dict(title=title, question=question, value=value) for _, value in entries)
+
+    def average(values, months=None):
+        numbers = [n for age, n in values if months is None or age < months]
         return round(sum(numbers) / len(numbers), 2) if numbers else None
 
     return dict(
-        comments=comments,
+        period=last.strftime("%m.%Y"),
+        comments=sorted(comments, key=lambda c: (c["question"], c["value"])),
         ratings=[
-            dict(title=t, question=q, month=average(v, 30), half=average(v, 180), total=average(v), count=len(v))
-            for (t, q), v in scores.items()
+            dict(title=t, question=q, month=average(v, 1), half=average(v, 6), total=average(v), count=len(v))
+            for (t, q), v in sorted(ratings.items())
         ],
     )
 

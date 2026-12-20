@@ -196,8 +196,30 @@ async def test_review_launch(client):
     reply = dict(survey_id=survey["id"], answers=["5", "4", "5", "3", "Спасибо"])
     assert (await client.post(f"feedback/{review['id']}", json=reply)).status_code == 200
     result = (await client.get("feedback/summary?worker_id=3")).json()
-    assert result["ratings"][0]["month"] == 5
-    assert result["comments"] == [dict(title=survey["title"], question="5", value="Спасибо")]
+    assert result["ratings"] == result["comments"] == []
+
+
+def test_private_monthly_batches():
+    from datetime import datetime
+
+    from app.web_feedback import published_summary
+
+    surveys = {"Врач": Survey(speciality="Врач", question1_type="int", question1="Балл", question2="Текст")}
+    entries = [
+        Answer(subject=name, survey="Врач", completed_at=datetime(2026, 12, i + 1), answer1="4", answer2=word)
+        for i, (name, word) in enumerate([("А", "Я"), ("Б", "Б"), (" а ", "В"), ("В", "А")])
+    ]
+
+    def report(day):
+        return published_summary(entries, surveys, date(2027, 1, day))
+
+    assert not report(7)["ratings"] and not report(7)["comments"]
+    assert not published_summary(entries[:3], surveys, date(2027, 1, 8))["ratings"]
+    assert report(8)["ratings"][0]["month"] == 4
+    assert [r["value"] for r in report(8)["comments"]] == ["А", "Б", "В", "Я"]
+    entries.append(Answer(subject="Г", survey="Врач", completed_at=datetime(2027, 1, 1), answer1="1", answer2="Скрыт"))
+    later = published_summary(entries, surveys, date(2027, 2, 8))
+    assert not later["comments"] and later["ratings"][0]["total"] == 4
 
 
 async def test_article_archive(client, monkeypatch, tmp_path):

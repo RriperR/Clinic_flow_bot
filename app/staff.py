@@ -72,7 +72,7 @@ async def shift_report(
     if worker_id is not None and worker_id != actor.id:
         if not (await access(db, actor))["can_view_team"]:
             raise HTTPException(403)
-        if not await db.get(Worker, worker_id):
+        if not await db.scalar(select(Worker.id).where(Worker.id == worker_id, Worker.is_active.is_(True))):
             raise HTTPException(404)
     today = date.today()
     starts = period_starts(today)

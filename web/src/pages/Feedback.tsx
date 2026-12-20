@@ -22,7 +22,7 @@ function Review({survey,done}:{survey:Survey;done:()=>void}) {
   }
   return <form className="summary feedback" onSubmit={e=>{e.preventDefault(); void submit()}}>
     <h2>{survey.colleague}</h2><p>{survey.day.split('-').reverse().join('.')} · {survey.title}</p>
-    <small>Ответы хранятся с именем автора. В приложении коллега и руководство видят оценки и комментарии без подписи.</small>
+    <small>Ответы хранятся с именем автора. Коллега и руководство увидят сводку без подписей 8-го числа следующего месяца, если на вопрос ответят хотя бы три разных коллеги. Не указывайте имена, даты или детали конкретной смены.</small>
     {survey.questions.map((q,i)=>{
       const update = (v:string)=>setAnswers(old=>old.map((a,j)=>i===j?v:a))
       return <fieldset key={i} disabled={busy}>
