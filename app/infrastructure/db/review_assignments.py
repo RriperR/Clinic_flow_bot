@@ -4,8 +4,9 @@ from datetime import timedelta
 from sqlalchemy import select, text
 
 from app.domain.shifts.value_objects import finished_slot
-from app.domain.workers.roles import ASSISTANT_POSITIONS, MAIN_BRANCH, Position, schedule_name
+from app.domain.workers.roles import ASSISTANT_POSITIONS, MAIN_BRANCH, Position
 from app.infrastructure.db.models import Pair, Shift, Survey, Worker, WorkerRole
+from app.text_utils import name_key
 
 
 async def lock_assignments(db):
@@ -22,16 +23,16 @@ def questions(survey):
 
 async def candidates(db, now):
     workers = list(await db.scalars(select(Worker)))
-    counts = Counter(schedule_name(w.full_name) for w in workers)
+    counts = Counter(name_key(w.full_name) for w in workers)
     unique = {
         w.id: w.full_name
         for w in workers
-        if w.is_active and schedule_name(w.full_name) and counts[schedule_name(w.full_name)] == 1
+        if w.is_active and name_key(w.full_name) and counts[name_key(w.full_name)] == 1
     }
     roles = defaultdict(set)
     for role in await db.scalars(select(WorkerRole).where(WorkerRole.branch_id == MAIN_BRANCH)):
         roles[role.worker_id].add(role.role)
-    doctors = {schedule_name(n): n for i, n in unique.items() if Position.DOCTOR in roles[i]}
+    doctors = {name_key(n): n for i, n in unique.items() if Position.DOCTOR in roles[i]}
     today = now.date()
     yesterday = today - timedelta(days=1)
     known = {
@@ -49,7 +50,7 @@ async def candidates(db, now):
             continue
         if shift.plan and shift.plan.doctor_id is None:
             continue
-        doctor = unique.get(shift.plan.doctor_id) if shift.plan else doctors.get(schedule_name(shift.doctor_name))
+        doctor = unique.get(shift.plan.doctor_id) if shift.plan else doctors.get(name_key(shift.doctor_name))
         assistant = unique.get(shift.assistant_id)
         if (
             not doctor

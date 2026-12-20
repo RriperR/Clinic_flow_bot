@@ -6,7 +6,6 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 
 from app.application.surveys.flow_use_case import SurveyFlowService
-from app.domain.workers.roles import schedule_name
 from app.infrastructure.db.mappers import to_pair_entity, to_survey_entity
 from app.infrastructure.db.models import Answer, Pair, Survey, Worker
 from app.infrastructure.db.repositories import (
@@ -16,6 +15,7 @@ from app.infrastructure.db.repositories import (
     SqlAlchemyWorkerRepository,
 )
 from app.infrastructure.db.review_assignments import candidates, create_pairs, lock_assignments, questions, templates
+from app.text_utils import name_key
 from app.web_access import admin_dependency, employee_dependency, manager_dependency, require_manager
 
 router = APIRouter(prefix="/api/feedback")
@@ -31,9 +31,7 @@ class Reply(BaseModel):
 
 async def pending(db, worker):
     # Existing imports identify a respondent by name. Never disclose a namesake's assignments.
-    owners = [
-        w.id for w in await db.scalars(select(Worker)) if schedule_name(w.full_name) == schedule_name(worker.full_name)
-    ]
+    owners = [w.id for w in await db.scalars(select(Worker)) if name_key(w.full_name) == name_key(worker.full_name)]
     if not worker.full_name or owners != [worker.id]:
         return []
     rows = await db.execute(
@@ -86,7 +84,7 @@ async def create_template(data: Template, employee=manager_dependency):
     await lock_assignments(db)
     title = "PWA · " + data.title.strip()
     existing = list(await db.scalars(select(Survey)))
-    if any(schedule_name(s.speciality) == schedule_name(title) for s in existing):
+    if any(name_key(s.speciality) == name_key(title) for s in existing):
         raise HTTPException(409)
     # The legacy sheet owns nonnegative IDs. Keep local templates immutable.
     survey = Survey(id=min([-9999, *(s.id for s in existing)]) - 1, speciality=title)
@@ -137,8 +135,8 @@ async def summary(worker_id: int | None = None, employee=employee_dependency):
         target = await db.get(Worker, worker_id)
         if not target or not target.is_active:
             raise HTTPException(404)
-    name = schedule_name(target.full_name)
-    if not name or sum(schedule_name(n) == name for n in await db.scalars(select(Worker.full_name))) != 1:
+    name = name_key(target.full_name)
+    if not name or sum(name_key(n) == name for n in await db.scalars(select(Worker.full_name))) != 1:
         raise HTTPException(409)
     surveys = {s.speciality: s for s in (await templates(db)).values()}
     answers = await db.scalars(select(Answer).where(Answer.object == target.full_name))
@@ -151,7 +149,7 @@ def published_summary(answers, surveys, today):
     last = (cutoff - timedelta(days=1)).replace(day=1)
     groups = defaultdict(list)
     for answer in answers:
-        author = schedule_name(answer.subject)
+        author = name_key(answer.subject)
         submitted = answer.completed_at.date() if answer.completed_at else answer.survey_date
         survey = surveys.get(answer.survey)
         if not author or not survey or not submitted or submitted >= cutoff:

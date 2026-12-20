@@ -12,9 +12,10 @@ from app.application.shifts.use_case import ShiftService
 from app.domain.workers.roles import MAIN_BRANCH, Position
 from app.infrastructure.db.mappers import to_worker_entity
 from app.infrastructure.db.models import Shift, ShiftPlan
-from app.infrastructure.db.positions import key, roster
+from app.infrastructure.db.positions import roster
 from app.infrastructure.db.repositories import SqlAlchemyShiftRepository, SqlAlchemyWorkerRepository
 from app.infrastructure.db.unit_of_work import SqlAlchemyUnitOfWork
+from app.text_utils import name_key as key
 from app.web_access import access, employee_dependency
 
 router = APIRouter(prefix="/api/shifts")

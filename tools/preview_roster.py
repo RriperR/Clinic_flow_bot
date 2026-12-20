@@ -3,11 +3,12 @@
 import asyncio
 import os
 from collections import defaultdict
-from datetime import datetime, time
+from datetime import datetime
 
 from app.application.admin.sync_use_case import parse_schedule
 from app.application.registration.phone import normalize_phone
 from app.config import SheetsSettings
+from app.domain.shifts.value_objects import finished_slot, SHIFT_HOURS
 from app.infrastructure.db.models import (
     Account,
     AdminUser,
@@ -17,9 +18,10 @@ from app.infrastructure.db.models import (
     ShiftPlan,
     Worker,
 )
-from app.infrastructure.db.positions import Job, key, roster
+from app.infrastructure.db.positions import Job, roster
 from app.infrastructure.sheets.gateway import SheetsGateway
 from app.staff import replace_roles
+from app.text_utils import name_key as key
 from sqlalchemy import select, text
 from tools.demo import PROFILES
 
@@ -48,9 +50,8 @@ def group_staff(rows):
 
 
 def assignments(rows, by_alias, now):
-    ends = {"morning": time(14), "evening": time(21)}
     for row in rows:
-        if datetime.combine(row.date, ends[row.type]) <= now:
+        if row.type not in SHIFT_HOURS or finished_slot(row.date, row.type, now):
             continue
         doc = by_alias.get(key(row.doctor_alias))
         assistant = by_alias.get(key(row.assistant_alias))

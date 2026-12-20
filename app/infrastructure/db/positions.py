@@ -4,10 +4,7 @@ from sqlalchemy import select, text
 
 from app.domain.workers.roles import MAIN_BRANCH, Position
 from app.infrastructure.db.models import Appointment, SheetAlias, Worker
-
-
-def key(value):
-    return " ".join((value or "").casefold().split())
+from app.text_utils import name_key as key
 
 
 class Job(BaseModel):

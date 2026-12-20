@@ -10,7 +10,3 @@ class Position(StrEnum):
 
 
 ASSISTANT_POSITIONS = (Position.ASSISTANT, Position.HEAD_NURSE)
-
-
-def schedule_name(value):
-    return " ".join((value or "").casefold().split())

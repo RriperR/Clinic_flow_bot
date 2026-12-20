@@ -6,10 +6,11 @@ from sqlalchemy import delete, select, text
 
 from app.application.registration.phone import normalize_phone
 from app.application.reports.actual import period_starts
-from app.domain.workers.roles import ASSISTANT_POSITIONS, MAIN_BRANCH, Position, schedule_name
+from app.domain.workers.roles import ASSISTANT_POSITIONS, MAIN_BRANCH, Position
 from app.infrastructure.db.models import ScheduleIssue, Shift, Worker, WorkerRole
 from app.infrastructure.db.positions import Job, roster, save_jobs
 from app.infrastructure.db.reports import report_details, reports_for_staff
+from app.text_utils import name_key
 from app.web_access import (
     access,
     admin_dependency,
@@ -78,20 +79,20 @@ async def assign_roles(worker_id: int, data: Assignment, employee=admin_dependen
 
 async def upcoming(db, worker, roles):
     # Imported schedules currently identify the doctor by full name only.
-    name = schedule_name(worker.full_name) if Position.DOCTOR in roles else ""
+    name = name_key(worker.full_name) if Position.DOCTOR in roles else ""
     if name:
         doctors = await db.execute(
             select(Worker.id, Worker.full_name)
             .join(WorkerRole)
             .where(WorkerRole.branch_id == MAIN_BRANCH, WorkerRole.role == Position.DOCTOR)
         )
-        if [key for key, label in doctors if schedule_name(label) == name] != [worker.id]:
+        if [key for key, label in doctors if name_key(label) == name] != [worker.id]:
             name = ""
 
-    plan_name = schedule_name(worker.full_name) if set(roles).intersection(ASSISTANT_POSITIONS) else ""
+    plan_name = name_key(worker.full_name) if set(roles).intersection(ASSISTANT_POSITIONS) else ""
     if plan_name:
         roster = await db.execute(select(Worker.id, Worker.full_name))
-        if [key for key, label in roster if schedule_name(label) == plan_name] != [worker.id]:
+        if [key for key, label in roster if name_key(label) == plan_name] != [worker.id]:
             plan_name = ""
 
     stmt = (
@@ -104,8 +105,8 @@ async def upcoming(db, worker, roles):
         stmt = stmt.where(Shift.assistant_id == worker.id).limit(10)
     result = []
     for shift, assistant in await db.execute(stmt):
-        as_doctor = bool(name and schedule_name(shift.doctor_name) == name)
-        planned = bool(plan_name and schedule_name(shift.scheduled_assistant_name) == plan_name)
+        as_doctor = bool(name and name_key(shift.doctor_name) == name)
+        planned = bool(plan_name and name_key(shift.scheduled_assistant_name) == plan_name)
         if shift.plan:
             as_doctor = Position.DOCTOR in roles and shift.plan.doctor_id == worker.id
             planned = bool(

@@ -1,5 +1,7 @@
 from datetime import date, timedelta
 
+from app.text_utils import name_key
+
 METRICS = ("shifts", "manual", "given", "replacement")
 
 
@@ -7,15 +9,11 @@ def period_starts(today: date):
     return {"week": today - timedelta(days=today.weekday()), "month": today.replace(day=1)}
 
 
-def normalized(name):
-    return " ".join((name or "").casefold().split())
-
-
 def contributions(workers, shifts, start, end):
     """Use one classification for totals and the underlying shift list."""
     names = {}
     for worker_id, name in workers.items():
-        key = normalized(name)
+        key = name_key(name)
         if key:
             names[key] = worker_id if key not in names else None
 
@@ -23,7 +21,7 @@ def contributions(workers, shifts, start, end):
         actual = shift.assistant_id
         if actual not in workers or not shift.date or not start <= shift.date <= end:
             continue
-        key = normalized(shift.scheduled_assistant_name)
+        key = name_key(shift.scheduled_assistant_name)
         plan = getattr(shift, "plan", None)
         planned = (plan.assistant.worker_id if plan.assistant else None) if plan else names.get(key)
         metrics = ["shifts"]
@@ -32,8 +30,8 @@ def contributions(workers, shifts, start, end):
         changed = planned is not None and planned != actual
         if not plan:
             changed = key and key not in (
-                normalized(workers[actual]),
-                normalized(getattr(shift, "assistant_name", None)),
+                name_key(workers[actual]),
+                name_key(getattr(shift, "assistant_name", None)),
             )
         if changed:
             metrics.append("replacement")
