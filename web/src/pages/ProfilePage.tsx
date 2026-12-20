@@ -1,15 +1,17 @@
+import { Passkeys } from '../components/Passkeys'
 import { useState } from 'react'
 import { ChevronDown, Download, LogOut, Smartphone } from 'lucide-react'
 import type { Profile } from '../api'
 import type { useInstall } from '../hooks/useInstall'
 
 type Props = {
+  preview?: boolean
   user: Profile
   installation: ReturnType<typeof useInstall>
   logout: () => Promise<void>
 }
 
-export function ProfilePage({ user, installation, logout }: Props) {
+export function ProfilePage({ user, installation, logout, preview }: Props) {
   const [pending, setPending] = useState(false)
   const [error, setError] = useState(false)
 
@@ -44,6 +46,7 @@ export function ProfilePage({ user, installation, logout }: Props) {
           Администраторы, кабинеты и инструменты →
         </a>
       )}
+      {!preview && <Passkeys />}
       {installation.installed ? (
         <p>Приложение установлено</p>
       ) : installation.install ? (

@@ -86,7 +86,9 @@ export function Directory({ admin }: { admin: boolean }) {
                 if (
                   original &&
                   original.phone !== person.phone &&
-                  !confirm('При смене номера сотруднику потребуется заново привязать Telegram. Продолжить?')
+                  !confirm(
+                    'При смене номера завершатся все сеансы сотрудника, сбросятся ключи доступа и привязка Telegram. Продолжить?',
+                  )
                 )
                   return
                 const roles = person.roles.filter(

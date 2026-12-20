@@ -999,3 +999,35 @@ details.demo-picker {
   flex-shrink: 0;
   accent-color: var(--teal);
 }
+
+.auth-options {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin: 16px 0;
+}
+.auth-options button {
+  font-size: 14px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  color: var(--ink);
+}
+.auth-options button[aria-pressed='true'] {
+  border-color: var(--teal);
+  background: #e6f5f0;
+  color: var(--teal);
+}
+.passkey-login {
+  margin-bottom: 22px;
+}
+.call-number {
+  margin: 16px 0;
+  font-variant-numeric: tabular-nums;
+}
+.key-settings {
+  margin: 14px 0;
+}
+.key-settings p {
+  padding-bottom: 12px;
+}

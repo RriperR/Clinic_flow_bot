@@ -100,8 +100,6 @@ export const api = {
       throw error
     }
   },
-  send: (phone: string) => request<{ challenge: string }>('auth/request', { phone }),
-  verify: (challenge: string, code: string) => request('auth/verify', { challenge, code }),
   logout: () => request('auth/logout', {}),
 }
 

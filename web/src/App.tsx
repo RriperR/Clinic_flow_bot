@@ -76,6 +76,7 @@ export function App() {
       {tab === 'reports' && <Reports profile={profile} refresh={refresh} />}
       {tab === 'profile' && (
         <ProfilePage
+          preview={demo?.preview}
           user={profile}
           logout={demo?.preview ? () => switchProfile(0) : logout}
           installation={installation}
