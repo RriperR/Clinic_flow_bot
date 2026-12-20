@@ -37,7 +37,9 @@ PROFILES = {
 
 
 def enabled():
-    return os.getenv("APP_ENV") == "development" and os.getenv("LOCAL_DEMO") == "1" and not os.getenv("TABLE")
+    return os.getenv("APP_ENV") == "development" and os.getenv("LOCAL_DEMO") == "1" and not any(
+        os.getenv(k) for k in ("TABLE", "GOOGLE_BOT_SPREADSHEET_ID", "GOOGLE_SCHEDULE_SPREADSHEET_ID")
+    )
 
 
 def local(request):

@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from pydantic import Field, field_validator
+from pydantic import AliasChoices, Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 _BASE_DIR = Path(__file__).resolve().parent.parent
@@ -50,11 +50,15 @@ class SheetsSettings(BaseSettings):
     shifts_source_sheet: str = Field("Расписание смен", validation_alias="SHIFTS_SOURCE_SHEET_NAME")
     shift_report_sheet: str = Field("Отчёт по сменам", validation_alias="SHIFT_REPORT_SHEET_NAME")
     answers_sheet: str = Field("Ответы", validation_alias="ANSWERS_SHEET_NAME")
-    main_table: str = Field("", validation_alias="TABLE")
+    main_table: str = Field("", validation_alias=AliasChoices("GOOGLE_BOT_SPREADSHEET_ID", "TABLE"))
+    schedule_table: str = Field("", validation_alias="GOOGLE_SCHEDULE_SPREADSHEET_ID")
+    schedule_sheet: str = Field("Таблицы", validation_alias="GOOGLE_SCHEDULE_WORKSHEET")
     knowledge_table: str = Field("", validation_alias="KNOWLEDGE_TABLE")
-    credentials_path: Path = _BASE_DIR / "q-bot-key2.json"
+    credentials_path: Path = Field(
+        _BASE_DIR / "q-bot-key2.json", validation_alias=AliasChoices("GOOGLE_CREDENTIALS_PATH", "CREDENTIALS_PATH")
+    )
 
-    @field_validator("main_table", "knowledge_table")
+    @field_validator("main_table", "knowledge_table", "schedule_table", "schedule_sheet")
     @classmethod
     def _strip(cls, value: str) -> str:
         return value.strip()

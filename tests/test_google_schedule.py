@@ -1,0 +1,74 @@
+from unittest.mock import AsyncMock, Mock, patch
+
+import pytest
+from app.application.admin.sync_use_case import AdminSyncService
+from app.config import SheetsSettings
+from app.infrastructure.sheets.gateway import schedule_rows, SHEETS, SheetsGateway
+
+HEADER = [
+    "День недели",
+    "Смиена",
+    "Дата",
+    "Врач (ФИО)",
+    "Ассистент (ФИО)",
+    "Специальность смены",
+    "Кабинет",
+    "Врач (Имя)",
+    "Ассистент (Имя)",
+]
+ROW = ["Пн", "1", "20.12.2030", "Врач", "Ассистент", "Терапия", "2", "Док", "Асс"]
+
+
+def settings(source="source", target="target"):
+    return SheetsSettings(GOOGLE_SCHEDULE_SPREADSHEET_ID=source, GOOGLE_BOT_SPREADSHEET_ID=target)
+
+
+async def test_separate_clients():
+    with (
+        patch("app.infrastructure.sheets.gateway.Credentials.from_service_account_file") as credentials,
+        patch("gspread.authorize") as auth,
+    ):
+        reader, writer = Mock(), Mock()
+        auth.side_effect = [reader, writer]
+        gateway = SheetsGateway(settings("https://docs.google.com/spreadsheets/d/source/edit#gid=1"))
+        sheet = reader.open_by_key.return_value.worksheet.return_value
+        sheet.get.return_value = [
+            HEADER,
+            ROW,
+            ROW[:4] + ["#N/A"] + ROW[5:7] + ["Другой", "N"],
+            ["", "1", "20.12.2030", "#N/A"],
+        ]
+        repo = AsyncMock()
+        await AdminSyncService(gateway, Mock(), Mock(), Mock(), Mock(), repo).sync_shifts()
+        a, b = repo.sync_schedule.await_args.args[0]
+        assert a.doctor_alias == "Док" and a.assistant_alias == "Асс"
+        assert not b.assistant_alias and not b.scheduled_assistant_name
+        reader.open_by_key.assert_called_once_with("source")
+        reader.open_by_key.return_value.worksheet.assert_called_once_with("Таблицы")
+        sheet.get.assert_called_once_with("A:I")
+        writer.open_by_key.assert_not_called()
+        assert gateway.spreadsheet
+        writer.open_by_key.assert_called_once_with("target")
+        assert [x.kwargs["scopes"] for x in credentials.call_args_list] == [[SHEETS + ".readonly"], [SHEETS]]
+
+
+def test_source_cannot_receive_exports():
+    with pytest.raises(ValueError):
+        SheetsGateway(settings(target="https://docs.google.com/spreadsheets/d/source/edit"))
+
+
+def test_no_fallback(monkeypatch):
+    client = Mock()
+    client.open_by_key.side_effect = PermissionError
+    monkeypatch.setattr(SheetsGateway, "_client", lambda *_: client)
+    with pytest.raises(PermissionError):
+        SheetsGateway(settings()).read_shifts()
+    client.open_by_key.assert_called_once_with("source")
+
+
+@pytest.mark.parametrize(
+    "rows", [[], [HEADER], [HEADER[:7], ROW], [HEADER, ROW[:7] + ["", "Асс"]], [HEADER, ROW[:7] + ["#REF!"]]]
+)
+def test_invalid_source(rows):
+    with pytest.raises(ValueError):
+        schedule_rows(rows)

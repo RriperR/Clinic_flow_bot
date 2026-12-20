@@ -61,6 +61,7 @@ def test_sheet_headers():
     from app.infrastructure.sheets.gateway import SheetsGateway
 
     gateway = Mock()
+    gateway.settings.schedule_table = ""
     sheet = gateway._require_main_sheet.return_value
     sheet.get_all_values.return_value = [[""] * 7 + ["Врач (Имя)", "Ассистент (Имя)"], [""] * 7 + ["А"]]
     assert SheetsGateway.read_shifts(gateway)[0][7:] == ["А", ""]
