@@ -80,6 +80,28 @@ services:
       timeout: 5s
       retries: 3
 
+  preview:
+    profiles: [preview]
+    build:
+      context: .
+      target: development
+    command: python -m app.web
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      APP_ENV: development
+      LOCAL_DEMO: "1"
+      DB_HOST: db
+      DB_PORT: 5432
+      DB_NAME: clinic_flow_preview
+      DB_USER: ${DB_USER:?Set DB_USER}
+      DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD}
+    ports:
+      - "127.0.0.1:8150:8148"
+    volumes:
+      - preview_uploads:/code/uploads
+
   frontend:
     profiles: [dev]
     build:
@@ -99,3 +121,4 @@ volumes:
   uploads:
   logs:
   scheduler_logs:
+  preview_uploads:

@@ -27,7 +27,7 @@ from app.web_auth import current_employee, session_hash
 from fastapi import HTTPException, Request, Response
 from sqlalchemy import delete, select
 
-COOKIE = "__Host-clinic-demo"
+COOKIE = "__Host-clinic-preview" if os.getenv("DB_NAME") == "clinic_flow_preview" else "__Host-clinic-demo"
 PROFILES = {
     -301: ("Марина Лебедева", "Администратор", []),
     -302: ("Елена Белова", "Старшая медсестра", ["head_nurse"]),
