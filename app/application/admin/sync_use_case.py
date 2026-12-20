@@ -76,7 +76,7 @@ class AdminSyncService:
         self.knowledge_base = knowledge_base
 
     async def export_workers(self) -> None:
-        workers = await self.workers.list_all(include_inactive=True)
+        workers = await self.workers.list_all(include_inactive=False)
         headers = ["ID", "ФИО", "Специальность", "Телефон", "Активен"]
         rows = [
             [str(w.id), w.full_name or "", w.speciality or "", w.phone or "", "Да" if w.is_active else "Нет"]

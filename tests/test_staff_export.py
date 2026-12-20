@@ -5,14 +5,14 @@ from app.domain.entities import Worker
 from app.infrastructure.sheets.gateway import SheetsGateway
 
 
-async def test_staff_export_includes_inactive_and_no_telegram_identifiers():
+async def test_staff_export_active_only_and_no_telegram_identifiers():
     source = AsyncMock()
-    source.list_all.return_value = [Worker(id=5, full_name="Тест", is_active=False, chat_id="999")]
+    source.list_all.return_value = [Worker(id=5, full_name="Тест", is_active=True, chat_id="999")]
     gateway = Mock()
     service = AdminSyncService(gateway, source, Mock(), Mock(), Mock(), Mock())
     await service.export_workers()
-    source.list_all.assert_awaited_once_with(include_inactive=True)
-    assert gateway.export_workers.call_args.args[1] == [["5", "Тест", "", "", "Нет"]]
+    source.list_all.assert_awaited_once_with(include_inactive=False)
+    assert gateway.export_workers.call_args.args[1] == [["5", "Тест", "", "", "Да"]]
 
 
 def test_export_replaces_old_rows_without_clearing_sheet():

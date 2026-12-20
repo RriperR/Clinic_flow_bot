@@ -17,6 +17,7 @@ from app.infrastructure.db.models import (
     Pair,
     Survey,
     Worker,
+    WorkerRole,
 )
 from app.web import app
 from app.web_auth import current_employee
@@ -273,3 +274,13 @@ async def test_multiple_choice_and_personal_score(client):
     assert (await client.post(path, json=data)).json()["score"] == 1
     assert (await client.get("quizzes")).json()[0]["score"] == 1
     assert (await client.post(path, json=data)).status_code == 409
+
+
+async def test_archived_employee_retained_but_excluded_from_reports(client):
+    async with repositories.async_session.begin() as db:
+        db.add(WorkerRole(worker_id=1, branch_id=1, role="head_nurse"))
+        db.add(Worker(id=4, full_name="Архив", is_active=False))
+    for path in ("staff/report", "feedback/summary"):
+        assert (await client.get(path, params={"worker_id": 4})).status_code == 404
+    async with repositories.async_session() as db:
+        assert (await db.get(Worker, 4)).full_name == "Архив"
