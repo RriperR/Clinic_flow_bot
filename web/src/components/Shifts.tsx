@@ -1,3 +1,4 @@
+import { roomLabel, shiftLabel } from '../shifts'
 import { CalendarDays, Clock3, DoorOpen, Moon, Stethoscope, Sun } from 'lucide-react'
 import type { Shift } from '../api'
 
@@ -10,24 +11,11 @@ function dayLabel(day: string, short = false) {
 }
 
 function Slot({ type }: Pick<Shift, 'type'>) {
-  if (type === 'morning')
-    return (
-      <>
-        <Sun />
-        Утро
-      </>
-    )
-  if (type === 'evening')
-    return (
-      <>
-        <Moon />
-        Вечер
-      </>
-    )
+  const Icon = type === 'morning' ? Sun : type === 'evening' ? Moon : Clock3
   return (
     <>
-      <Clock3 />
-      Смена
+      <Icon />
+      {shiftLabel(type)}
     </>
   )
 }
@@ -73,7 +61,7 @@ export function NextShift({ shift }: { shift?: Shift }) {
             {shift.status && <span>{statuses[shift.status]}</span>}
             <span>
               <DoorOpen />
-              {shift.room ? 'Кабинет ' + shift.room : 'Кабинет уточняется'}
+              {roomLabel(shift.room)}
             </span>
           </div>
         </>
@@ -98,7 +86,7 @@ export function ShiftList({ shifts }: { shifts: Shift[] }) {
             {item.team ? <Team team={item.team} /> : <strong>{item.doctor || 'Врач не указан'}</strong>}
             {item.speciality && <small>{item.speciality}</small>}
             {item.status && <small className="shift-status">{statuses[item.status]}</small>}
-            <small>{item.room ? 'Кабинет ' + item.room : 'Кабинет уточняется'}</small>
+            <small>{roomLabel(item.room)}</small>
           </div>
           <span className={'slot ' + (item.type || '')}>
             <Slot type={item.type} />

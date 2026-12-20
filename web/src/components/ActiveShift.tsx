@@ -1,3 +1,4 @@
+import { activeShiftTitle } from '../shifts'
 import { useEffect, useState } from 'react'
 import { api, ApiError, type ActiveSlot } from '../api'
 
@@ -54,9 +55,7 @@ export function ActiveShift({ refresh }: { refresh: () => Promise<unknown> }) {
 
   return (
     <section className="active-shift">
-      <h2>
-        {data?.slot ? (data.slot === 'morning' ? 'Утренняя смена' : 'Вечерняя смена') : 'Текущая смена'}
-      </h2>
+      <h2>{activeShiftTitle(data?.slot)}</h2>
       <p role="status">{busy ? 'Сохраняем…' : message}</p>
       {data && !data.slot && <p>Сейчас нет активной смены.</p>}
       {data?.slot && (

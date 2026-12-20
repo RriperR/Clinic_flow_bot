@@ -1,3 +1,4 @@
+import { shiftLabel } from '../shifts'
 import { useState } from 'react'
 import { request } from '../api'
 
@@ -96,7 +97,7 @@ export function AuditLog() {
           </p>
           {e.details.day && (
             <small>
-              {e.details.day} · {e.details.slot === 'morning' ? 'Утро' : 'Вечер'}
+              {e.details.day} · {shiftLabel(e.details.slot)}
             </small>
           )}
         </article>

@@ -1,3 +1,4 @@
+import { shiftLabel } from '../shifts'
 import { useState } from 'react'
 import { useQuery } from '../hooks/useQuery'
 import { displayDate } from '../dates'
@@ -127,8 +128,7 @@ export function ShiftReport({ worker }: { worker?: number }) {
       {rows.map(row => (
         <article key={row.id}>
           <strong>
-            {displayDate(row.day)} ·{' '}
-            {row.type === 'morning' ? 'Утро' : row.type === 'evening' ? 'Вечер' : row.type || 'Смена'}
+            {displayDate(row.day)} · {shiftLabel(row.type)}
           </strong>
           <p>
             {row.doctor || 'Врач не указан'}
