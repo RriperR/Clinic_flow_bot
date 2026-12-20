@@ -105,3 +105,22 @@ def test_production_validation(monkeypatch, tmp_path):
     errors = validate(cfg)
     assert len(errors) == 6
     assert "private" not in repr(errors) and "incomplete" not in repr(errors)
+
+
+async def test_survey_log_does_not_send_ratings(monkeypatch):
+    from unittest.mock import Mock
+
+    from aiogram.types import CallbackQuery, User
+    from app import logging_middleware
+    from app.logging_middleware import UserActionLoggingMiddleware
+
+    logger = Mock()
+    monkeypatch.setattr(logging_middleware, "actions_logger", logger)
+    middleware = UserActionLoggingMiddleware(AsyncMock())
+    handler = AsyncMock()
+    callback = CallbackQuery(
+        id="1", from_user=User(id=4, is_bot=False, first_name="A"), chat_instance="1", data="rate:2:5:123456"
+    )
+    await middleware(handler, callback, {})
+    handler.assert_awaited_once()
+    assert not logger.mock_calls

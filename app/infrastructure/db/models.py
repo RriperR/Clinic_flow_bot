@@ -18,7 +18,7 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 from app.config import DbSettings
 
-engine = create_async_engine(DbSettings().url)
+engine = create_async_engine(DbSettings().url, hide_parameters=True, pool_pre_ping=True)
 
 async_session = async_sessionmaker(engine)
 

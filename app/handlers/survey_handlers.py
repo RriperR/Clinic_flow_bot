@@ -90,18 +90,6 @@ def create_survey_router(survey_service: SurveyFlowService) -> Router:
 
         await callback.answer(f"Вы выбрали: {rate}")
 
-        pair = data.get("pair")
-        subject = pair.subject
-
-        user = callback.from_user
-        logger.info(
-            "User %s (id=%s, username=%s) answered via callback_data='%s'",
-            subject,
-            user.id,
-            user.username,
-            callback.data,
-        )
-
         text = callback.message.text
         text += f"\n\n Вы выбрали: {rate}"
 
@@ -119,18 +107,6 @@ def create_survey_router(survey_service: SurveyFlowService) -> Router:
         idx = len(answers)
 
         pair: Pair = data.get("pair")
-        subject: str = pair.subject
-        user = message.from_user
-        logger.info(
-            "User %s (id=%s, username=%s) answered '%s' to question %s. pair id: %s",
-            subject,
-            user.id,
-            user.username,
-            message.text,
-            idx,
-            pair.id,
-        )
-
         if idx < 5:
             await ask_next_question(bot=message.bot, user_id=message.from_user.id, question_index=idx + 1, state=state)
         else:
@@ -138,7 +114,7 @@ def create_survey_router(survey_service: SurveyFlowService) -> Router:
             try:
                 await survey_service.save_answers(pair, survey, data.get("answers"))
             except Exception as exc:
-                logger.error("Failed to save answers for pair %s: %s", pair.id, exc)
+                logger.error("Failed to save survey answers: %s", type(exc).__name__)
 
             await state.clear()
 

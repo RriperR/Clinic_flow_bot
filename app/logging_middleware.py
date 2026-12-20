@@ -42,8 +42,8 @@ class UserActionLoggingMiddleware(BaseMiddleware):
     ) -> Any:
         started_at = time.monotonic()
         context = await self._build_context(event)
-        action = self._describe_action(event)
         state_name = await self._get_state_name(data.get("state"))
+        action = "survey" if state_name == "SurveyState:answers" else self._describe_action(event)
         data["user_log_context"] = context
         data["action_name"] = action
 
@@ -131,6 +131,8 @@ class UserActionLoggingMiddleware(BaseMiddleware):
             return "other_message"
 
         if isinstance(event, CallbackQuery):
+            if (event.data or "").startswith("rate:"):
+                return "survey"
             button_text = self._resolve_callback_button_text(event)
             if button_text:
                 return f"кнопка: {button_text}"
@@ -161,6 +163,8 @@ class UserActionLoggingMiddleware(BaseMiddleware):
         duration_ms: int,
         error: Exception | None = None,
     ) -> None:
+        if action == "survey":
+            return
         level = actions_logger.warning if context.db_error or error else actions_logger.info
         icon = "✅" if status == "ok" else "❌"
         username = f"@{context.username}" if context.username else "-"
