@@ -1,5 +1,6 @@
 """Standalone PWA entry point. Uses the bot's PostgreSQL database."""
 
+import asyncio
 import os
 from pathlib import Path
 
@@ -31,13 +32,21 @@ if development and os.getenv("LOCAL_DEMO") == "1":
     install(app)
 
 
+# Limit concurrent JSON decoding before FastAPI buffers both base64 photos.
+transfer_slots = asyncio.Semaphore(2)
+
+
 @app.middleware("http")
 async def auth_headers(request: Request, call_next):
     if not request.url.path.startswith("/api/"):
         return await call_next(request)
     if request.method == "POST" and request.headers.get("x-clinic-flow") != "1":
         return JSONResponse({}, status_code=403)
-    response = await call_next(request)
+    if request.method == "POST" and request.url.path.rstrip("/") == "/api/instruments":
+        async with transfer_slots:
+            response = await call_next(request)
+    else:
+        response = await call_next(request)
     response.headers["Cache-Control"] = "no-store"
     return response
 
