@@ -46,6 +46,27 @@ def parse_shift_type(value: str | ShiftType) -> ShiftType:
     return value if isinstance(value, ShiftType) else ShiftType(value)
 
 
+@dataclass(frozen=True)
+class ShiftHours:
+    start: time
+    end: time
+
+
+SHIFT_HOURS = {
+    ShiftType.MORNING: ShiftHours(time(7, 30), time(14)),
+    ShiftType.EVENING: ShiftHours(time(14), time(21)),
+}
+
+
+def active_slot(at: time) -> ShiftType | None:
+    return next((slot for slot, hours in SHIFT_HOURS.items() if hours.start <= at < hours.end), None)
+
+
 def future_slot(day: date, slot: str, now: datetime) -> bool:
-    starts = {ShiftType.MORNING: time(7, 30), ShiftType.EVENING: time(14)}
-    return slot in starts and datetime.combine(day, starts[slot]) > now
+    hours = SHIFT_HOURS.get(slot)
+    return hours is not None and datetime.combine(day, hours.start) > now
+
+
+def finished_slot(day: date, slot: str | None, now: datetime) -> bool:
+    hours = SHIFT_HOURS.get(slot)
+    return hours is not None and datetime.combine(day, hours.end) <= now

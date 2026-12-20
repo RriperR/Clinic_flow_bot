@@ -1,8 +1,9 @@
 from collections import Counter, defaultdict
-from datetime import datetime, time, timedelta
+from datetime import timedelta
 
 from sqlalchemy import select, text
 
+from app.domain.shifts.value_objects import finished_slot
 from app.domain.workers.roles import ASSISTANT_POSITIONS, MAIN_BRANCH, Position, schedule_name
 from app.infrastructure.db.models import Pair, Shift, Survey, Worker, WorkerRole
 
@@ -38,14 +39,13 @@ async def candidates(db, now):
     }
     result = []
     skipped = 0
-    ends = {"morning": time(14), "evening": time(21)}
     shifts = await db.scalars(
         select(Shift)
         .where(Shift.date.between(yesterday, today), Shift.assistant_id.is_not(None))
         .order_by(Shift.date.desc(), Shift.id)
     )
     for shift in shifts:
-        if shift.type not in ends or datetime.combine(shift.date, ends[shift.type]) > now:
+        if not finished_slot(shift.date, shift.type, now):
             continue
         if shift.plan and shift.plan.doctor_id is None:
             continue

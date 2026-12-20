@@ -8,9 +8,12 @@ import signal
 from datetime import datetime
 
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
+from apscheduler.triggers.combining import OrTrigger
+from apscheduler.triggers.cron import CronTrigger
 
 from app.application.admin.sync_use_case import AdminSyncService, parse_schedule
 from app.config import SheetsSettings
+from app.domain.shifts.value_objects import SHIFT_HOURS
 from app.infrastructure.db.models import async_session
 from app.infrastructure.db.repositories import (
     SqlAlchemyAnswerRepository,
@@ -36,7 +39,13 @@ async def issue_feedback():
 
 def create_scheduler(settings, sync):
     scheduler = AsyncIOScheduler(timezone="Europe/Moscow", job_defaults={"misfire_grace_time": 600})
-    scheduler.add_job(issue_feedback, "cron", id="feedback", hour="14,21", minute=0)
+    shift_ends = OrTrigger(
+        [
+            CronTrigger(hour=hours.end.hour, minute=hours.end.minute, timezone=scheduler.timezone)
+            for hours in SHIFT_HOURS.values()
+        ]
+    )
+    scheduler.add_job(issue_feedback, shift_ends, id="feedback")
     if settings.main_table:
         scheduler.add_job(sync.export_shifts, "cron", id="export_shifts", hour=4, minute=0)
         scheduler.add_job(sync.export_workers, "cron", id="export_workers", hour=5, minute=55)

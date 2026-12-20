@@ -1,5 +1,5 @@
 from collections.abc import Callable
-from datetime import date, datetime
+from datetime import date, datetime, time
 
 from app.application.shifts.dto import (
     DoctorShiftSignup,
@@ -11,8 +11,8 @@ from app.application.shifts.dto import (
 from app.application.shifts.ports import ShiftUnitOfWork
 from app.domain.entities import Worker
 from app.domain.repositories import ShiftRepository, WorkerRepository
-from app.domain.shift_values import ShiftType
 from app.domain.shifts.scheduling import ShiftSchedule, SignupRejection
+from app.domain.shifts.value_objects import active_slot, ShiftType
 from app.domain.workers.roles import ASSISTANT_POSITIONS
 from app.text_utils import normalize_text
 
@@ -25,12 +25,7 @@ _REJECTION_STATUS = {
 
 
 def detect_shift_type(hour: int, minute: int = 0) -> ShiftType | None:
-    current_minutes = hour * 60 + minute
-    if 7 * 60 + 30 <= current_minutes < 14 * 60:
-        return ShiftType.MORNING
-    if 14 * 60 <= current_minutes < 21 * 60:
-        return ShiftType.EVENING
-    return None
+    return active_slot(time(hour, minute))
 
 
 class ShiftService:

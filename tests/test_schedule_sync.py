@@ -3,7 +3,7 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 from app.application.admin.sync_use_case import AdminSyncService
-from app.domain.shifts.value_objects import future_slot, ShiftImportRow
+from app.domain.shifts.value_objects import finished_slot, future_slot, ShiftImportRow
 from app.infrastructure.db.models import Base, Shift
 from app.infrastructure.db.repositories import SqlAlchemyShiftRepository
 from sqlalchemy import select
@@ -16,6 +16,15 @@ def test_only_before_start():
     assert not future_slot(day, "morning", datetime(2026, 12, 18, 7, 30))
     assert future_slot(day, "evening", datetime(2026, 12, 18, 13, 59))
     assert not future_slot(day, "evening", datetime(2026, 12, 18, 14))
+
+
+def test_only_finished_slots_generate_reviews():
+    day = date(2026, 12, 18)
+    assert not finished_slot(day, "morning", datetime(2026, 12, 18, 13, 59, 59))
+    assert finished_slot(day, "morning", datetime(2026, 12, 18, 14))
+    assert not finished_slot(day, "evening", datetime(2026, 12, 18, 20, 59, 59))
+    assert finished_slot(day, "evening", datetime(2026, 12, 18, 21))
+    assert not finished_slot(day, "unknown", datetime(2026, 12, 19))
 
 
 @pytest.mark.parametrize("bad", [[], [["", "1", "ошибка", "Врач"]], [["", "1", "01.01.2030", "#REF!"]]])
