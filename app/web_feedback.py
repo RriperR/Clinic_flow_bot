@@ -6,6 +6,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 
 from app.application.surveys.flow_use_case import SurveyFlowService
+from app.domain.workers.roles import schedule_name
 from app.infrastructure.db.mappers import to_pair_entity, to_survey_entity
 from app.infrastructure.db.models import Answer, Pair, Survey, Worker
 from app.infrastructure.db.repositories import (
@@ -15,7 +16,7 @@ from app.infrastructure.db.repositories import (
     SqlAlchemyWorkerRepository,
 )
 from app.infrastructure.db.review_assignments import candidates, create_pairs, lock_assignments, questions, templates
-from app.staff import access, employee_dependency, schedule_name
+from app.web_access import admin_dependency, employee_dependency, manager_dependency, require_manager
 
 router = APIRouter(prefix="/api/feedback")
 flow = SurveyFlowService(
@@ -71,11 +72,6 @@ class Selection(BaseModel):
     for_assistant: int
 
 
-async def require_manager(db, actor):
-    if not (await access(db, actor))["can_view_team"]:
-        raise HTTPException(403)
-
-
 class Template(BaseModel):
     title: str = Field(max_length=100)
     questions: list[str] = Field(min_length=5, max_length=5)
@@ -83,9 +79,8 @@ class Template(BaseModel):
 
 
 @router.post("/templates")
-async def create_template(data: Template, employee=employee_dependency):
-    db, actor = employee
-    await require_manager(db, actor)
+async def create_template(data: Template, employee=manager_dependency):
+    db, _ = employee
     if not data.title.strip() or any(not q.strip() or len(q) > 500 for q in data.questions):
         raise HTTPException(422)
     await lock_assignments(db)
@@ -104,9 +99,8 @@ async def create_template(data: Template, employee=employee_dependency):
 
 
 @router.get("/preview")
-async def preview(employee=employee_dependency):
-    db, actor = employee
-    await require_manager(db, actor)
+async def preview(employee=manager_dependency):
+    db, _ = employee
     pairs, skipped = await candidates(db, datetime.now())
     return dict(
         pairs=pairs,
@@ -116,9 +110,8 @@ async def preview(employee=employee_dependency):
 
 
 @router.post("/assign")
-async def assign(data: Selection, employee=employee_dependency):
-    db, actor = employee
-    await require_manager(db, actor)
+async def assign(data: Selection, employee=manager_dependency):
+    db, _ = employee
     await lock_assignments(db)
     surveys = await templates(db)
     if data.for_doctor not in surveys or data.for_assistant not in surveys:
@@ -202,10 +195,8 @@ class JournalFilter(BaseModel):
 
 
 @router.post("/journal")
-async def journal(filters: JournalFilter, employee=employee_dependency):
-    db, actor = employee
-    if not (await access(db, actor))["can_manage_roles"]:
-        raise HTTPException(403)
+async def journal(filters: JournalFilter, employee=admin_dependency):
+    db, _ = employee
     query = select(Answer)
     if filters.before is not None:
         query = query.where(Answer.id < filters.before)

@@ -14,7 +14,7 @@ from app.config import LlmSettings
 from app.infrastructure.db.models import KnowledgeItem, KnowledgeManipulation, KnowledgeSection
 from app.infrastructure.db.repositories import SqlAlchemyKnowledgeBaseRepository
 from app.infrastructure.llm.gateway import OpenAICompatibleLlmClient
-from app.staff import employee_dependency
+from app.web_access import employee_dependency
 
 router = APIRouter(prefix="/api/assistant")
 settings = LlmSettings()

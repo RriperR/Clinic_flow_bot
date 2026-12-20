@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 
 from app.infrastructure.db.models import ArticleFile, KnowledgeItem, KnowledgeManipulation, KnowledgeSection
-from app.staff import access, employee_dependency
+from app.web_access import employee_dependency, manager_dependency
 
 router = APIRouter(prefix="/api/knowledge")
 storage = Path("uploads")
@@ -41,13 +41,6 @@ class ArticleEdit(Heading):
     id: int | None = None
     version: str | None = None
     items: list[Block] = Field(min_length=1)
-
-
-async def editor(employee):
-    db, actor = employee
-    if not (await access(db, actor))["can_view_team"]:
-        raise HTTPException(403)
-    return db
 
 
 async def get_article(db, article_id, lock=False):
@@ -93,8 +86,8 @@ async def index(employee=employee_dependency):
 
 
 @router.post("/sections")
-async def create_section(data: Heading, employee=employee_dependency):
-    db = await editor(employee)
+async def create_section(data: Heading, employee=manager_dependency):
+    db, _ = employee
     if not data.title.strip():
         raise HTTPException(422)
     db.add(KnowledgeSection(title=data.title.strip()))
@@ -119,8 +112,8 @@ async def read_article(article_id: int, employee=employee_dependency):
 
 
 @router.post("/articles")
-async def save_article(data: ArticleEdit, employee=employee_dependency):
-    db = await editor(employee)
+async def save_article(data: ArticleEdit, employee=manager_dependency):
+    db, _ = employee
     section = await db.get(KnowledgeSection, data.section_id)
     if not section or not section.is_active or not data.title.strip():
         raise HTTPException(422)
@@ -149,8 +142,8 @@ async def save_article(data: ArticleEdit, employee=employee_dependency):
 
 
 @router.post("/articles/{article_id}/files")
-async def upload(article_id: int, name: str, request: Request, employee=employee_dependency):
-    db = await editor(employee)
+async def upload(article_id: int, name: str, request: Request, employee=manager_dependency):
+    db, _ = employee
     await get_article(db, article_id)
     mime = request.headers.get("content-type", "")
     if mime not in formats or not name or len(name) > 255 or not name.isprintable():
@@ -195,8 +188,8 @@ async def download(key: str, employee=employee_dependency):
 
 
 @router.get("/archive")
-async def archived(employee=employee_dependency):
-    db = await editor(employee)
+async def archived(employee=manager_dependency):
+    db, _ = employee
     articles = await db.scalars(
         select(KnowledgeManipulation)
         .join(KnowledgeSection, KnowledgeSection.id == KnowledgeManipulation.section_id)
@@ -212,8 +205,8 @@ class Visibility(BaseModel):
 
 
 @router.post("/articles/{article_id}/visibility")
-async def visibility(article_id: int, data: Visibility, employee=employee_dependency):
-    db = await editor(employee)
+async def visibility(article_id: int, data: Visibility, employee=manager_dependency):
+    db, _ = employee
     article = await db.get(KnowledgeManipulation, article_id, with_for_update=True)
     if not article:
         raise HTTPException(404)
@@ -225,8 +218,8 @@ async def visibility(article_id: int, data: Visibility, employee=employee_depend
 
 
 @router.post("/articles/{article_id}/files/{key}/remove")
-async def remove_file(article_id: int, key: str, employee=employee_dependency):
-    db = await editor(employee)
+async def remove_file(article_id: int, key: str, employee=manager_dependency):
+    db, _ = employee
     await get_article(db, article_id, lock=True)
     file = await db.get(ArticleFile, key)
     if not file or file.article_id != article_id:

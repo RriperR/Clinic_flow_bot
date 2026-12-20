@@ -13,7 +13,7 @@ from app.infrastructure.db.repositories import (
     SqlAlchemyInstrumentMoveRepository,
     SqlAlchemyInstrumentRepository,
 )
-from app.staff import employee_dependency
+from app.web_access import employee_dependency
 
 router = APIRouter(prefix="/api/instruments")
 service = InstrumentTransferService(

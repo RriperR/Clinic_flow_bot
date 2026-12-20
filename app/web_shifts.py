@@ -15,7 +15,7 @@ from app.infrastructure.db.models import Shift, ShiftPlan
 from app.infrastructure.db.positions import key, roster
 from app.infrastructure.db.repositories import SqlAlchemyShiftRepository, SqlAlchemyWorkerRepository
 from app.infrastructure.db.unit_of_work import SqlAlchemyUnitOfWork
-from app.staff import access, employee_dependency
+from app.web_access import access, employee_dependency
 
 router = APIRouter(prefix="/api/shifts")
 workers = SqlAlchemyWorkerRepository()

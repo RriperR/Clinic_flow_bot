@@ -5,7 +5,7 @@ from pydantic import BaseModel, Field, StrictInt, StringConstraints
 from sqlalchemy import select
 
 from app.infrastructure.db.models import Attempt, Quiz, Worker
-from app.staff import access, employee_dependency
+from app.web_access import employee_dependency, manager_dependency
 
 router = APIRouter(prefix="/api/quizzes")
 Label = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=150)]
@@ -44,15 +44,9 @@ class Submission(BaseModel):
     version: StrictInt
 
 
-async def require_manager(db, actor):
-    if not (await access(db, actor))["can_view_team"]:
-        raise HTTPException(403)
-
-
 @router.post("")
-async def launch(data: Launch, employee=employee_dependency):
+async def launch(data: Launch, employee=manager_dependency):
     db, actor = employee
-    await require_manager(db, actor)
     for q in data.questions:
         if not valid(q.correct, q.options) or len(set(q.options)) != len(q.options):
             raise HTTPException(422)
@@ -73,9 +67,8 @@ async def assign(db, quiz, workers):
 
 
 @router.post("/{quiz_id}/assign")
-async def extend(quiz_id: int, data: Recipients, employee=employee_dependency):
-    db, actor = employee
-    await require_manager(db, actor)
+async def extend(quiz_id: int, data: Recipients, employee=manager_dependency):
+    db, _ = employee
     quiz = await db.get(Quiz, quiz_id, with_for_update=True)
     if not quiz:
         raise HTTPException(404)
@@ -111,9 +104,8 @@ async def assigned(employee=employee_dependency):
 
 
 @router.get("/results")
-async def results(employee=employee_dependency):
-    db, actor = employee
-    await require_manager(db, actor)
+async def results(employee=manager_dependency):
+    db, _ = employee
     rows = await db.execute(
         select(Attempt, Quiz, Worker.full_name)
         .select_from(Attempt)

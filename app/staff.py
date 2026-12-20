@@ -1,53 +1,35 @@
 from datetime import date
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 from sqlalchemy import delete, select, text
 
 from app.application.registration.phone import normalize_phone
 from app.application.reports.actual import period_starts
-from app.config import BotSettings
-from app.domain.workers.roles import ASSISTANT_POSITIONS, MAIN_BRANCH, Position, schedule_name as schedule_name
-from app.infrastructure.db.models import AdminUser, ScheduleIssue, Shift, Worker, WorkerRole
+from app.domain.workers.roles import ASSISTANT_POSITIONS, MAIN_BRANCH, Position, schedule_name
+from app.infrastructure.db.models import ScheduleIssue, Shift, Worker, WorkerRole
 from app.infrastructure.db.positions import Job, roster, save_jobs
 from app.infrastructure.db.reports import report_details, reports_for_staff
-from app.web_auth import current_employee
+from app.web_access import (
+    access,
+    admin_dependency,
+    employee_dependency,
+    is_admin,
+    manager_dependency,
+    positions,
+    require_manager,
+)
 
 router = APIRouter(prefix="/api/staff")
-employee_dependency = Depends(current_employee)
 
 
 class Assignment(BaseModel):
     roles: set[Position]
 
 
-async def positions(db, worker_id):
-    return sorted(
-        await db.scalars(
-            select(WorkerRole.role).where(WorkerRole.worker_id == worker_id, WorkerRole.branch_id == MAIN_BRANCH)
-        )
-    )
-
-
-async def access(db, worker):
-    admin = worker.chat_id in BotSettings().admin_chat_ids or bool(
-        await db.scalar(select(AdminUser.id).where(AdminUser.chat_id == worker.chat_id))
-    )
-    roles = await positions(db, worker.id)
-    return {
-        "roles": roles,
-        "can_take_shifts": any(role in roles for role in ASSISTANT_POSITIONS),
-        "can_manage_roles": admin,
-        "can_view_team": admin or Position.HEAD_NURSE in roles,
-    }
-
-
 @router.get("")
-async def list_staff(employee=employee_dependency):
-    db, actor = employee
-    permissions = await access(db, actor)
-    if not permissions["can_view_team"]:
-        raise HTTPException(403)
+async def list_staff(employee=manager_dependency):
+    db, _ = employee
     workers = await db.scalars(select(Worker).where(Worker.is_active.is_(True)).order_by(Worker.full_name))
     reports = await reports_for_staff(db)
     by_worker = {}
@@ -70,8 +52,7 @@ async def shift_report(
 ):
     db, actor = employee
     if worker_id is not None and worker_id != actor.id:
-        if not (await access(db, actor))["can_view_team"]:
-            raise HTTPException(403)
+        await require_manager(db, actor)
         if not await db.scalar(select(Worker.id).where(Worker.id == worker_id, Worker.is_active.is_(True))):
             raise HTTPException(404)
     today = date.today()
@@ -85,10 +66,8 @@ async def shift_report(
 
 
 @router.post("/{worker_id}/roles")
-async def assign_roles(worker_id: int, data: Assignment, employee=employee_dependency):
-    db, actor = employee
-    if not (await access(db, actor))["can_manage_roles"]:
-        raise HTTPException(403)
+async def assign_roles(worker_id: int, data: Assignment, employee=admin_dependency):
+    db, _ = employee
     target = await db.get(Worker, worker_id, with_for_update=True)
     if not target or not target.is_active:
         raise HTTPException(404)
@@ -186,12 +165,10 @@ class StaffData(BaseModel):
 
 
 async def editable(db, actor, target, roles):
-    rights = await access(db, actor)
-    if not rights["can_view_team"]:
-        raise HTTPException(403)
+    rights = await require_manager(db, actor)
     if target and target.id == actor.id:
         raise HTTPException(403, "Нельзя менять собственную запись")
-    if target and (await access(db, target))["can_manage_roles"]:
+    if target and await is_admin(db, target):
         raise HTTPException(403, "Сначала снимите права администратора")
     if not rights["can_manage_roles"] and (
         Position.HEAD_NURSE in roles or (target and Position.HEAD_NURSE in await positions(db, target.id))
@@ -200,10 +177,8 @@ async def editable(db, actor, target, roles):
 
 
 @router.get("/directory")
-async def directory(employee=employee_dependency):
+async def directory(employee=manager_dependency):
     db, actor = employee
-    if not (await access(db, actor))["can_view_team"]:
-        raise HTTPException(403)
     jobs = {}
     for a, alias, _ in await roster(db):
         jobs.setdefault(a.worker_id, []).append(
@@ -286,9 +261,7 @@ async def replace_roles(db, worker_id, roles, jobs=None):
 
 
 @router.get("/schedule-issues")
-async def schedule_issues(employee=employee_dependency):
-    db, actor = employee
-    if not (await access(db, actor))["can_manage_roles"]:
-        raise HTTPException(403)
+async def schedule_issues(employee=admin_dependency):
+    db, _ = employee
     rows = await db.scalars(select(ScheduleIssue).where(ScheduleIssue.day >= date.today()).order_by(ScheduleIssue.day))
     return [f"{r.day:%d.%m.%Y} · {r.message}" for r in rows]

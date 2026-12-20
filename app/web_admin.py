@@ -9,23 +9,16 @@ from sqlalchemy.exc import IntegrityError
 from app.application.instruments.transfer_use_case import InstrumentTransferService
 from app.config import BotSettings
 from app.infrastructure.db.models import AdminUser, Cabinet, Instrument, InstrumentMove, Worker
-from app.staff import access, employee_dependency
 from app.text_utils import normalize_text
+from app.web_access import admin_dependency
 
 router = APIRouter(prefix="/api/admin")
 STERILE = normalize_text(InstrumentTransferService.STERILIZATION_CABINET_NAME)
 
 
-async def administrator(employee):
-    db, actor = employee
-    if not (await access(db, actor))["can_manage_roles"]:
-        raise HTTPException(403)
-    return db, actor
-
-
 @router.get("")
-async def overview(employee=employee_dependency):
-    db, actor = await administrator(employee)
+async def overview(employee=admin_dependency):
+    db, actor = employee
     fixed = set(BotSettings().admin_chat_ids)
     admins = fixed.union(await db.scalars(select(AdminUser.chat_id)))
     workers = await db.scalars(select(Worker).where(Worker.is_active.is_(True)).order_by(Worker.full_name))
@@ -46,8 +39,8 @@ async def overview(employee=employee_dependency):
 
 
 @router.post("/rights/{worker_id}")
-async def rights(worker_id: int, grant: bool, employee=employee_dependency):
-    db, actor = await administrator(employee)
+async def rights(worker_id: int, grant: bool, employee=admin_dependency):
+    db, actor = employee
     worker = await db.get(Worker, worker_id, with_for_update=True)
     if not worker or not worker.is_active or not worker.chat_id:
         raise HTTPException(404)
@@ -76,8 +69,8 @@ class Edit(BaseModel):
 
 
 @router.post("/catalog")
-async def catalog(data: Edit, employee=employee_dependency):
-    db, _ = await administrator(employee)
+async def catalog(data: Edit, employee=admin_dependency):
+    db, _ = employee
     room = data.kind == "room"
     model = Cabinet if room else Instrument
     name = " ".join(data.name.split())
