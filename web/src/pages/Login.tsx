@@ -20,7 +20,7 @@ const labels = {
   call_check: [
     'Позвонить самому',
     'Получить номер',
-    'Позвоните с номера из карточки сотрудника. После звонка вернитесь в приложение.',
+    'Для проверки передадим введённый номер в SMS.RU. Позвоните с него и вернитесь в приложение.',
   ],
 }
 
@@ -239,6 +239,11 @@ export function Login({ refresh, picker }: Props) {
                         <Phone size={18} />
                         {ticket.number}
                       </a>
+                      {ticket.backup && (
+                        <a className="link" href={'tel:' + ticket.backup}>
+                          Запасной номер {ticket.backup}
+                        </a>
+                      )}
                       <p role="status">Вернитесь после звонка. Вход произойдёт автоматически.</p>
                     </>
                   )}

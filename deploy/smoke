@@ -84,6 +84,42 @@ DO $$ BEGIN IF EXISTS (SELECT FROM passkeys) OR EXISTS (SELECT FROM web_sessions
 THEN RAISE EXCEPTION 'phone update kept credentials'; END IF; END $$;
 ROLLBACK;
 SQL
+# Exercise the PWA-only flow against PostgreSQL without contacting the provider.
+BOT_TOKEN='' AUTH_METHODS=flash_call,call_check,passkey SMS_RU_API_ID=offline \
+  AUTH_SECRET=offline-only-0000000000000000000000 PASSKEY_ORIGIN=https://clinic.test \
+  deploy/clinic pwa run --rm --no-deps -T web python - <<'PY'
+import asyncio
+from unittest.mock import AsyncMock
+import httpx
+from app.web import app
+from app import web_auth
+from app.infrastructure.db.models import Worker, async_session
+
+async def verify():
+    provider = AsyncMock()
+    provider.start.return_value = ("test-ref", "+78000000000", None)
+    provider.status.return_value = "confirmed"
+    web_auth.calls = lambda: provider
+    async with async_session.begin() as db:
+        worker = await db.get(Worker, 1)
+        worker.phone = "79000000011"
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app),
+        base_url="https://clinic.test/api/auth/", headers={"X-Clinic-Flow":"1"}) as client:
+        attempt = await client.post("request", json={"phone":"79000000011","method":"call_check"})
+        attempt.raise_for_status()
+        result = await client.post("call-status", json={"challenge":attempt.json()["challenge"]})
+        assert result.json()["status"] == "confirmed"
+        opts = await client.post("passkeys/register/options")
+        assert opts.json()["rp"]["id"] == "clinic.test"
+        async with async_session.begin() as db:
+            (await db.get(Worker,1)).is_active = False
+        assert (await client.get("passkeys")).status_code == 401
+        async with async_session.begin() as db:
+            (await db.get(Worker,1)).is_active = True
+        assert (await client.get("passkeys")).status_code == 401
+
+asyncio.run(verify())
+PY
 curl --fail --silent --show-error "http://127.0.0.1:$WEB_PORT/api/health"
 test "$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$WEB_PORT/api/demo")" = 404
 deploy/clinic exec -T web python - <<'PY'

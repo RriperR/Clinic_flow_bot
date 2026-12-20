@@ -22,7 +22,13 @@ def _trigger(condition):
 
 def upgrade():
     op.add_column("login_codes", sa.Column("method", sa.String(30), nullable=False, server_default="telegram"))
-    op.add_column("login_codes", sa.Column("reference", sa.String(128)))
+    op.create_table(
+        "outgoing_calls",
+        sa.Column("phone_digest", sa.String(64), primary_key=True),
+        sa.Column("challenge", sa.String(64), nullable=False, unique=True),
+        sa.Column("issued", sa.BigInteger, nullable=False),
+        sa.Column("reference", sa.String(128)),
+    )
     op.create_table(
         "passkeys",
         sa.Column("credential", sa.String(1400), primary_key=True),
@@ -47,5 +53,5 @@ def downgrade():
     op.drop_table("passkeys")
     op.execute("DELETE FROM login_identities WHERE provider IN ('flash_call','call_check','passkey')")
     op.execute("DELETE FROM login_codes WHERE method <> 'telegram'")
-    op.drop_column("login_codes", "reference")
+    op.drop_table("outgoing_calls")
     op.drop_column("login_codes", "method")

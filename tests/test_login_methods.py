@@ -37,7 +37,7 @@ async def client(monkeypatch):
     monkeypatch.setenv("SMS_RU_API_ID", "fake")
     monkeypatch.setenv("PASSKEY_ORIGIN", ORIGIN)
     monkeypatch.setattr(SmsRu, "flash", AsyncMock(return_value="0123"))
-    monkeypatch.setattr(SmsRu, "start", AsyncMock(return_value=("internal-id", "+78000000000")))
+    monkeypatch.setattr(SmsRu, "start", AsyncMock(return_value=("internal-id", "+78000000000", "+74950000000")))
     monkeypatch.setattr(SmsRu, "status", AsyncMock(side_effect=["pending", "confirmed"]))
     auth_config.cache_clear()
     try:
@@ -115,7 +115,7 @@ async def test_gateway(monkeypatch):
         ),
     )
     assert await gateway.flash(PHONE, "127.0.0.1") == "0123"
-    assert await gateway.start(PHONE) == ("provider", "+78000000000")
+    assert await gateway.start(PHONE) == ("provider", "+78000000000", None)
     assert [await gateway.status("provider") for _ in range(3)] == ["pending", "confirmed", "expired"]
     with pytest.raises(CallUnavailableError):
         await gateway.status("provider")
@@ -192,3 +192,13 @@ async def test_passkeys(client):
     assert (await client.post("passkeys/reset")).status_code == 200
     async with web_auth.async_session() as db:
         assert not await db.scalar(select(WebSession).where(WebSession.digest == web_auth.session_hash(token)))
+
+
+async def test_outgoing_unknown_phone(client):
+    result = await client.post("request", json={"phone": "79000000022", "method": "call_check"})
+    assert result.status_code == 200
+    assert result.json()["backup"] == "+74950000000"
+    data = {"challenge": result.json()["challenge"]}
+    assert (await client.post("call-status", json=data)).json()["status"] == "pending"
+    assert (await client.post("call-status", json=data)).status_code == 401
+    assert not client.cookies

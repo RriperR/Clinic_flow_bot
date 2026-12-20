@@ -38,7 +38,8 @@ class SmsRu:
         number = str(data.get("call_phone", "")).lstrip("+")
         if not isinstance(ref, str) or not 1 <= len(ref) <= 128 or not re.fullmatch("7[0-9]{10}", number):
             raise CallUnavailableError
-        return ref, "+" + number
+        backup = str(data.get("call_phone2", "")).lstrip("+")
+        return ref, "+" + number, "+" + backup if re.fullmatch("7[0-9]{10}", backup) else None
 
     async def status(self, ref):
         data = await self._request("callcheck/status", check_id=ref)

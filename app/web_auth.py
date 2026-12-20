@@ -22,6 +22,7 @@ from app.infrastructure.db.models import (
     LoginCode,
     LoginIdentity,
     LoginLimit,
+    OutgoingCall,
     WebSession,
     Worker,
 )
@@ -143,6 +144,48 @@ async def flash_delivery(phone, ip, challenge):
             pair.LoginCode.digest = code_hash(challenge, code, pair.Worker, "flash_call")
 
 
+async def outgoing(phone, challenge, now):
+    # The number to dial and polling behavior must not reveal directory membership.
+    await reserve_outgoing(phone, challenge, now)
+    try:
+        ref, number, backup = await calls().start(phone)
+    except CallUnavailableError:
+        raise HTTPException(503) from None
+    async with async_session.begin() as db:
+        pending = await db.scalar(select(OutgoingCall).where(OutgoingCall.challenge == challenge).with_for_update())
+        if not pending:
+            raise HTTPException(409)
+        pending.reference = ref
+    return {"challenge": challenge, "number": number, "backup": backup}
+
+
+async def reserve_outgoing(phone, challenge, now):
+    digest = hmac.digest(auth_config().secret.encode(), f"outgoing:{phone}".encode(), "sha256").hex()
+    async with async_session.begin() as db:
+        insert = sqlite_insert if db.get_bind().dialect.name == "sqlite" else pg_insert
+        values = dict(challenge=challenge, issued=now, reference=None)
+        stmt = (
+            insert(OutgoingCall)
+            .values(phone_digest=digest, **values)
+            .on_conflict_do_update(
+                index_elements=[OutgoingCall.phone_digest], set_=values, where=OutgoingCall.issued <= now - 60
+            )
+            .returning(OutgoingCall.challenge)
+        )
+        if not await db.scalar(stmt):
+            raise HTTPException(429)
+        row = await unique_worker(db, phone, "call_check")
+        worker = await login_worker(db, row.id, "call_check") if row else None
+        if worker and normalize_phone(worker.phone) == phone:
+            record = await db.get(LoginCode, worker.id, with_for_update=True) or LoginCode(worker_id=worker.id)
+            record.challenge = challenge
+            record.method = "call_check"
+            record.digest = code_hash(challenge, "confirmed", worker, record.method)
+            record.issued = now
+            record.attempts = 1
+            db.add(record)
+
+
 @router.post("/request")
 async def request_code(data: Phone, tasks: BackgroundTasks, request: Request):
     method = data.method
@@ -159,22 +202,20 @@ async def request_code(data: Phone, tasks: BackgroundTasks, request: Request):
             raise HTTPException(422)
         await check_rate(request, "calls", 5, subject=phone, minutes=60)
     now = int(time.time())
+    if method == "call_check":
+        await check_rate(request, "outgoing_budget", 100, subject="clinic", minutes=1440)
+        return await outgoing(phone, challenge, now)
     async with async_session.begin() as db:
         row = await unique_worker(db, phone, method)
         worker = await login_worker(db, row.id, method) if row else None
         if not worker or normalize_phone(worker.phone) != phone:
-            if method == "call_check":
-                raise HTTPException(409)
             return reply
         old = await db.get(LoginCode, worker.id, with_for_update=True)
         if old and old.issued > now - 60:
-            if method == "call_check":
-                raise HTTPException(409)
             return reply
         record = old or LoginCode(worker_id=worker.id)
         record.challenge = challenge
         record.method = method
-        record.reference = None
         record.digest = ""
         record.issued = now
         record.attempts = 5 if method == "telegram" else 3
@@ -187,22 +228,10 @@ async def request_code(data: Phone, tasks: BackgroundTasks, request: Request):
         await check_rate(request, "call_budget", 100, subject="clinic", minutes=1440)
     if method == "flash_call":
         tasks.add_task(flash_delivery, phone, request.client.host if request.client else "", challenge)
-    if method == "call_check":
-        try:
-            ref, number = await calls().start(phone)
-        except CallUnavailableError:
-            raise HTTPException(503) from None
-        async with async_session.begin() as db:
-            record = await db.scalar(select(LoginCode).where(LoginCode.challenge == challenge).with_for_update())
-            if not record:
-                raise HTTPException(409)
-            record.reference = ref
-            record.digest = code_hash(challenge, ref, await db.get(Worker, record.worker_id), method)
-        reply["number"] = number
     return reply
 
 
-async def complete(challenge, response, *, code=None, reference=None):
+async def complete(challenge, response, *, code=None, confirmed=False):
     now = int(time.time())
     async with async_session.begin() as db:
         row = (
@@ -217,12 +246,14 @@ async def complete(challenge, response, *, code=None, reference=None):
         if not record or record.challenge != challenge or record.attempts <= 0 or record.issued <= now - 300:
             raise HTTPException(401)
         if record.method == "call_check":
-            if not reference or record.reference != reference:
+            if not confirmed:
                 raise HTTPException(401)
-        elif not code or not record.digest:
+        elif confirmed or not code or not record.digest:
             raise HTTPException(401)
         record.attempts -= 1
-        if hmac.compare_digest(record.digest, code_hash(challenge, reference or code, worker, record.method)):
+        if hmac.compare_digest(
+            record.digest, code_hash(challenge, "confirmed" if confirmed else code, worker, record.method)
+        ):
             identity = await login_identity(db, worker, record.method)
             if not identity:
                 raise HTTPException(401)
@@ -246,11 +277,8 @@ async def call_status(data: Challenge, response: Response, request: Request):
     await check_rate(request, "poll_one", 20, subject=data.challenge)
     async with async_session() as db:
         ref = await db.scalar(
-            select(LoginCode.reference).where(
-                LoginCode.challenge == data.challenge,
-                LoginCode.method == "call_check",
-                LoginCode.attempts > 0,
-                LoginCode.issued > int(time.time()) - 300,
+            select(OutgoingCall.reference).where(
+                OutgoingCall.challenge == data.challenge, OutgoingCall.issued > int(time.time()) - 300
             )
         )
     if not ref:
@@ -259,10 +287,19 @@ async def call_status(data: Challenge, response: Response, request: Request):
         status = await calls().status(ref)
     except CallUnavailableError:
         raise HTTPException(503) from None
+    if status != "pending":
+        async with async_session.begin() as db:
+            consumed = await db.scalar(
+                delete(OutgoingCall)
+                .where(OutgoingCall.challenge == data.challenge, OutgoingCall.reference == ref)
+                .returning(OutgoingCall.challenge)
+            )
+            if not consumed:
+                raise HTTPException(401)
     if status == "expired":
         raise HTTPException(401)
     if status == "confirmed":
-        await complete(data.challenge, response, reference=ref)
+        await complete(data.challenge, response, confirmed=True)
     return {"status": status}
 
 

@@ -9,7 +9,7 @@ import { request } from './api'
 
 export type PhoneMethod = 'flash_call' | 'call_check' | 'telegram'
 export type Method = PhoneMethod | 'passkey'
-export type Challenge = { challenge: string; number?: string }
+export type Challenge = { challenge: string; number?: string; backup?: string | null }
 export const supportsKeys = window.isSecureContext && browserSupportsWebAuthn()
 const keys = 'auth/passkeys'
 

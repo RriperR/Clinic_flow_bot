@@ -217,6 +217,13 @@ class LoginCode(Base):
     issued: Mapped[int] = mapped_column(BigInteger)
     attempts: Mapped[int] = mapped_column(Integer)
     method: Mapped[str] = mapped_column(String(30), server_default="telegram")
+
+
+class OutgoingCall(Base):
+    __tablename__ = "outgoing_calls"
+    phone_digest: Mapped[str] = mapped_column(String(64), primary_key=True)
+    challenge: Mapped[str] = mapped_column(String(64), unique=True)
+    issued: Mapped[int] = mapped_column(BigInteger)
     reference: Mapped[str | None] = mapped_column(String(128))
 
 
