@@ -11,7 +11,7 @@ from app import staff, web_admin, web_assistant, web_feedback, web_instruments, 
 from app.operations import health_status
 from app.web_auth import router
 
-app = FastAPI(title="Clinic Flow")
+app = FastAPI(title="Clinic Flow", openapi_url=None if os.getenv("APP_ENV") == "production" else "/openapi.json")
 
 
 app.include_router(router)
@@ -65,6 +65,7 @@ if __name__ == "__main__":
         "app.web:app",
         host="0.0.0.0",  # noqa: S104 - Docker publishes this port on loopback only.
         port=8148,
+        access_log=development,
         reload=development,
         reload_dirs=["app"] if development else None,
     )

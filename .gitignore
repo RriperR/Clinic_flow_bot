@@ -23,3 +23,6 @@ secrets/*
 !secrets/.gitkeep
 
 uploads/
+.env.*
+!.env.example
+!.env.production.example

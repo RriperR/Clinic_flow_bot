@@ -77,3 +77,31 @@ async def test_cleanup(sessions):
         assert list(await db.scalars(select(WebSession.digest))) == ["valid"]
         assert await db.get(LoginCode, 1) is None
         assert await db.get(LoginLimit, "old") is None
+
+
+def test_production_validation(monkeypatch, tmp_path):
+    from app.config import load_settings
+    from app.preflight import validate
+
+    monkeypatch.setenv("APP_ENV", "production")
+    monkeypatch.setenv("LOCAL_DEMO", "0")
+    monkeypatch.setenv("FORWARDED_ALLOW_IPS", "172.25.0.1")
+    for key in ("FEEDBACK_FOR_DOCTOR_ID", "FEEDBACK_FOR_ASSISTANT_ID"):
+        monkeypatch.delenv(key, raising=False)
+    cfg = load_settings()
+    cfg.bot.token = "123:" + ("x" * 35)
+    cfg.bot.admin_chat_ids_raw = "42"
+    cfg.db.user = cfg.db.name = "clinic"
+    cfg.db.password = "password@123:ABC%"  # noqa: S105
+    cfg.llm.api_key = cfg.llm.model = cfg.llm.base_url = ""
+    cfg.sheets.main_table = cfg.sheets.schedule_table = ""
+    assert not validate(cfg)
+    monkeypatch.setenv("LOCAL_DEMO", "1")
+    monkeypatch.setenv("FORWARDED_ALLOW_IPS", "*")
+    cfg.sheets.main_table = cfg.sheets.schedule_table = "a" * 45
+    cfg.sheets.credentials_path = tmp_path / "absent.json"
+    cfg.bot.token = "incomplete"  # noqa: S105
+    cfg.llm.api_key = "private"
+    errors = validate(cfg)
+    assert len(errors) == 6
+    assert "private" not in repr(errors) and "incomplete" not in repr(errors)
