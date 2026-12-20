@@ -20,6 +20,7 @@ from app.domain.entities import (
     Survey as SurveyEntity,
     Worker as WorkerEntity,
 )
+from app.domain.instruments.entities import MovePhotoKeys
 from app.domain.repositories import (
     AdminRepository,
     AnswerRepository,
@@ -713,7 +714,7 @@ class SqlAlchemyInstrumentRepository(InstrumentRepository):
 
 
 class SqlAlchemyInstrumentMoveRepository(InstrumentMoveRepository):
-    async def transfer(self, move: InstrumentMoveEntity, photos: tuple[int, bytes, bytes] | None) -> bool:
+    async def transfer(self, move: InstrumentMoveEntity, photos: MovePhotoKeys | None) -> bool:
         from app.infrastructure.db.models import MovePhotos
 
         async with async_session.begin() as session:
@@ -729,8 +730,14 @@ class SqlAlchemyInstrumentMoveRepository(InstrumentMoveRepository):
             session.add(row)
             if photos:
                 await session.flush()
-                actor, before, after = photos
-                session.add(MovePhotos(move_id=row.id, worker_id=actor, before=before, after=after))
+                session.add(
+                    MovePhotos(
+                        move_id=row.id,
+                        worker_id=photos.worker_id,
+                        before_key=photos.before_key,
+                        after_key=photos.after_key,
+                    )
+                )
             return True
 
     async def add(self, move: InstrumentMoveEntity) -> None:

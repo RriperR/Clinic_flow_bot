@@ -2,11 +2,13 @@ from base64 import b64decode
 from binascii import Error
 from typing import Literal
 
-from fastapi import APIRouter, HTTPException, Response
+from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 
+from app import attachments
 from app.application.instruments.transfer_use_case import InstrumentTransferService
+from app.domain.instruments.entities import MovePhotoKeys
 from app.infrastructure.db.models import Cabinet, Instrument, InstrumentMove, MovePhotos
 from app.infrastructure.db.repositories import (
     SqlAlchemyCabinetRepository,
@@ -85,19 +87,25 @@ async def inventory(employee=employee_dependency):
 @router.post("")
 async def transfer(data: Transfer, employee=employee_dependency):
     _, actor = employee
-    photos = (actor.id, jpeg(data.before), jpeg(data.after))
-    ok = await service.transfer_instrument(
-        data.instrument, data.source, data.target, "", "", actor.chat_id or "", photos=photos
-    )
-    if not ok:
-        raise HTTPException(409)
+    before, after = jpeg(data.before), jpeg(data.after)
+    async with (
+        attachments.staged(attachments.single_chunk(before)) as before_key,
+        attachments.staged(attachments.single_chunk(after)) as after_key,
+    ):
+        photos = MovePhotoKeys(worker_id=actor.id, before_key=before_key, after_key=after_key)
+        ok = await service.transfer_instrument(
+            data.instrument, data.source, data.target, "", "", actor.chat_id or "", photos=photos
+        )
+        if not ok:
+            raise HTTPException(409)
     return {"ok": True}
 
 
 @router.get("/{move_id}/{side}")
 async def photo(move_id: int, side: Literal["before", "after"], employee=employee_dependency):
     db, _ = employee
-    raw = await db.scalar(select(getattr(MovePhotos, side)).where(MovePhotos.move_id == move_id))
-    if not raw:
+    column = MovePhotos.before_key if side == "before" else MovePhotos.after_key
+    key = await db.scalar(select(column).where(MovePhotos.move_id == move_id))
+    if not key:
         raise HTTPException(404)
-    return Response(raw, media_type="image/jpeg", headers={"X-Content-Type-Options": "nosniff"})
+    return await attachments.storage.download(key, "image/jpeg")

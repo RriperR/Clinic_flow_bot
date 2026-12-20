@@ -3,7 +3,7 @@ from datetime import date
 
 import httpx
 import pytest
-from app import web_assistant
+from app import attachments, web_assistant
 from app.application.llm.ports import LlmCompletion, ToolCall
 from app.infrastructure.db import repositories
 from app.infrastructure.db.models import (
@@ -26,7 +26,8 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 
 @pytest.fixture
-async def client(monkeypatch):
+async def client(monkeypatch, tmp_path):
+    monkeypatch.setattr(attachments, "storage", attachments.LocalStorage(tmp_path))
     engine = create_async_engine("sqlite+aiosqlite://")
     sessions = async_sessionmaker(engine)
     async with engine.begin() as conn:
@@ -79,19 +80,45 @@ async def test_review(client):
         assert (answer.answer1, answer.answer5, answer.object) == ("5", "г", "Б")
 
 
-async def test_route(client):
+async def test_route(client, tmp_path):
+    from app.infrastructure.db.models import MovePhotos
+
     raw = b"\xff\xd8\xfftest\xff\xd9"
     image = b64encode(raw).decode()
     data = dict(instrument=1, source=1, target=2, before=image, after=image)
     assert (await client.post("instruments", json={**data, "after": "bad"})).status_code == 422
     assert (await client.post("instruments", json=data)).status_code == 200
     assert (await client.post("instruments", json=data)).status_code == 409
+    async with repositories.async_session() as db:
+        photos = await db.get(MovePhotos, 1)
+        assert photos.before_key != photos.after_key
+        assert {p.name for p in tmp_path.iterdir()} == {photos.before_key, photos.after_key}
+        assert (tmp_path / photos.before_key).read_bytes() == raw
     inventory = (await client.get("instruments")).json()
     assert inventory["items"][0]["target"] == 1
     assert inventory["history"][0]["photos"]
     assert (await client.get("instruments/1/before")).content == raw
+    assert (await client.get("instruments/1/after")).content == raw
+    (tmp_path / photos.before_key).unlink()
+    assert (await client.get("instruments/1/before")).status_code == 404
     assert (await client.post("instruments", json={**data, "source": 2, "target": 3})).status_code == 409
     assert (await client.post("instruments", json={**data, "source": 2, "target": 1})).status_code == 200
+
+
+async def test_failed_second_write(client, monkeypatch, tmp_path):
+    original = attachments.storage.put
+    image = b64encode(b"\xff\xd8\xfftest\xff\xd9").decode()
+
+    async def fail_second(key, chunks):
+        if list(tmp_path.iterdir()):
+            raise OSError("no space")
+        await original(key, chunks)
+
+    monkeypatch.setattr(attachments.storage, "put", fail_second)
+    with pytest.raises(OSError, match="no space"):
+        await client.post("instruments", json=dict(instrument=1, source=1, target=2, before=image, after=image))
+    assert not list(tmp_path.iterdir())
+    assert not (await client.get("instruments")).json()["history"]
 
 
 async def test_assistant(client, monkeypatch):
@@ -223,8 +250,7 @@ def test_private_monthly_batches():
     assert not later["comments"] and later["ratings"][0]["total"] == 4
 
 
-async def test_article_archive(client, monkeypatch, tmp_path):
-    from app import web_knowledge
+async def test_article_archive(client, tmp_path):
     from app.application.agent.catalog import _format_knowledge_content
     from app.application.knowledge_base.dto import KnowledgeContentItem
     from app.infrastructure.db.models import WorkerRole
@@ -233,11 +259,13 @@ async def test_article_archive(client, monkeypatch, tmp_path):
         _format_knowledge_content([KnowledgeContentItem("Заголовок", None, "Текст", "Примечание")])
         == "Заголовок\nТекст — Примечание"
     )
-    monkeypatch.setattr(web_knowledge, "storage", tmp_path)
     assert (await client.get("knowledge/archive")).status_code == 403
     async with repositories.async_session.begin() as db:
         db.add(WorkerRole(worker_id=1, branch_id=1, role="head_nurse"))
     path = "knowledge/articles/1"
+    bad = await client.post(path + "/files?name=a.pdf", content=b"bad", headers={"Content-Type": "application/pdf"})
+    assert bad.status_code == 415
+    assert not list(tmp_path.iterdir())
     result = await client.post(
         path + "/files?name=a.pdf", content=b"%PDF-example", headers={"Content-Type": "application/pdf"}
     )

@@ -1,0 +1,83 @@
+"""Private PWA attachments. The database only knows opaque object keys."""
+
+import re
+from collections.abc import AsyncGenerator, AsyncIterator
+from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import Protocol
+from uuid import uuid4
+
+import anyio
+from fastapi import HTTPException, Response
+from fastapi.responses import FileResponse
+
+
+class AttachmentStorage(Protocol):
+    async def put(self, key: str, chunks: AsyncIterator[bytes]) -> None:
+        """Create a new object, cleaning up partial writes on failure."""
+        ...
+
+    async def delete(self, key: str) -> None: ...
+    async def exists(self, key: str) -> bool: ...
+    async def download(self, key: str, mime: str, name: str | None = None) -> Response: ...
+
+
+class LocalStorage:
+    def __init__(self, root: Path):
+        self.root = root
+
+    def _path(self, key: str) -> Path:
+        if not re.fullmatch(r"[a-f0-9]{32}", key):
+            raise ValueError("Invalid attachment key")
+        return self.root / key
+
+    async def put(self, key: str, chunks: AsyncIterator[bytes]) -> None:
+        path = self._path(key)
+        await anyio.Path(self.root).mkdir(exist_ok=True, parents=True)
+        file = await anyio.open_file(path, "xb")
+        try:
+            async with file:
+                async for chunk in chunks:
+                    await file.write(chunk)
+        except BaseException:
+            with anyio.CancelScope(shield=True):
+                await self.delete(key)
+            raise
+
+    async def delete(self, key: str) -> None:
+        await anyio.Path(self._path(key)).unlink(missing_ok=True)
+
+    async def exists(self, key: str) -> bool:
+        path = anyio.Path(self._path(key))
+        return not await path.is_symlink() and await path.is_file()
+
+    async def download(self, key: str, mime: str, name: str | None = None) -> Response:
+        if not await self.exists(key):
+            raise HTTPException(404)
+        return FileResponse(
+            self._path(key),
+            media_type=mime,
+            filename=name,
+            content_disposition_type="attachment" if mime == "application/pdf" else "inline",
+            headers={"X-Content-Type-Options": "nosniff", "Cache-Control": "private, no-store"},
+        )
+
+
+storage: AttachmentStorage = LocalStorage(Path("uploads"))
+
+
+async def single_chunk(data: bytes) -> AsyncIterator[bytes]:
+    yield data
+
+
+@asynccontextmanager
+async def staged(chunks: AsyncIterator[bytes]) -> AsyncGenerator[str]:
+    """Keep the object only if the caller successfully commits its database change."""
+    key = uuid4().hex
+    await storage.put(key, chunks)
+    try:
+        yield key
+    except BaseException:
+        with anyio.CancelScope(shield=True):
+            await storage.delete(key)
+        raise

@@ -1,6 +1,7 @@
 from datetime import datetime
 
 from app.domain.entities import InstrumentMove
+from app.domain.instruments.entities import MovePhotoKeys
 from app.domain.repositories import (
     CabinetRepository,
     InstrumentMoveRepository,
@@ -52,7 +53,7 @@ class InstrumentTransferService:
         before_photo_id: str,
         after_photo_id: str,
         moved_by_chat_id: str,
-        photos: tuple[int, bytes, bytes] | None = None,
+        photos: MovePhotoKeys | None = None,
     ) -> bool:
         if from_cabinet_id == to_cabinet_id:
             return False

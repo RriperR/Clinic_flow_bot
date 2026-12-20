@@ -1,20 +1,16 @@
 import hashlib
 import json
-from pathlib import Path
-from uuid import uuid4
 
-import anyio
 from fastapi import APIRouter, HTTPException, Request
-from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 
+from app import attachments
 from app.infrastructure.db.audit import record
 from app.infrastructure.db.models import ArticleFile, KnowledgeItem, KnowledgeManipulation, KnowledgeSection
 from app.web_access import employee_dependency, manager_dependency
 
 router = APIRouter(prefix="/api/knowledge")
-storage = Path("uploads")
 formats = {
     "image/jpeg": b"\xff\xd8\xff",
     "image/png": b"\x89PNG\r\n\x1a\n",
@@ -146,6 +142,19 @@ async def save_article(data: ArticleEdit, employee=manager_dependency):
     return result
 
 
+async def checked_chunks(request: Request, signature: bytes):
+    size = 0
+    prefix = b""
+    async for chunk in request.stream():
+        size += len(chunk)
+        if size > 100 * 1024 * 1024:
+            raise HTTPException(413)
+        prefix += chunk[: 12 - len(prefix)]
+        yield chunk
+    if not prefix.startswith(signature, 4 if signature == b"ftyp" else 0):
+        raise HTTPException(415)
+
+
 @router.post("/articles/{article_id}/files")
 async def upload(article_id: int, name: str, request: Request, employee=manager_dependency):
     db, _ = employee
@@ -153,27 +162,10 @@ async def upload(article_id: int, name: str, request: Request, employee=manager_
     mime = request.headers.get("content-type", "")
     if mime not in formats or not name or len(name) > 255 or not name.isprintable():
         raise HTTPException(415)
-    key = uuid4().hex
-    storage.mkdir(exist_ok=True)
-    path = storage / key
-    size = 0
-    prefix = b""
-    try:
-        async with await anyio.open_file(path, "xb") as file:
-            async for chunk in request.stream():
-                size += len(chunk)
-                if size > 100 * 1024 * 1024:
-                    raise HTTPException(413)
-                prefix += chunk[: 12 - len(prefix)]
-                await file.write(chunk)
-        if not prefix.startswith(formats[mime], 4 if formats[mime] == b"ftyp" else 0):
-            raise HTTPException(415)
+    async with attachments.staged(checked_chunks(request, formats[mime])) as key:
         record(db, employee[1].id, "article.upload", article_id)
         db.add(ArticleFile(id=key, article_id=article_id, name=name, mime=mime))
         await db.commit()
-    except BaseException:
-        path.unlink(missing_ok=True)
-        raise
     return {"ok": True}
 
 
@@ -181,16 +173,10 @@ async def upload(article_id: int, name: str, request: Request, employee=manager_
 async def download(key: str, employee=employee_dependency):
     db, _ = employee
     file = await db.get(ArticleFile, key)
-    if not file or not (storage / file.id).is_file():
+    if not file:
         raise HTTPException(404)
     await get_article(db, file.article_id)
-    return FileResponse(
-        storage / file.id,
-        media_type=file.mime,
-        filename=file.name,
-        content_disposition_type="attachment" if file.mime == "application/pdf" else "inline",
-        headers={"X-Content-Type-Options": "nosniff"},
-    )
+    return await attachments.storage.download(file.id, file.mime, file.name)
 
 
 @router.get("/archive")
@@ -234,5 +220,5 @@ async def remove_file(article_id: int, key: str, employee=manager_dependency):
     record(db, employee[1].id, "article.remove_file", article_id)
     await db.delete(file)
     await db.commit()
-    (storage / key).unlink(missing_ok=True)
+    await attachments.storage.delete(key)
     return {"ok": True}

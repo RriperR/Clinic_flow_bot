@@ -269,8 +269,8 @@ class MovePhotos(Base):
     __tablename__ = "move_photos"
     move_id: Mapped[int] = mapped_column(ForeignKey("instrument_moves.id", ondelete="CASCADE"), primary_key=True)
     worker_id: Mapped[int] = mapped_column(ForeignKey("workers.id"))
-    before: Mapped[bytes]
-    after: Mapped[bytes]
+    before_key: Mapped[str] = mapped_column(String(32))
+    after_key: Mapped[str] = mapped_column(String(32))
 
 
 class Appointment(Base):

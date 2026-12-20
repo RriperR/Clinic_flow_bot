@@ -76,6 +76,7 @@ services:
       FORWARDED_ALLOW_IPS: ${FORWARDED_ALLOW_IPS:?Set trusted proxy IP}
     volumes:
       - ./secrets:/run/secrets:ro
+      - uploads:/code/uploads
     command: ["sh", "-ec", "python -m app.preflight && alembic upgrade head"]
 
   web:

@@ -1,7 +1,7 @@
 from collections.abc import Sequence
 from typing import Protocol
 
-from app.domain.instruments.entities import Cabinet, Instrument, InstrumentMove
+from app.domain.instruments.entities import Cabinet, Instrument, InstrumentMove, MovePhotoKeys
 
 
 class CabinetRepository(Protocol):
@@ -25,7 +25,7 @@ class InstrumentRepository(Protocol):
 
 
 class InstrumentMoveRepository(Protocol):
-    async def transfer(self, move: InstrumentMove, photos: tuple[int, bytes, bytes] | None) -> bool: ...
+    async def transfer(self, move: InstrumentMove, photos: MovePhotoKeys | None) -> bool: ...
     async def add(self, move: InstrumentMove) -> None: ...
     async def list_recent(self, limit: int = 20) -> Sequence[InstrumentMove]: ...
     async def get_last_for_instrument(self, instrument_id: int) -> InstrumentMove | None: ...
