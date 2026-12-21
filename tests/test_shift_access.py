@@ -20,7 +20,7 @@ async def test_admin_cannot_change_closed_or_future_shift(monkeypatch):
     shift = Shift(id=12, date=FixedClock.now().date(), type=ShiftType.MORNING, doctor_name="А", assistant_id=None)
     shifts.get_by_id.return_value = shift
     assert not await service.delete_shift_today(12)
-    assert not await service.create_shift_today("А", "morning")
+    assert not await service.create_shift_today(1, "morning")
     shifts.delete_by_id.assert_not_awaited()
     shifts.add_slot.assert_not_awaited()
     shift.type = ShiftType.EVENING

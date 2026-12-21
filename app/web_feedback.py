@@ -4,6 +4,7 @@ from datetime import date, datetime, timedelta
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
+from sqlalchemy.orm import aliased
 
 from app.application.surveys.flow_use_case import SurveyFlowService
 from app.infrastructure.db.audit import record
@@ -22,7 +23,6 @@ from app.infrastructure.db.review_assignments import (
     pending_query,
     questions,
     templates,
-    unique_owner,
 )
 from app.text_utils import name_key
 from app.web_access import admin_dependency, employee_dependency, manager_dependency, require_manager
@@ -44,20 +44,17 @@ async def pending_count(employee=employee_dependency):
     # The home screen polls this endpoint. Avoid loading forms or the roster for an empty inbox.
     query = pending_query(worker, date.today()).with_only_columns(func.count(), maintain_column_froms=True)
     count = await db.scalar(query)
-    if count and not await unique_owner(db, worker):
-        count = 0
     return {"count": count}
 
 
 @router.get("")
 async def assignments(employee=employee_dependency):
     db, worker = employee
-    if not await unique_owner(db, worker):
-        return []
-    rows = await db.execute(pending_query(worker, date.today()).order_by(Pair.id))
+    query = pending_query(worker, date.today()).outerjoin(Worker, Worker.id == Pair.object_id)
+    rows = await db.execute(query.add_columns(Worker.full_name).order_by(Pair.id))
     return [
-        dict(id=p.id, day=p.date, colleague=p.object, title=p.survey, survey_id=s.id, questions=questions(s))
-        for p, s in rows
+        dict(id=p.id, day=p.date, colleague=name or p.object, title=p.survey, survey_id=s.id, questions=questions(s))
+        for p, s, name in rows
     ]
 
 
@@ -134,10 +131,8 @@ async def summary(worker_id: int | None = None, employee=employee_dependency):
         target = await db.get(Worker, worker_id)
         if not target or not target.is_active:
             raise HTTPException(404)
-    if not await unique_owner(db, target):
-        raise HTTPException(409)
     surveys = {s.speciality: s for s in (await templates(db)).values()}
-    answers = await db.scalars(select(Answer).where(Answer.object == target.full_name))
+    answers = await db.scalars(select(Answer).where(Answer.object_id == target.id))
     return published_summary(answers, surveys, date.today())
 
 
@@ -147,10 +142,10 @@ def published_summary(answers, surveys, today):
     last = (cutoff - timedelta(days=1)).replace(day=1)
     groups = defaultdict(list)
     for answer in answers:
-        author = name_key(answer.subject)
+        author = answer.subject_id
         submitted = answer.completed_at.date() if answer.completed_at else answer.survey_date
         survey = surveys.get(answer.survey)
-        if not author or not survey or not submitted or submitted >= cutoff:
+        if author is None or not survey or not submitted or submitted >= cutoff:
             continue
         batch = submitted.replace(day=1)
         for i, q in enumerate(questions(survey), 1):
@@ -193,20 +188,27 @@ class JournalFilter(BaseModel):
 @router.post("/journal")
 async def journal(filters: JournalFilter, employee=admin_dependency):
     db, _ = employee
-    query = select(Answer)
+    author, recipient = aliased(Worker), aliased(Worker)
+    author_name = func.coalesce(author.full_name, Answer.subject)
+    recipient_name = func.coalesce(recipient.full_name, Answer.object)
+    query = (
+        select(Answer, author_name, recipient_name)
+        .outerjoin(author, author.id == Answer.subject_id)
+        .outerjoin(recipient, recipient.id == Answer.object_id)
+    )
     if filters.before is not None:
         query = query.where(Answer.id < filters.before)
-    for column, term in [(Answer.subject, filters.author), (Answer.object, filters.recipient)]:
+    for column, term in [(author_name, filters.author), (recipient_name, filters.recipient)]:
         if term.strip():
             query = query.where(column.icontains(term.strip(), autoescape=True))
-    rows = list(await db.scalars(query.order_by(Answer.id.desc()).limit(21)))
+    rows = list(await db.execute(query.order_by(Answer.id.desc()).limit(21)))
     return dict(
         more=len(rows) > 20,
         items=[
             dict(
                 id=row.id,
-                author=row.subject,
-                recipient=row.object,
+                author=author_label,
+                recipient=recipient_label,
                 title=row.survey,
                 day=row.survey_date,
                 submitted=row.completed_at,
@@ -214,7 +216,7 @@ async def journal(filters: JournalFilter, employee=admin_dependency):
                     dict(question=getattr(row, f"question{i}"), value=getattr(row, f"answer{i}")) for i in range(1, 6)
                 ],
             )
-            for row in rows[:20]
+            for row, author_label, recipient_label in rows[:20]
         ],
     )
 
@@ -224,7 +226,7 @@ async def submit(pair_id: int, data: Reply, employee=employee_dependency):
     db, worker = employee
     query = pending_query(worker, date.today()).where(Pair.id == pair_id, Survey.id == data.survey_id)
     row = (await db.execute(query)).one_or_none()
-    if not row or not await unique_owner(db, worker):
+    if not row:
         raise HTTPException(409)
     pair, survey = row
     answers = [value.strip() for value in data.answers]

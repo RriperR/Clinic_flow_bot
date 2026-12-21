@@ -6,6 +6,7 @@ from sqlalchemy import (
     Date,
     DateTime,
     ForeignKey,
+    Index,
     Integer,
     JSON,
     select,
@@ -55,7 +56,10 @@ class Worker(Base):
 
 class Pair(Base):
     __tablename__ = "pairs"
+    __table_args__ = (Index("ix_pairs_subject_id", "subject_id"),)
     id: Mapped[int] = mapped_column(BigInteger().with_variant(Integer, "sqlite"), primary_key=True, autoincrement=True)
+    subject_id: Mapped[int | None] = mapped_column(ForeignKey("workers.id"))
+    object_id: Mapped[int | None] = mapped_column(ForeignKey("workers.id"))
     subject: Mapped[str | None] = mapped_column(Text)
     object: Mapped[str | None] = mapped_column(Text)
     survey: Mapped[str | None] = mapped_column(Text)
@@ -82,7 +86,10 @@ class Survey(Base):
 
 class Answer(Base):
     __tablename__ = "answers"
+    __table_args__ = (Index("ix_answers_object_id", "object_id"),)
     id: Mapped[int] = mapped_column(BigInteger().with_variant(Integer, "sqlite"), primary_key=True, autoincrement=True)
+    subject_id: Mapped[int | None] = mapped_column(ForeignKey("workers.id"))
+    object_id: Mapped[int | None] = mapped_column(ForeignKey("workers.id"))
     subject: Mapped[str | None] = mapped_column(Text)
     object: Mapped[str | None] = mapped_column(Text)
     survey: Mapped[str | None] = mapped_column(Text)
@@ -104,6 +111,19 @@ class Shift(Base):
     branch_id: Mapped[int] = mapped_column(ForeignKey("branches.id"), default=1)
     plan: Mapped["ShiftPlan | None"] = relationship(lazy="selectin", cascade="all, delete-orphan")
     __tablename__ = "shifts"
+    legacy_doctor_id: Mapped[int | None] = mapped_column(ForeignKey("workers.id"))
+    legacy_planned_id: Mapped[int | None] = mapped_column(ForeignKey("workers.id"))
+
+    @property
+    def doctor_id(self):
+        return self.plan.doctor_id if self.plan else self.legacy_doctor_id
+
+    @property
+    def planned_id(self):
+        if self.plan:
+            return self.plan.assistant.worker_id if self.plan.assistant else None
+        return self.legacy_planned_id
+
     id: Mapped[int] = mapped_column(BigInteger().with_variant(Integer, "sqlite"), primary_key=True, autoincrement=True)
     assistant_id: Mapped[int | None] = mapped_column(BigInteger)
     doctor_name: Mapped[str | None] = mapped_column(Text)

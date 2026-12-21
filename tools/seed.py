@@ -50,8 +50,13 @@ async def seed(own_phone: bool):
                 raise SystemExit("У сотрудника уже есть привязка Telegram")
             worker.phone = phone
         for i, doctor in enumerate(["Ирина Орлова", "Олег Миронов", "Лилия Волкова"]):
+            doctor_id = -210 - i
+            if not await db.get(Worker, doctor_id):
+                db.add(Worker(id=doctor_id, full_name=doctor))
+                await db.flush()
             await db.merge(
                 Shift(
+                    legacy_doctor_id=doctor_id,
                     id=-(i + 1),
                     assistant_id=worker.id,
                     assistant_name=worker.full_name,
@@ -105,6 +110,8 @@ async def workflows():
             rows.append(
                 Pair(
                     id=-day.toordinal(),
+                    subject_id=worker.id,
+                    object_id=-210,
                     subject=worker.full_name,
                     object="Ирина Орлова",
                     survey=title,

@@ -117,12 +117,6 @@ export function Directory({ admin }: { admin: boolean }) {
                   onChange={e => setPerson({ ...person, name: e.target.value })}
                 />
               </label>
-              {original && original.name !== person.name && (
-                <small>
-                  Старые смены и отзывы, в которых записано только ФИО, могут перестать отображаться в отчётах
-                  после смены имени.
-                </small>
-              )}
               <label>
                 Телефон
                 <input

@@ -45,8 +45,17 @@ async def client(monkeypatch, tmp_path):
                 Cabinet(id=2, name="Стерилизационная"),
                 Cabinet(id=3, name="Другой"),
                 Instrument(id=1, name="Зонд", cabinet_id=1),
-                Pair(id=1, subject="А", object="Б", survey="Врач", date=date.today(), status="in_progress"),
-                Pair(id=2, subject="Б", object="А", survey="Врач", date=date.today()),
+                Pair(
+                    id=1,
+                    subject_id=1,
+                    object_id=2,
+                    subject="А",
+                    object="Б",
+                    survey="Врач",
+                    date=date.today(),
+                    status="in_progress",
+                ),
+                Pair(id=2, subject_id=2, object_id=1, subject="Б", object="А", survey="Врач", date=date.today()),
                 Survey(id=1, speciality="Врач", question1_type="int", **{f"question{i}": str(i) for i in range(1, 6)}),
                 KnowledgeSection(id=1, title="Правила"),
                 KnowledgeManipulation(id=1, section_id=1, title="Журнал"),
@@ -226,6 +235,10 @@ async def test_review_launch(client):
     assert preview["skipped"] == 2 and not preview["pairs"]
     async with repositories.async_session.begin() as db:
         (await db.get(Worker, 4)).full_name = "Г"
+    assert not (await client.get("feedback/preview")).json()["pairs"]
+    async with repositories.async_session.begin() as db:
+        for shift in await db.scalars(select(Shift)):
+            shift.legacy_doctor_id = 3
     template = dict(title="Тест", questions=list("12345"), ratings=[True] * 4 + [False])
     assert (await client.post("feedback/templates", json=template)).status_code == 200
     assert (await client.post("feedback/templates", json=template)).status_code == 409
@@ -254,7 +267,14 @@ def test_private_monthly_batches():
 
     surveys = {"Врач": Survey(speciality="Врач", question1_type="int", question1="Балл", question2="Текст")}
     entries = [
-        Answer(subject=name, survey="Врач", completed_at=datetime(2026, 12, i + 1), answer1="4", answer2=word)
+        Answer(
+            subject_id=[1, 2, 1, 3][i],
+            subject=name,
+            survey="Врач",
+            completed_at=datetime(2026, 12, i + 1),
+            answer1="4",
+            answer2=word,
+        )
         for i, (name, word) in enumerate([("А", "Я"), ("Б", "Б"), (" а ", "В"), ("В", "А")])
     ]
 
@@ -265,7 +285,11 @@ def test_private_monthly_batches():
     assert not published_summary(entries[:3], surveys, date(2027, 1, 8))["ratings"]
     assert report(8)["ratings"][0]["month"] == 4
     assert [r["value"] for r in report(8)["comments"]] == ["А", "Б", "В", "Я"]
-    entries.append(Answer(subject="Г", survey="Врач", completed_at=datetime(2027, 1, 1), answer1="1", answer2="Скрыт"))
+    entries.append(
+        Answer(
+            subject_id=4, subject="Г", survey="Врач", completed_at=datetime(2027, 1, 1), answer1="1", answer2="Скрыт"
+        )
+    )
     later = published_summary(entries, surveys, date(2027, 2, 8))
     assert not later["comments"] and later["ratings"][0]["total"] == 4
 
@@ -348,8 +372,8 @@ async def test_auto_reviews_after_shift(client):
                 Worker(id=3, full_name="В"),
                 WorkerRole(worker_id=1, branch_id=1, role="assistant"),
                 WorkerRole(worker_id=3, branch_id=1, role="doctor"),
-                Shift(date=today, type="morning", assistant_id=1, doctor_name="В"),
-                Shift(date=today, type="evening", assistant_id=1, doctor_name="В"),
+                Shift(date=today, type="morning", assistant_id=1, legacy_doctor_id=3, doctor_name="В"),
+                Shift(date=today, type="evening", assistant_id=1, legacy_doctor_id=3, doctor_name="В"),
             ]
         )
         assert await auto_assign(db, now.replace(hour=13), {}) == (0, 0)
@@ -380,6 +404,12 @@ async def test_named_feedback_admin_only(client):
     for filters in [{"before": row["id"]}, {"recipient": "А"}, {"author": "Б"}]:
         assert (await client.post("feedback/journal", json=filters)).json()["items"] == []
 
+    async with repositories.async_session.begin() as db:
+        (await db.get(Worker, 1)).full_name = "Новое имя"
+        db.add(Worker(id=9, full_name="А"))
+    renamed = await client.post("feedback/journal", json={"author": "Новое имя"})
+    assert renamed.json()["items"][0]["id"] == row["id"]
+
 
 async def test_pending_count_matches_visible_forms(client):
     from datetime import timedelta
@@ -397,11 +427,15 @@ async def test_pending_count_matches_visible_forms(client):
     assert len((await client.get("feedback")).json()) == 1
     async with repositories.async_session.begin() as db:
         db.add(Worker(id=5, full_name=" а ", is_active=False))
-    assert (await client.get("feedback/count")).json() == {"count": 0}
-    assert (await client.get("feedback")).json() == []
-    assert (await client.get("feedback/summary")).status_code == 409
+        (await db.get(Worker, 1)).full_name = "Другое имя"
+    assert (await client.get("feedback/count")).json() == {"count": 1}
+    assert len((await client.get("feedback")).json()) == 1
+    assert (await client.get("feedback/summary")).status_code == 200
     body = {"survey_id": 1, "answers": ["5"] * 5}
-    assert (await client.post("feedback/1", json=body)).status_code == 409
+    assert (await client.post("feedback/1", json=body)).status_code == 200
+    async with repositories.async_session.begin() as db:
+        answer = await db.scalar(select(Answer))
+        assert (answer.subject_id, answer.object_id) == (1, 2)
 
 
 async def test_audit_admin_only(client):

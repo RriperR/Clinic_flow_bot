@@ -11,7 +11,6 @@ from app.infrastructure.db.audit import record
 from app.infrastructure.db.models import ScheduleIssue, Shift, Worker, WorkerRole
 from app.infrastructure.db.positions import InvalidJobError, Job, JobConflictError, roster, save_jobs
 from app.infrastructure.db.reports import report_details, reports_for_staff
-from app.text_utils import name_key
 from app.web_access import (
     access,
     admin_dependency,
@@ -81,47 +80,24 @@ async def assign_roles(worker_id: int, data: Assignment, employee=admin_dependen
 
 
 async def upcoming(db, worker, roles):
-    # Imported schedules currently identify the doctor by full name only.
-    name = name_key(worker.full_name) if Position.DOCTOR in roles else ""
-    if name:
-        doctors = await db.execute(
-            select(Worker.id, Worker.full_name)
-            .join(WorkerRole)
-            .where(WorkerRole.branch_id == MAIN_BRANCH, WorkerRole.role == Position.DOCTOR)
-        )
-        if [key for key, label in doctors if name_key(label) == name] != [worker.id]:
-            name = ""
-
-    plan_name = name_key(worker.full_name) if set(roles).intersection(ASSISTANT_POSITIONS) else ""
-    if plan_name:
-        roster = await db.execute(select(Worker.id, Worker.full_name))
-        if [key for key, label in roster if name_key(label) == plan_name] != [worker.id]:
-            plan_name = ""
-
     stmt = (
-        select(Shift, Worker.full_name)
-        .outerjoin(Worker, Worker.id == Shift.assistant_id)
+        select(Shift)
         .where(Shift.date >= date.today(), Shift.branch_id == MAIN_BRANCH)
         .order_by(Shift.date, Shift.type.desc(), Shift.id)
     )
     if not set(roles).intersection((*ASSISTANT_POSITIONS, Position.DOCTOR)):
         stmt = stmt.where(Shift.assistant_id == worker.id).limit(10)
     result = []
-    for shift, assistant in await db.execute(stmt):
-        as_doctor = bool(name and name_key(shift.doctor_name) == name)
-        planned = bool(plan_name and name_key(shift.scheduled_assistant_name) == plan_name)
-        if shift.plan:
-            as_doctor = Position.DOCTOR in roles and shift.plan.doctor_id == worker.id
-            planned = bool(
-                shift.plan.assistant
-                and shift.plan.assistant.worker_id == worker.id
-                and set(roles).intersection(ASSISTANT_POSITIONS)
-            )
+    names = dict((await db.execute(select(Worker.id, Worker.full_name))).all())
+    for shift in await db.scalars(stmt):
+        assistant = names.get(shift.assistant_id)
+        as_doctor = Position.DOCTOR in roles and shift.doctor_id == worker.id
+        planned = shift.planned_id == worker.id and set(roles).intersection(ASSISTANT_POSITIONS)
         if not as_doctor and not planned and shift.assistant_id != worker.id:
             continue
         item = dict(
             id=shift.id,
-            doctor=shift.doctor_name,
+            doctor=names.get(shift.doctor_id) or shift.doctor_name,
             speciality=shift.speciality,
             room=shift.cabinet,
             day=shift.date,
@@ -129,7 +105,7 @@ async def upcoming(db, worker, roles):
         )
         if as_doctor:
             item["team"] = {
-                "planned": shift.scheduled_assistant_name,
+                "planned": names.get(shift.planned_id) or shift.scheduled_assistant_name,
                 "actual": (assistant or shift.assistant_name or "Имя не указано")
                 if shift.assistant_id is not None
                 else None,

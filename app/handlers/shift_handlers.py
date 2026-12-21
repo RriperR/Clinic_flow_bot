@@ -214,8 +214,8 @@ def create_shift_router(
         free_slot = await shift_service.get_preferred_free_doctor_slot(
             date_str,
             shift_type,
-            doctor.full_name,
-            worker.full_name,
+            doctor.id,
+            worker.id,
         )
         if free_slot and free_slot.id is not None:
             success = await shift_service.add_shift_by_id(

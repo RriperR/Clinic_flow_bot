@@ -61,6 +61,7 @@ class FakeShiftRepository:
         self,
         assistant_id: int,
         assistant_name: str,
+        doctor_id: int,
         doctor_name: str,
         shift_type: str,
         date: str,
@@ -71,6 +72,7 @@ class FakeShiftRepository:
             id=max(self.shifts) + 1,
             assistant_id=assistant_id,
             assistant_name=assistant_name,
+            doctor_id=doctor_id,
             doctor_name=doctor_name,
             date=date,
             type=shift_type,
@@ -135,7 +137,7 @@ async def test_signup_to_doctor_reports_manual_confirmation_when_slots_are_taken
     doctor = Worker(id=2, full_name="Doctor")
     service = build_shift_service(
         [worker, doctor],
-        [Shift(id=10, assistant_id=3, doctor_name="Doctor", date=date(2026, 1, 1), type="morning")],
+        [Shift(id=10, assistant_id=3, doctor_id=2, doctor_name="Doctor", date=date(2026, 1, 1), type="morning")],
     )
 
     result = await service.signup_to_doctor(worker, doctor.id, date(2026, 1, 1), "morning")

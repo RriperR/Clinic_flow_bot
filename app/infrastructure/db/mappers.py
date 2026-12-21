@@ -94,6 +94,8 @@ def to_pair_entity(model: PairModel | None) -> PairEntity | None:
         return None
     return PairEntity(
         id=model.id,
+        subject_id=model.subject_id,
+        object_id=model.object_id,
         subject=model.subject,
         object=model.object,
         survey=model.survey,
@@ -106,6 +108,8 @@ def to_pair_entity(model: PairModel | None) -> PairEntity | None:
 def from_pair_entity(entity: PairEntity) -> PairModel:
     return PairModel(
         id=entity.id,
+        subject_id=entity.subject_id,
+        object_id=entity.object_id,
         subject=entity.subject,
         object=entity.object,
         survey=entity.survey,
@@ -156,6 +160,8 @@ def to_answer_entity(model: AnswerModel | None) -> AnswerEntity | None:
         return None
     return AnswerEntity(
         id=model.id,
+        subject_id=model.subject_id,
+        object_id=model.object_id,
         subject=model.subject,
         object=model.object,
         survey=model.survey,
@@ -177,6 +183,8 @@ def to_answer_entity(model: AnswerModel | None) -> AnswerEntity | None:
 def from_answer_entity(entity: AnswerEntity) -> AnswerModel:
     return AnswerModel(
         id=entity.id,
+        subject_id=entity.subject_id,
+        object_id=entity.object_id,
         subject=entity.subject,
         object=entity.object,
         survey=entity.survey,
@@ -201,6 +209,8 @@ def to_shift_entity(model: ShiftModel | None) -> ShiftEntity | None:
     return ShiftEntity(
         id=model.id,
         assistant_id=model.assistant_id,
+        doctor_id=model.doctor_id,
+        planned_id=model.planned_id,
         doctor_name=model.doctor_name,
         date=model.date,
         type=parse_shift_type(model.type),
@@ -216,6 +226,8 @@ def from_shift_entity(entity: ShiftEntity) -> ShiftModel:
     return ShiftModel(
         id=entity.id,
         assistant_id=entity.assistant_id,
+        legacy_doctor_id=entity.doctor_id,
+        legacy_planned_id=entity.planned_id,
         doctor_name=entity.doctor_name,
         date=entity.date,
         type=str(entity.type),

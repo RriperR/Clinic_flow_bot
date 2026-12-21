@@ -11,28 +11,20 @@ def period_starts(today: date):
 
 def contributions(workers, shifts, start, end):
     """Use one classification for totals and the underlying shift list."""
-    names = {}
-    for worker_id, name in workers.items():
-        key = name_key(name)
-        if key:
-            names[key] = worker_id if key not in names else None
-
     for shift in shifts:
         actual = shift.assistant_id
         if actual not in workers or not shift.date or not start <= shift.date <= end:
             continue
-        key = name_key(shift.scheduled_assistant_name)
-        plan = getattr(shift, "plan", None)
-        planned = (plan.assistant.worker_id if plan.assistant else None) if plan else names.get(key)
+        planned = shift.planned_id
         metrics = ["shifts"]
         if shift.manual:
             metrics.append("manual")
         changed = planned is not None and planned != actual
-        if not plan:
-            changed = key and key not in (
-                name_key(workers[actual]),
-                name_key(getattr(shift, "assistant_name", None)),
-            )
+        if planned is None and not getattr(shift, "plan", None):
+            # Preserve the old replacement metric for unresolved labels (including #N/A).
+            # Never attribute a given shift to a person by their current name.
+            label = name_key(shift.scheduled_assistant_name)
+            changed = bool(label and label != name_key(getattr(shift, "assistant_name", None)))
         if changed:
             metrics.append("replacement")
             if planned is not None:

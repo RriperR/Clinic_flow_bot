@@ -80,6 +80,7 @@ from app.infrastructure.db.models import (
 )
 from app.infrastructure.db.positions import resolve_schedule, roster
 from app.infrastructure.db.review_assignments import lock_assignments
+from app.text_utils import name_key
 
 
 @asynccontextmanager
@@ -317,6 +318,15 @@ class SqlAlchemySurveyRepository(SurveyRepository):
             await session.commit()
 
 
+async def unique_ids(session):
+    owners = {}
+    for worker_id, name in await session.execute(select(WorkerModel.id, WorkerModel.full_name)):
+        label = name_key(name)
+        if label and not label.startswith("#"):
+            owners[label] = worker_id if label not in owners else None
+    return owners
+
+
 class SqlAlchemyPairRepository(PairRepository):
     async def list_ready_by_date(self, date: date_cls):
         async with async_session() as session:
@@ -324,11 +334,11 @@ class SqlAlchemyPairRepository(PairRepository):
             result = await session.execute(stmt)
             return [to_pair_entity(item) for item in result.scalars().all()]
 
-    async def next_ready_for_subject(self, subject: str) -> PairEntity | None:
+    async def next_ready_for_subject(self, subject: int) -> PairEntity | None:
         async with async_session() as session:
             stmt = (
                 select(PairModel)
-                .where(PairModel.subject == subject, PairModel.status == "ready")
+                .where(PairModel.subject_id == subject, PairModel.object_id.is_not(None), PairModel.status == "ready")
                 .order_by(PairModel.id)
                 .limit(1)
             )
@@ -350,8 +360,17 @@ class SqlAlchemyPairRepository(PairRepository):
     async def add(self, pair: PairEntity) -> bool:
         async with async_session.begin() as session:
             await lock_assignments(session)
+            owners = await unique_ids(session)
+            if pair.subject_id is None:
+                pair.subject_id = owners.get(name_key(pair.subject))
+            if pair.object_id is None:
+                pair.object_id = owners.get(name_key(pair.object))
+            if pair.subject_id is None or pair.object_id is None:
+                return False
             exists = select(PairModel.id).where(
-                PairModel.subject == pair.subject, PairModel.object == pair.object, PairModel.date == pair.date
+                PairModel.subject_id == pair.subject_id,
+                PairModel.object_id == pair.object_id,
+                PairModel.date == pair.date,
             )
             if await session.scalar(exists) is not None:
                 return False
@@ -366,14 +385,16 @@ class SqlAlchemyPairRepository(PairRepository):
 
 class SqlAlchemyAnswerRepository(AnswerRepository):
     async def save(self, answer: AnswerEntity, pair_id: int) -> bool:
+        if answer.subject_id is None or answer.object_id is None:
+            return False
         async with async_session.begin() as session:
             result = await session.execute(
                 update(PairModel)
                 .where(
                     PairModel.id == pair_id,
                     PairModel.status.in_(("ready", "in_progress", "web")),
-                    PairModel.subject == answer.subject,
-                    PairModel.object == answer.object,
+                    PairModel.subject_id == answer.subject_id,
+                    PairModel.object_id == answer.object_id,
                     PairModel.date == answer.survey_date,
                     PairModel.survey == answer.survey,
                 )
@@ -454,10 +475,14 @@ class SqlAlchemyShiftRepository(ShiftRepository):
                     and shift.assistant_id is None
                 ):
                     await session.delete(shift)
+            owners = await unique_ids(session) if any(not r.doctor_position for r in pending) else {}
             for row in pending:
+                legacy = not (row.doctor_position or row.sterilization)
                 session.add(
                     ShiftModel(
                         doctor_name=row.doctor_name,
+                        legacy_doctor_id=owners.get(name_key(row.doctor_name)) if legacy else None,
+                        legacy_planned_id=owners.get(name_key(row.scheduled_assistant_name)) if legacy else None,
                         date=row.date,
                         type=str(row.type),
                         scheduled_assistant_name=row.scheduled_assistant_name,
@@ -528,12 +553,14 @@ class SqlAlchemyShiftRepository(ShiftRepository):
         self,
         assistant_id: int,
         assistant_name: str,
+        doctor_id: int,
         doctor_name: str,
         shift_type: str,
         date: date_cls,
     ) -> bool:
         async with _session_scope(self._session) as (session, owns):
             shift = ShiftModel(
+                legacy_doctor_id=doctor_id,
                 assistant_id=assistant_id,
                 assistant_name=assistant_name,
                 doctor_name=doctor_name,
@@ -552,19 +579,16 @@ class SqlAlchemyShiftRepository(ShiftRepository):
                 return False
             return True
 
-    async def add_slot(self, doctor_name: str, date: date_cls, shift_type: str) -> bool:
+    async def add_slot(self, doctor_id: int, doctor_name: str, date: date_cls, shift_type: str) -> bool:
         async with _session_scope(self._session) as (session, owns):
-            existing = await session.execute(
-                select(ShiftModel.id).where(
-                    ShiftModel.doctor_name == doctor_name,
-                    ShiftModel.date == date,
-                    ShiftModel.type == shift_type,
-                )
+            existing = await session.scalars(
+                select(ShiftModel).where(ShiftModel.date == date, ShiftModel.type == shift_type)
             )
-            if existing.scalar_one_or_none():
+            if any(row.doctor_id == doctor_id for row in existing):
                 return False
 
             shift = ShiftModel(
+                legacy_doctor_id=doctor_id,
                 doctor_name=doctor_name,
                 date=date,
                 type=shift_type,

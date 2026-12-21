@@ -9,6 +9,8 @@ class Shift:
     id: int | None = None
     assistant_id: int | None
     doctor_name: str
+    doctor_id: int | None = None
+    planned_id: int | None = None
     date: date_type
     type: ShiftType
     scheduled_assistant_name: str | None = None

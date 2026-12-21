@@ -31,14 +31,14 @@ class SurveyFlowService:
     async def mark_pair_status(self, pair_id: int, status: str) -> None:
         await self.pairs.update_status(pair_id, status)
 
-    async def get_next_ready_pair(self, subject: str) -> Pair | None:
+    async def get_next_ready_pair(self, subject: int) -> Pair | None:
         return await self.pairs.next_ready_for_subject(subject)
 
-    async def get_worker(self, full_name: str):
-        return await self.workers.get_by_fullname(full_name)
+    async def get_worker(self, worker_id: int):
+        return await self.workers.get_by_id(worker_id)
 
-    async def get_worker_file_id(self, name: str) -> str | None:
-        worker = await self.workers.get_by_fullname(name)
+    async def get_worker_file_id(self, worker_id: int) -> str | None:
+        worker = await self.workers.get_by_id(worker_id)
         if worker and worker.file_id:
             return worker.file_id
         return None
@@ -51,6 +51,8 @@ class SurveyFlowService:
         a1, a2, a3, a4, a5 = answers
 
         new_answer = Answer(
+            subject_id=pair.subject_id,
+            object_id=pair.object_id,
             subject=pair.subject,
             object=pair.object,
             survey=pair.survey,

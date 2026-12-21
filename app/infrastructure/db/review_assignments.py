@@ -6,7 +6,6 @@ from sqlalchemy import select, text
 from app.domain.shifts.value_objects import finished_slot
 from app.domain.workers.roles import ASSISTANT_POSITIONS, MAIN_BRANCH, Position
 from app.infrastructure.db.models import Pair, Shift, Survey, Worker, WorkerRole
-from app.text_utils import name_key
 
 
 async def lock_assignments(db):
@@ -21,24 +20,15 @@ def questions(survey):
     ]
 
 
-async def unique_owner(db, worker):
-    # Legacy answers and assignments reference full names, including archived workers.
-    name = name_key(worker.full_name)
-    if not name:
-        return False
-    rows = await db.execute(select(Worker.id, Worker.full_name))
-    return [wid for wid, label in rows if name_key(label) == name] == [worker.id]
-
-
 def pending_query(worker, today):
     return (
         select(Pair, Survey)
         .join(Survey, Pair.survey == Survey.speciality)
         .where(
-            Pair.subject == worker.full_name,
+            Pair.subject_id == worker.id,
             Pair.date.between(today - timedelta(days=1), today),
             Pair.status.in_(("ready", "in_progress", "web")),
-            Pair.object != "",
+            Pair.object_id.is_not(None),
             *(getattr(Survey, f"question{i}") != "" for i in range(1, 6)),
         )
     )
@@ -46,20 +36,15 @@ def pending_query(worker, today):
 
 async def candidates(db, now):
     workers = list(await db.scalars(select(Worker)))
-    counts = Counter(name_key(w.full_name) for w in workers)
-    unique = {
-        w.id: w.full_name
-        for w in workers
-        if w.is_active and name_key(w.full_name) and counts[name_key(w.full_name)] == 1
-    }
+    active = {w.id: w.full_name for w in workers if w.is_active and w.full_name}
     roles = defaultdict(set)
     for role in await db.scalars(select(WorkerRole).where(WorkerRole.branch_id == MAIN_BRANCH)):
         roles[role.worker_id].add(role.role)
-    doctors = {name_key(n): n for i, n in unique.items() if Position.DOCTOR in roles[i]}
     today = now.date()
     yesterday = today - timedelta(days=1)
     known = {
-        (p.date, p.subject, p.object) for p in await db.scalars(select(Pair).where(Pair.date.between(yesterday, today)))
+        (p.date, p.subject_id, p.object_id)
+        for p in await db.scalars(select(Pair).where(Pair.date.between(yesterday, today)))
     }
     result = []
     skipped = 0
@@ -71,26 +56,38 @@ async def candidates(db, now):
     for shift in shifts:
         if not finished_slot(shift.date, shift.type, now):
             continue
-        if shift.plan and shift.plan.doctor_id is None:
-            continue
-        doctor = unique.get(shift.plan.doctor_id) if shift.plan else doctors.get(name_key(shift.doctor_name))
-        assistant = unique.get(shift.assistant_id)
+        doctor = active.get(shift.doctor_id)
+        assistant = active.get(shift.assistant_id)
         if (
             not doctor
             or not assistant
-            or doctor == assistant
+            or shift.doctor_id == shift.assistant_id
+            or Position.DOCTOR not in roles[shift.doctor_id]
             or not roles[shift.assistant_id].intersection(ASSISTANT_POSITIONS)
         ):
             skipped += 1
             continue
         targets = []
-        for subject, target, kind in [(assistant, doctor, "doctor"), (doctor, assistant, "assistant")]:
+        for subject, target, kind in [
+            (shift.assistant_id, shift.doctor_id, "doctor"),
+            (shift.doctor_id, shift.assistant_id, "assistant"),
+        ]:
             key = (shift.date, subject, target)
             if key not in known:
                 known.add(key)
                 targets.append(kind)
         if targets:
-            result.append(dict(id=shift.id, day=shift.date, doctor=doctor, assistant=assistant, targets=targets))
+            result.append(
+                dict(
+                    id=shift.id,
+                    day=shift.date,
+                    doctor=doctor,
+                    assistant=assistant,
+                    doctor_id=shift.doctor_id,
+                    assistant_id=shift.assistant_id,
+                    targets=targets,
+                )
+            )
     return result, skipped
 
 
@@ -110,6 +107,8 @@ def create_pairs(db, pairs, surveys):
             survey = surveys[kind]
             db.add(
                 Pair(
+                    subject_id=pair[other + "_id"],
+                    object_id=pair[kind + "_id"],
                     subject=pair[other],
                     object=pair[kind],
                     date=pair["day"],

@@ -1,4 +1,4 @@
-from collections import defaultdict
+from collections import Counter, defaultdict
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
@@ -38,13 +38,13 @@ class ReportsService:
 
         surveys_by_name = await self._collect_survey_cache(answers)
         answers_by_object = self._group_answers_by_object(answers)
-        shifts_by_assistant = self._group_shifts_last_month(shifts, now)
+        shifts_by_assistant = self._group_shifts_last_month(shifts, now, workers)
 
         sent_count = 0
         skipped_count = 0
 
         for worker in workers:
-            worker_answers = answers_by_object.get(worker.full_name, [])
+            worker_answers = answers_by_object.get(worker.id, [])
             worker_shifts = shifts_by_assistant.get(worker.id)
 
             if not worker_answers and not worker_shifts:
@@ -88,10 +88,16 @@ class ReportsService:
     def _group_answers_by_object(self, all_answers):
         grouped = defaultdict(list)
         for ans in all_answers:
-            grouped[ans.object].append(ans)
+            grouped[ans.object_id].append(ans)
         return grouped
 
-    def _group_shifts_last_month(self, all_shifts, now: datetime):
+    def _group_shifts_last_month(self, all_shifts, now: datetime, workers):
+        names = {w.id: w.full_name for w in workers}
+        counts = Counter(names.values())
+        for shift in all_shifts:
+            if shift.doctor_id is not None and shift.doctor_id not in names:
+                names[shift.doctor_id] = shift.doctor_name
+                counts[shift.doctor_name] += 1
         one_month_ago = now - timedelta(days=30)
         result = defaultdict(lambda: defaultdict(int))
         for shift in all_shifts:
@@ -99,7 +105,10 @@ class ReportsService:
                 continue
             if shift.date < one_month_ago.date():
                 continue
-            result[shift.assistant_id][shift.doctor_name] += 1
+            label = names.get(shift.doctor_id) or shift.doctor_name
+            if shift.doctor_id is not None and counts[label] > 1:
+                label = f"{label} (№{shift.doctor_id})"
+            result[shift.assistant_id][label] += 1
         return result
 
     def _calculate_scores_for_worker(self, answers, surveys_by_name, now: datetime):

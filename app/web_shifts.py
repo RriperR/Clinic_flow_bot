@@ -82,18 +82,14 @@ async def choose(db, worker, data, day, slot):
     if manual and any(r.assistant_id == worker.id for r in rows):
         raise HTTPException(409)
     matches = [r for r in rows if r.plan and r.plan.doctor_position == position.id]
-    legacy = [r for r in rows if not r.plan and key(r.doctor_name) == key(doctor.full_name)]
-    if legacy:
-        if sum(key(w.full_name) == key(doctor.full_name) for _, w, _ in people.values()) > 1:
-            raise HTTPException(409, "Выберите конкретную смену из графика")
-        matches.extend(legacy)
+    matches.extend(r for r in rows if not r.plan and r.doctor_id == doctor.id)
     if matches and not manual:
         raise HTTPException(409)
     free = [r for r in matches if r.assistant_id is None]
     if manual and matches and not free and not data.extra_confirmed:
         raise HTTPException(412, "У врача уже есть ассистент")
     if free:
-        row = min(free, key=lambda r: not (r.plan and r.plan.assistant and r.plan.assistant.worker_id == worker.id))
+        row = min(free, key=lambda r: r.planned_id != worker.id)
     else:
         row = Shift(
             date=day,
@@ -134,11 +130,13 @@ async def options(employee=employee_dependency):
     rows = await slots(db, day, slot)
     current = next((r for r in rows if r.assistant_id == worker.id), None)
 
+    names = {w.id: w.full_name for _, w, _ in people.values()}
+
     def slot_labels(items):
         return choice_labels(
             (
                 r.id,
-                r.doctor_name,
+                names.get(r.doctor_id) or r.doctor_name,
                 f"каб. {r.cabinet}" if r.cabinet else None,
                 r.speciality,
                 people[r.plan.doctor_position][2] if r.plan and r.plan.doctor_position in people else None,
@@ -152,18 +150,14 @@ async def options(employee=employee_dependency):
     management = slot_labels(rows) if manager else {}
     free = []
     if assistant and not current:
-        available = [r for r in rows if r.assistant_id is None and (not r.plan or r.plan.doctor_id != worker.id)]
+        available = [r for r in rows if r.assistant_id is None and r.doctor_id != worker.id]
         labels = slot_labels(available)
         for row in available:
-            preferred = (
-                row.plan.assistant and row.plan.assistant.worker_id == worker.id
-                if row.plan
-                else row.scheduled_assistant_name and key(row.scheduled_assistant_name) == key(worker.full_name)
-            )
+            preferred = row.planned_id == worker.id
             free.append(dict(shift_id=row.id, label=("⭐ " if preferred else "") + labels[row.id]))
     return {
         **result,
-        "current": dict(id=current.id, name=current.doctor_name) if current else None,
+        "current": dict(id=current.id, name=names.get(current.doctor_id) or current.doctor_name) if current else None,
         "free": sorted(free, key=lambda f: not f["label"].startswith("⭐")),
         "doctors": [dict(id=i, name=name) for i, name in manual.items()],
         "slots": [dict(id=r.id, name=management[r.id], occupied=r.assistant_id is not None) for r in rows]
@@ -186,7 +180,7 @@ async def change(data: Selection, employee=employee_dependency):
         raise HTTPException(409)
     if data.action == "take":
         row = await db.get(Shift, data.target)
-        if not row or row.branch_id != MAIN_BRANCH or (row.plan and row.plan.doctor_id == worker.id):
+        if not row or row.branch_id != MAIN_BRANCH or row.doctor_id == worker.id:
             raise HTTPException(409)
         actor = to_worker_entity(worker)
         # Signup owns a separate transaction. Release the read connection before waiting for it.

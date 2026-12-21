@@ -37,8 +37,10 @@ PROFILES = {
 
 
 def enabled():
-    return os.getenv("APP_ENV") == "development" and os.getenv("LOCAL_DEMO") == "1" and not any(
-        os.getenv(k) for k in ("TABLE", "GOOGLE_BOT_SPREADSHEET_ID", "GOOGLE_SCHEDULE_SPREADSHEET_ID")
+    return (
+        os.getenv("APP_ENV") == "development"
+        and os.getenv("LOCAL_DEMO") == "1"
+        and not any(os.getenv(k) for k in ("TABLE", "GOOGLE_BOT_SPREADSHEET_ID", "GOOGLE_SCHEDULE_SPREADSHEET_ID"))
     )
 
 
@@ -173,6 +175,8 @@ async def seed():
                         id=-10 * day.toordinal() - n,
                         date=day,
                         type=slot,
+                        legacy_doctor_id=-304,
+                        legacy_planned_id=None if manual else (-303 if n == 0 else -302),
                         doctor_name=doctor,
                         cabinet="3",
                         assistant_id=actual,
@@ -200,15 +204,23 @@ async def seed():
         )
         for offset in range(4):
             day = date.today() + timedelta(days=offset)
-            for n, (subject, target, survey) in enumerate(
+            for n, (subject_id, target_id, survey) in enumerate(
                 [
-                    (doctor, assistant, title),
-                    (assistant, doctor, "Совместная работа с врачом · демо"),
-                    (nurse, doctor, "Совместная работа с врачом · демо"),
+                    (-304, -303, title),
+                    (-303, -304, "Совместная работа с врачом · демо"),
+                    (-302, -304, "Совместная работа с врачом · демо"),
                 ]
             ):
                 await create(
-                    Pair(id=-10 * day.toordinal() - n, date=day, subject=subject, object=target, survey=survey)
+                    Pair(
+                        id=-10 * day.toordinal() - n,
+                        date=day,
+                        subject_id=subject_id,
+                        object_id=target_id,
+                        subject=PROFILES[subject_id][0],
+                        object=PROFILES[target_id][0],
+                        survey=survey,
+                    )
                 )
         await create(
             Quiz(

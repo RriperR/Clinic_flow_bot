@@ -35,14 +35,15 @@ class ShiftAdminService:
     async def get_shift(self, shift_id: int):
         return await self.shifts.get_by_id(shift_id)
 
-    async def create_shift_today(self, doctor_name: str, shift_type: str) -> bool:
+    async def create_shift_today(self, doctor_id: int, shift_type: str) -> bool:
         now = datetime.now()
         if shift_type != detect_shift_type(now.hour, now.minute):
             return False
-        existing = [s for s in await self.list_today_shifts() if s.doctor_name == doctor_name and s.type == shift_type]
+        existing = [s for s in await self.list_today_shifts() if s.doctor_id == doctor_id and s.type == shift_type]
         if existing:
             return False
-        return await self.shifts.add_slot(doctor_name, self._today(), shift_type)
+        doctor = await self.get_worker(doctor_id)
+        return bool(doctor and await self.shifts.add_slot(doctor_id, doctor.full_name, self._today(), shift_type))
 
     async def delete_shift_today(self, shift_id: int) -> bool:
         shift = await self.shifts.get_by_id(shift_id)

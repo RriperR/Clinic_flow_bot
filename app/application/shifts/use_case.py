@@ -58,12 +58,11 @@ class ShiftService:
     async def list_all_doctors(self):
         return await self.workers.list_all()
 
-    async def list_doctor_shifts(self, date: date, shift_type: str, doctor_name: str):
-        normalized = normalize_text(doctor_name)
+    async def list_doctor_shifts(self, date: date, shift_type: str, doctor_id: int):
         shifts = [
             shift
             for shift in await self.shifts.list_by_date(date)
-            if shift.type == shift_type and normalize_text(shift.doctor_name) == normalized
+            if shift.type == shift_type and shift.doctor_id == doctor_id
         ]
         shifts.sort(key=lambda item: item.id or 0)
         return shifts
@@ -72,19 +71,17 @@ class ShiftService:
         self,
         date: date,
         shift_type: str,
-        doctor_name: str,
-        assistant_name: str | None = None,
+        doctor_id: int,
+        assistant_id: int | None = None,
     ):
-        doctor_shifts = await self.list_doctor_shifts(date, shift_type, doctor_name)
+        doctor_shifts = await self.list_doctor_shifts(date, shift_type, doctor_id)
         free_slots = [shift for shift in doctor_shifts if shift.assistant_id is None]
         if not free_slots:
             return None
 
-        preferred = normalize_text(assistant_name)
+        preferred = assistant_id is not None
         if preferred:
-            scheduled_slots = [
-                shift for shift in free_slots if normalize_text(shift.scheduled_assistant_name) == preferred
-            ]
+            scheduled_slots = [shift for shift in free_slots if shift.planned_id == assistant_id]
             if scheduled_slots:
                 scheduled_slots.sort(key=lambda item: item.id or 0)
                 return scheduled_slots[0]
@@ -108,22 +105,22 @@ class ShiftService:
                 current_shift=current_shift,
                 free_shifts=[],
             )
-        free_shifts = await self.list_free_shifts(date, shift_type, worker.full_name)
+        free_shifts = await self.list_free_shifts(date, shift_type, worker.id)
         status = ShiftSignupStatus.READY if free_shifts else ShiftSignupStatus.NO_FREE_SHIFTS
         return ShiftSignupOffer(status=status, current_shift=None, free_shifts=free_shifts)
 
     async def list_free_shifts(
-        self, date: date, shift_type: str, assistant_name: str | None = None
+        self, date: date, shift_type: str, assistant_id: int | None = None
     ) -> list[FreeShiftOption]:
         shifts = [
             shift
             for shift in await self.shifts.list_by_date(date)
             if shift.type == shift_type and shift.assistant_id is None
         ]
-        preferred = normalize_text(assistant_name)
+        preferred = assistant_id is not None
 
         def is_preferred(item) -> bool:
-            return item.scheduled_assistant_name and normalize_text(item.scheduled_assistant_name) == preferred
+            return item.planned_id == assistant_id
 
         shifts.sort(
             key=lambda item: (
@@ -175,16 +172,6 @@ class ShiftService:
     async def remove_shift(self, assistant_id: int, date: date, shift_type: str) -> None:
         await self.shifts.remove_assistant(assistant_id, date, shift_type)
 
-    async def add_manual_shift(
-        self,
-        assistant_id: int,
-        assistant_name: str,
-        doctor_name: str,
-        shift_type: str,
-        date: date,
-    ) -> bool:
-        return await self.shifts.add_manual(assistant_id, assistant_name, doctor_name, shift_type, date)
-
     async def signup_to_doctor(
         self,
         worker: Worker,
@@ -196,7 +183,7 @@ class ShiftService:
         if not doctor:
             return DoctorShiftSignup(status=ShiftSignupStatus.DOCTOR_NOT_FOUND, doctor=None)
 
-        doctor_shifts = await self.list_doctor_shifts(date, shift_type, doctor.full_name)
+        doctor_shifts = await self.list_doctor_shifts(date, shift_type, doctor.id)
         if not doctor_shifts:
             return DoctorShiftSignup(
                 status=ShiftSignupStatus.NEEDS_MANUAL_CONFIRMATION,
@@ -206,8 +193,8 @@ class ShiftService:
         free_slot = await self.get_preferred_free_doctor_slot(
             date,
             shift_type,
-            doctor.full_name,
-            worker.full_name,
+            doctor.id,
+            worker.id,
         )
         if not free_slot or free_slot.id is None:
             return DoctorShiftSignup(
@@ -237,8 +224,8 @@ class ShiftService:
         free_slot = await self.get_preferred_free_doctor_slot(
             date,
             shift_type,
-            doctor.full_name,
-            worker.full_name,
+            doctor.id,
+            worker.id,
         )
         if free_slot and free_slot.id is not None:
             selection = await self.signup_by_shift_id(worker, date, shift_type, free_slot.id)
@@ -252,6 +239,7 @@ class ShiftService:
                     success = await uow.shifts.add_manual(
                         worker.id,
                         worker.full_name,
+                        doctor.id,
                         doctor.full_name,
                         shift_type,
                         date,

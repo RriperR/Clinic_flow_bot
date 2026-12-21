@@ -7,16 +7,20 @@ from app.application.reports.actual import actual_reports
 def test_actual_shifts():
     today = date(2026, 12, 17)
 
-    def shift(days, planned=None, manual=False, assistant=1):
+    def shift(days, planned=None, manual=False, assistant=1, planned_id=None):
         return SimpleNamespace(
-            date=today - timedelta(days=days), assistant_id=assistant, scheduled_assistant_name=planned, manual=manual
+            planned_id=planned_id,
+            date=today - timedelta(days=days),
+            assistant_id=assistant,
+            scheduled_assistant_name=planned,
+            manual=manual,
         )
 
     workers = [(1, "А"), (2, "Б В"), (3, "Г"), (4, "Г")]
     rows = [
         shift(0),
         shift(-1),
-        shift(1, "б  в"),
+        shift(1, "б  в", planned_id=2),
         shift(1, "Г"),
         shift(2, "А", assistant=None),
         shift(3, manual=True),
@@ -41,7 +45,9 @@ def test_actual_shifts():
 
 def test_new_month_midweek_and_cancelled_assignment():
     today = date(2026, 1, 1)
-    row = SimpleNamespace(date=date(2025, 12, 31), assistant_id=1, manual=False, scheduled_assistant_name=None)
+    row = SimpleNamespace(
+        planned_id=None, date=date(2025, 12, 31), assistant_id=1, manual=False, scheduled_assistant_name=None
+    )
     workers = [(1, "А")]
     stats = actual_reports(workers, [row], today)[1]
     assert stats["shifts_week"] == 1 and stats["shifts_month"] == 0

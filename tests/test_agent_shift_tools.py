@@ -51,6 +51,7 @@ class FakeShiftRepository:
         self,
         assistant_id: int,
         assistant_name: str,
+        doctor_id: int,
         doctor_name: str,
         shift_type: str,
         shift_date: date,
@@ -59,6 +60,7 @@ class FakeShiftRepository:
             id=max(self.shifts) + 1,
             assistant_id=assistant_id,
             assistant_name=assistant_name,
+            doctor_id=doctor_id,
             doctor_name=doctor_name,
             date=shift_date,
             type=shift_type,
@@ -94,6 +96,7 @@ async def test_prepare_shift_signup_does_not_write_before_confirmation() -> None
     shift = Shift(
         id=10,
         assistant_id=None,
+        doctor_id=2,
         doctor_name="Иванова Мария Сергеевна",
         date=date(2026, 1, 2),
         type="morning",
@@ -133,6 +136,7 @@ async def test_check_shift_availability_is_read_only() -> None:
     shift = Shift(
         id=10,
         assistant_id=5,
+        doctor_id=2,
         doctor_name="Иванова Мария Сергеевна",
         date=date(2026, 1, 2),
         type="morning",

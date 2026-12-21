@@ -118,10 +118,10 @@ def create_survey_router(survey_service: SurveyFlowService) -> Router:
 
             await state.clear()
 
-            next_pair = await survey_service.get_next_ready_pair(pair.subject)
+            next_pair = await survey_service.get_next_ready_pair(pair.subject_id)
             if next_pair:
                 await survey_service.mark_pair_status(next_pair.id, "in_progress")
-                file_id = await survey_service.get_worker_file_id(next_pair.object)
+                file_id = await survey_service.get_worker_file_id(next_pair.object_id)
                 await start_pair_survey(
                     message.bot,
                     message.from_user.id,
