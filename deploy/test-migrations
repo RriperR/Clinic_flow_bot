@@ -73,3 +73,43 @@ DO $$ BEGIN
 END $$;
 SQL
 migrate 'alembic downgrade base && alembic upgrade head && alembic check'
+
+# Two concurrent first signups must not both bypass the occupancy warning.
+deploy/clinic run --rm --no-deps -T -e DB_NAME="$target" migrate python - <<'PY'
+import asyncio
+from datetime import date
+from fastapi import HTTPException
+from sqlalchemy import select
+from app.infrastructure.db.models import Shift, Worker, async_session
+from app.infrastructure.db.sterilization import rooms
+from app.web_shifts import Selection, choose
+
+async def check():
+    async with async_session.begin() as db:
+        db.add_all([Worker(id=i, full_name=f"Assistant {i}") for i in (1, 2)])
+        room, = await rooms(db)
+    day = date.today()
+    gate = asyncio.Barrier(2)
+
+    async def signup(uid, confirmed=False):
+        data = Selection(day=day, slot="morning", action="manual", target="sterilization",
+                         cabinet_id=room, extra_confirmed=confirmed)
+        async with async_session() as db:
+            worker = await db.get(Worker, uid)
+            if not confirmed:
+                await gate.wait()
+            try:
+                await choose(db, worker, data, day, "morning")
+                return 200
+            except HTTPException as error:
+                return error.status_code
+
+    results = await asyncio.wait_for(asyncio.gather(signup(1), signup(2)), timeout=15)
+    assert sorted(results) == [200, 412], results
+    assert await signup(results.index(412) + 1, True) == 200
+    async with async_session() as db:
+        assert set(await db.scalars(select(Shift.assistant_id).where(Shift.cabinet_id == room))) == {1, 2}
+    print("Concurrent room signup and confirmation passed")
+
+asyncio.run(check())
+PY
