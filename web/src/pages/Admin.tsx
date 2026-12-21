@@ -3,7 +3,14 @@ import { useEffect, useState } from 'react'
 import { ChevronDown } from 'lucide-react'
 import { ApiError, request } from '../api'
 
-type Entry = { id: number; name: string; active: boolean; protected?: boolean; room?: number }
+type Entry = {
+  id: number
+  name: string
+  active: boolean
+  protected?: boolean
+  aliases?: string[] | null
+  room?: number
+}
 type Overview = {
   people: { id: number; name: string; admin: boolean; locked: boolean }[]
   rooms: Entry[]
@@ -24,7 +31,7 @@ export function Admin() {
     } catch (e) {
       setMessage(
         e instanceof ApiError && e.status === 409
-          ? 'Проверьте название, наличие инструментов и историю перемещений.'
+          ? 'Проверьте название, обозначения в графике, назначенные смены и перемещения инструментов.'
           : 'Не удалось выполнить запрос. Проверьте права и обновите список.',
       )
     } finally {
@@ -43,10 +50,34 @@ export function Admin() {
     } else if (action === 'delete' && !confirm('Удалить «' + entry?.name + '» навсегда?')) return
     void load('catalog', { kind, room, id: entry?.id, action, name })
   }
+  function configureRoom(entry?: Entry) {
+    const name = entry?.protected
+      ? entry.name
+      : prompt('Название стерилизационной', entry?.name ?? 'Стерилизационная №')?.trim()
+    if (!name) return
+    const input = prompt(
+      'Обозначения кабинета в графике через запятую. Укажите только подтверждённые обозначения или оставьте поле пустым.',
+      entry?.aliases?.join(', ') ?? '',
+    )
+    if (input === null) return
+    void load('sterilization', {
+      id: entry?.id,
+      name,
+      aliases: input
+        .split(',')
+        .map(s => s.trim())
+        .filter(Boolean),
+    })
+  }
   function actions(entry: Entry) {
     return (
       <div className="admin-actions">
-        {!entry.protected && (
+        {entry.aliases && (
+          <button disabled={busy} onClick={() => configureRoom(entry)}>
+            Настроить
+          </button>
+        )}
+        {!entry.protected && !entry.aliases && (
           <button disabled={busy} onClick={() => edit('rename', entry, entry.room)}>
             Переименовать
           </button>
@@ -59,7 +90,7 @@ export function Admin() {
             {entry.active ? 'В архив' : 'Восстановить'}
           </button>
         )}
-        {!entry.active && !entry.protected && (
+        {!entry.active && !entry.protected && !entry.aliases && (
           <button disabled={busy} onClick={() => edit('delete', entry, entry.room)}>
             Удалить
           </button>
@@ -118,7 +149,9 @@ export function Admin() {
           <button className="link" disabled={busy} onClick={() => edit('create')}>
             + Кабинет
           </button>
-          {!data.rooms.some(r => r.protected) && <p>Для перемещений создайте кабинет «Стерилизационная».</p>}
+          <button className="link" disabled={busy} onClick={() => configureRoom()}>
+            + Стерилизационная
+          </button>
           {data.rooms.map(room => (
             <details key={room.id}>
               <summary>
@@ -126,8 +159,11 @@ export function Admin() {
                 {!room.active && ' · Архив'}
                 <ChevronDown />
               </summary>
+              {room.aliases && (
+                <p>Обозначения в графике · {room.aliases.join(', ') || 'только название кабинета'}</p>
+              )}
               {actions(room)}
-              {room.active && !room.protected && (
+              {room.active && !room.aliases && (
                 <button disabled={busy} className="link" onClick={() => edit('create', undefined, room.id)}>
                   + Инструмент
                 </button>
@@ -140,7 +176,7 @@ export function Admin() {
                       {item.name}
                       {!item.active && ' · Архив'}
                     </strong>
-                    {room.protected ? <small>Сначала верните в исходный кабинет</small> : actions(item)}
+                    {room.aliases ? <small>Сначала верните в исходный кабинет</small> : actions(item)}
                   </article>
                 ))}
             </details>

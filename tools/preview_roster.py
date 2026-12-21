@@ -19,6 +19,7 @@ from app.infrastructure.db.models import (
     Worker,
 )
 from app.infrastructure.db.positions import Job, roster
+from app.infrastructure.db.sterilization import schedule_rooms
 from app.infrastructure.sheets.gateway import SheetsGateway
 from app.staff import replace_roles
 from app.text_utils import name_key as key
@@ -118,7 +119,11 @@ async def populate():
             worker = await db.get(Worker, wid)
             db.add(LoginIdentity(account_id=account.id, provider="demo", subject=str(wid), phone=worker.phone))
         positions = {alias.key: (a, w) for a, alias, w in await roster(db) if alias}
+        room_ids = await schedule_rooms(db)
         for row, _, planned in plans:
+            if row.sterilization and key(row.cabinet) not in room_ids:
+                skipped.append(row.date)
+                continue
             doctor, w = (None, None) if row.sterilization else positions[key(row.doctor_alias)]
             a, other = positions[key(row.assistant_alias)] if planned else (None, None)
             db.add(
@@ -129,6 +134,7 @@ async def populate():
                     scheduled_assistant_name=other.full_name if other else None,
                     speciality=row.speciality,
                     cabinet=row.cabinet,
+                    cabinet_id=room_ids[key(row.cabinet)] if row.sterilization else None,
                     from_schedule=True,
                     plan=ShiftPlan(
                         doctor_position=doctor.id if doctor else None, assistant_position=a.id if a else None

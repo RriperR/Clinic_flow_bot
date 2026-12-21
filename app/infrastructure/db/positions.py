@@ -6,6 +6,7 @@ from sqlalchemy import delete, select, text
 from app.domain.shifts.value_objects import future_slot
 from app.domain.workers.roles import MAIN_BRANCH, Position
 from app.infrastructure.db.models import Appointment, ScheduleIssue, SheetAlias, Worker
+from app.infrastructure.db.sterilization import schedule_rooms
 from app.text_utils import name_key as key
 
 
@@ -105,7 +106,15 @@ async def resolve_schedule(db, records, now):
     await db.execute(delete(ScheduleIssue).where(ScheduleIssue.day.in_({r.date for r in eligible})))
     resolved = []
     rejected = set()
+    room_ids = await schedule_rooms(db) if any(r.sterilization for r in eligible) else {}
     for r in eligible:
+        if r.sterilization:
+            cabinet_id = room_ids.get(key(r.cabinet))
+            if cabinet_id is None:
+                rejected.add(r.date)
+                db.add(ScheduleIssue(day=r.date, message=f"Стерилизационная · {r.cabinet or 'нет кабинета'}"))
+                continue
+            r = replace(r, cabinet_id=cabinet_id, doctor_name="Стерилизационная", speciality="Стерилизация")
         if r.doctor_alias is None:
             resolved.append(r)
             continue

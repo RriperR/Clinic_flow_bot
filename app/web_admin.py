@@ -1,16 +1,27 @@
-from datetime import datetime
+from datetime import date, datetime
 from typing import Literal
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import delete, select, text
 from sqlalchemy.exc import IntegrityError
 
 from app.application.instruments.transfer_use_case import InstrumentTransferService
 from app.config import BotSettings
 from app.infrastructure.db.audit import record
-from app.infrastructure.db.models import AdminUser, AuditEvent, Cabinet, Instrument, InstrumentMove, Worker
-from app.text_utils import normalize_text
+from app.infrastructure.db.models import (
+    AdminUser,
+    AuditEvent,
+    Cabinet,
+    Instrument,
+    InstrumentMove,
+    Shift,
+    SterilizationAlias,
+    SterilizationRoom,
+    Worker,
+)
+from app.infrastructure.db.sterilization import rooms as sterile_rooms
+from app.text_utils import name_key, normalize_text
 from app.web_access import admin_dependency
 
 router = APIRouter(prefix="/api/admin")
@@ -28,12 +39,24 @@ async def overview(employee=admin_dependency):
         for w in workers
         if w.chat_id
     ]
+    sterile = await sterile_rooms(db, active=False)
+    aliases = {i: [] for i in sterile}
+    for alias in await db.scalars(select(SterilizationAlias).order_by(SterilizationAlias.key)):
+        if alias.cabinet_id in aliases:
+            aliases[alias.cabinet_id].append(alias.label)
     rooms = await db.scalars(select(Cabinet).order_by(Cabinet.name))
     items = await db.scalars(select(Instrument).order_by(Instrument.name))
     return dict(
         people=people,
         rooms=[
-            dict(id=r.id, name=r.name, active=r.is_active, protected=normalize_text(r.name) == STERILE) for r in rooms
+            dict(
+                id=r.id,
+                name=r.name,
+                active=r.is_active,
+                protected=normalize_text(r.name) == STERILE,
+                aliases=aliases.get(r.id),
+            )
+            for r in rooms
         ],
         items=[dict(id=i.id, name=i.name, active=i.is_active, room=i.cabinet_id) for i in items],
     )
@@ -63,6 +86,49 @@ async def rights(worker_id: int, grant: bool, employee=admin_dependency):
     return {"ok": True}
 
 
+class RoomConfig(BaseModel):
+    id: int | None = None
+    name: str = Field(max_length=100)
+    aliases: list[str] = Field(default_factory=list, max_length=50)
+
+
+@router.post("/sterilization")
+async def configure_room(data: RoomConfig, employee=admin_dependency):
+    db, actor = employee
+    name = " ".join(data.name.split())
+    labels = {name_key(value): value.strip() for value in data.aliases}
+    if not name or any(not k or len(k) > 80 or k.startswith("#") for k in labels):
+        raise HTTPException(422)
+    if db.get_bind().dialect.name == "postgresql":
+        await db.execute(text("SELECT pg_advisory_xact_lock(4819021)"))
+    existing = await sterile_rooms(db, active=False, lock=True)
+    if data.id is not None and data.id not in existing:
+        raise HTTPException(404)
+    if data.id is not None and normalize_text(existing[data.id]) == STERILE and name != existing[data.id]:
+        raise HTTPException(409)
+    taken = {name_key(n) for i, n in existing.items() if i != data.id}
+    taken.update(a.key for a in await db.scalars(select(SterilizationAlias)) if a.cabinet_id != data.id)
+    if taken.intersection({name_key(name), *labels}) or any(
+        name_key(other) == name_key(name)
+        for other in await db.scalars(select(Cabinet.name).where(Cabinet.id != data.id))
+    ):
+        raise HTTPException(409)
+    if data.id is None:
+        cabinet = Cabinet(name=name, is_active=True)
+        db.add(cabinet)
+        await db.flush()
+        db.add(SterilizationRoom(cabinet_id=cabinet.id))
+        await db.flush()
+    else:
+        cabinet = await db.get(Cabinet, data.id)
+        cabinet.name = name
+        await db.execute(delete(SterilizationAlias).where(SterilizationAlias.cabinet_id == cabinet.id))
+    db.add_all(SterilizationAlias(key=k, label=v, cabinet_id=cabinet.id) for k, v in labels.items())
+    record(db, actor.id, "room.create" if data.id is None else "room.update", cabinet.id)
+    await db.commit()
+    return {"ok": True}
+
+
 class Edit(BaseModel):
     kind: Literal["room", "item"]
     action: Literal["create", "rename", "archive", "restore", "delete"]
@@ -74,6 +140,7 @@ class Edit(BaseModel):
 @router.post("/catalog")
 async def catalog(data: Edit, employee=admin_dependency):
     db, actor = employee
+    sterile = await sterile_rooms(db, active=False)
     room = data.kind == "room"
     model = Cabinet if room else Instrument
     name = " ".join(data.name.split())
@@ -81,17 +148,29 @@ async def catalog(data: Edit, employee=admin_dependency):
         obj = model(is_active=True)
         if not room:
             parent = await db.get(Cabinet, data.room, with_for_update=True) if data.room is not None else None
-            if not parent or not parent.is_active or normalize_text(parent.name) == STERILE:
+            if not parent or not parent.is_active or parent.id in sterile:
                 raise HTTPException(409)
             obj.cabinet_id = parent.id
     else:
         obj = await db.get(model, data.id, with_for_update=True) if data.id is not None else None
         if not obj:
             raise HTTPException(404)
+        if room and obj.id in sterile and data.action in {"rename", "delete"}:
+            raise HTTPException(409)
+        if (
+            room
+            and obj.id in sterile
+            and data.action == "archive"
+            and (
+                await db.scalar(select(Shift.id).where(Shift.cabinet_id == obj.id, Shift.date >= date.today()).limit(1))
+                is not None
+            )
+        ):
+            raise HTTPException(409)
         if room and normalize_text(obj.name) == STERILE and data.action != "restore":
             raise HTTPException(409)
     if data.action in ("create", "rename"):
-        if not name:
+        if not name or (room and normalize_text(name) == STERILE):
             raise HTTPException(422)
         query = select(model).where(model.id != obj.id)
         if not room:
@@ -113,7 +192,7 @@ async def catalog(data: Edit, employee=admin_dependency):
             history = (InstrumentMove.from_cabinet_id == obj.id) | (InstrumentMove.to_cabinet_id == obj.id)
         else:
             parent = await db.get(Cabinet, obj.cabinet_id)
-            if parent and normalize_text(parent.name) == STERILE:
+            if parent and parent.id in sterile:
                 raise HTTPException(409)
             history = InstrumentMove.instrument_id == obj.id
         if data.action == "delete":

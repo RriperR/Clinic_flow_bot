@@ -14,6 +14,7 @@ from app.infrastructure.db.mappers import to_worker_entity
 from app.infrastructure.db.models import Shift, ShiftPlan
 from app.infrastructure.db.positions import roster
 from app.infrastructure.db.repositories import SqlAlchemyShiftRepository, SqlAlchemyWorkerRepository
+from app.infrastructure.db.sterilization import rooms
 from app.infrastructure.db.unit_of_work import SqlAlchemyUnitOfWork
 from app.text_utils import name_key as key
 from app.web_access import access, employee_dependency
@@ -30,6 +31,7 @@ class Selection(BaseModel):
     action: Literal["take", "cancel", "manual", "create", "delete"]
     target: int | Literal["sterilization"]
     position_id: int | None = None
+    cabinet_id: int | None = None
     extra_confirmed: bool = False
 
 
@@ -68,17 +70,38 @@ async def slots(db, day, slot, lock=False):
     return list(await db.scalars(stmt.with_for_update() if lock else stmt))
 
 
+async def locked_room(db, cabinet_id):
+    available = await rooms(db, lock=True)
+    if cabinet_id is None and len(available) == 1:
+        cabinet_id = next(iter(available))
+    if cabinet_id not in available:
+        raise HTTPException(409, "Выберите действующую стерилизационную")
+    return cabinet_id, available[cabinet_id]
+
+
+def check_occupancy(matches, data):
+    if not data.extra_confirmed and any(row.assistant_id is not None for row in matches):
+        raise HTTPException(412, "В эту стерилизационную уже записались")
+
+
 async def choose(db, worker, data, day, slot):
     manual = data.action == "manual"
     sterile = data.target == "sterilization"
     if data.position_id != (None if sterile else data.target):
         raise HTTPException(422)
+    if not sterile and data.cabinet_id is not None:
+        raise HTTPException(422)
+    # Lock the cabinet before reading occupancy, including when no shift exists yet.
+    if sterile:
+        cabinet_id, name = await locked_room(db, data.cabinet_id)
     rows = await slots(db, day, slot, lock=True)
     if manual and any(r.assistant_id == worker.id for r in rows):
         raise HTTPException(409)
     if sterile:
-        name, speciality = "Стерилизационная", "Стерилизация"
-        matches = [r for r in rows if r.doctor_id is None and key(r.doctor_name) == key(name)]
+        speciality = "Стерилизация"
+        matches = [r for r in rows if r.cabinet_id == cabinet_id]
+        if manual:
+            check_occupancy(matches, data)
     else:
         people = await doctors(db)
         if data.target not in people:
@@ -89,18 +112,20 @@ async def choose(db, worker, data, day, slot):
         name, speciality = doctor.full_name, position.speciality
         matches = [r for r in rows if r.plan and r.plan.doctor_position == position.id]
         matches.extend(r for r in rows if not r.plan and r.doctor_id == doctor.id)
-    if matches and not manual:
+    if matches and not manual and not sterile:
         raise HTTPException(409)
     free = [r for r in matches if r.assistant_id is None]
     if manual and matches and not free and not data.extra_confirmed:
         raise HTTPException(412, "На смену уже записались")
-    if free:
+    if free and (manual or not sterile):
         row = min(free, key=lambda r: r.planned_id != worker.id)
     else:
         row = Shift(
             date=day,
             type=slot,
             doctor_name=name,
+            cabinet_id=cabinet_id if sterile else None,
+            cabinet=name if sterile else None,
             speciality=speciality,
             manual=manual,
             plan=None if sterile else ShiftPlan(doctor_position=data.position_id),
@@ -112,7 +137,16 @@ async def choose(db, worker, data, day, slot):
     try:
         if not manual:
             await db.flush()
-            record(db, worker.id, "shift.create", row.id, day=str(day), slot=slot, position=data.position_id)
+            record(
+                db,
+                worker.id,
+                "shift.create",
+                row.id,
+                day=str(day),
+                slot=slot,
+                position=data.position_id,
+                cabinet=row.cabinet_id,
+            )
         await db.commit()
     except IntegrityError as exc:
         await db.rollback()
@@ -133,6 +167,7 @@ async def options(employee=employee_dependency):
     if not slot:
         return result
     people = await doctors(db)
+    cabinets = await rooms(db)
     rows = await slots(db, day, slot)
     current = next((r for r in rows if r.assistant_id == worker.id), None)
 
@@ -142,7 +177,7 @@ async def options(employee=employee_dependency):
         return choice_labels(
             (
                 r.id,
-                names.get(r.doctor_id) or r.doctor_name,
+                cabinets.get(r.cabinet_id) or names.get(r.doctor_id) or r.doctor_name,
                 f"каб. {r.cabinet}" if r.cabinet else None,
                 r.speciality,
                 people[r.plan.doctor_position][2] if r.plan and r.plan.doctor_position in people else None,
@@ -156,15 +191,28 @@ async def options(employee=employee_dependency):
     management = slot_labels(rows) if manager else {}
     free = []
     if assistant and not current:
-        available = [r for r in rows if r.assistant_id is None and r.doctor_id != worker.id]
+        available = [
+            r
+            for r in rows
+            if r.assistant_id is None
+            and r.doctor_id != worker.id
+            and (r.cabinet_id in cabinets if r.cabinet_id is not None else key(r.doctor_name) != "стерилизационная")
+        ]
         labels = slot_labels(available)
         for row in available:
             preferred = row.planned_id == worker.id
-            free.append(dict(shift_id=row.id, label=("⭐ " if preferred else "") + labels[row.id]))
+            free.append(
+                dict(shift_id=row.id, cabinet_id=row.cabinet_id, label=("⭐ " if preferred else "") + labels[row.id])
+            )
     return {
         **result,
-        "current": dict(id=current.id, name=names.get(current.doctor_id) or current.doctor_name) if current else None,
+        "current": dict(
+            id=current.id, name=cabinets.get(current.cabinet_id) or names.get(current.doctor_id) or current.doctor_name
+        )
+        if current
+        else None,
         "free": sorted(free, key=lambda f: not f["label"].startswith("⭐")),
+        "rooms": [dict(id=i, name=name) for i, name in cabinets.items()],
         "doctors": [dict(id=i, name=name) for i, name in manual.items()],
         "slots": [dict(id=r.id, name=management[r.id], occupied=r.assistant_id is not None) for r in rows]
         if manager
@@ -189,6 +237,29 @@ async def change(data: Selection, employee=employee_dependency):
     if data.action == "take":
         row = await db.get(Shift, data.target)
         if not row or row.branch_id != MAIN_BRANCH or row.doctor_id == worker.id:
+            raise HTTPException(409)
+        if row.cabinet_id is not None:
+            cabinet_id, _ = await locked_room(db, row.cabinet_id)
+            # Re-read after the lock. A concurrent signup may just have committed.
+            db.expire(row)
+            candidates = await slots(db, day, slot, lock=True)
+            matches = [r for r in candidates if r.cabinet_id == cabinet_id]
+            selected = next((r for r in matches if r.id == data.target), None)
+            if (
+                not selected
+                or selected.assistant_id is not None
+                or any(r.assistant_id == worker.id for r in candidates)
+            ):
+                raise HTTPException(409)
+            check_occupancy(matches, data)
+            selected.assistant_id, selected.assistant_name = worker.id, worker.full_name
+            try:
+                await db.commit()
+            except IntegrityError as exc:
+                await db.rollback()
+                raise HTTPException(409) from exc
+            return {"ok": True}
+        if key(row.doctor_name) == "стерилизационная":
             raise HTTPException(409)
         actor = to_worker_entity(worker)
         # Signup owns a separate transaction. Release the read connection before waiting for it.

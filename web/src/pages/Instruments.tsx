@@ -4,7 +4,7 @@ import { ChevronDown } from 'lucide-react'
 import { ApiError, request } from '../api'
 
 type Route = { id: number; name: string; room: string; destination: string | null }
-type Item = Route & { source: number; target: number | null }
+type Item = Route & { source: number; target: number | null; destinations: { id: number; name: string }[] }
 type Inventory = { items: Item[]; history: (Route & { photos: boolean; date: string })[] }
 
 async function compress(file: File) {
@@ -35,7 +35,13 @@ function Move({ item, done }: { item: Item; done: (sent: boolean) => void }) {
       const after = await compress(form.get('after') as File)
       await request(
         'instruments',
-        { instrument: item.id, source: item.source, target: item.target, before, after },
+        {
+          instrument: item.id,
+          source: item.source,
+          target: item.target ?? Number(form.get('target')),
+          before,
+          after,
+        },
         60000,
       )
       done(true)
@@ -59,8 +65,21 @@ function Move({ item, done }: { item: Item; done: (sent: boolean) => void }) {
     >
       <h2>{item.name}</h2>
       <p>
-        {item.room} → {item.destination}
+        {item.room} → {item.destination ?? 'Стерилизационная'}
       </p>
+      {item.destinations.length > 1 && (
+        <label>
+          Стерилизационная
+          <select name="target" required defaultValue="" disabled={busy}>
+            <option value="">Выберите кабинет</option>
+            {item.destinations.map(d => (
+              <option key={d.id} value={d.id}>
+                {d.name}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
       <small>Снимайте только инструмент, без людей и документов.</small>
       <label>
         До перемещения
@@ -125,7 +144,7 @@ export function Instruments() {
             <button
               className="choice"
               key={i.id}
-              disabled={i.target === null}
+              disabled={!i.destinations.length}
               onClick={() => {
                 setSent(false)
                 setSelected(i)
@@ -133,7 +152,9 @@ export function Instruments() {
             >
               {i.name}
               <small>
-                {i.room} → {i.destination || 'Маршрут не определён'}
+                {i.room} →{' '}
+                {i.destination ||
+                  (i.destinations.length ? 'Выбрать стерилизационную' : 'Маршрут не определён')}
               </small>
             </button>
           ))}

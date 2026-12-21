@@ -130,6 +130,15 @@ async def test_sterilization_plan(db):
     from sqlalchemy import select
 
     day = date.today() + timedelta(days=1)
+    from app.infrastructure.db.models import Cabinet, SterilizationAlias, SterilizationRoom
+
+    db.add_all(
+        [
+            Cabinet(id=1, name="Стерилизационная"),
+            SterilizationRoom(cabinet_id=1),
+            SterilizationAlias(cabinet_id=1, key="ст.1", label="Ст.1"),
+        ]
+    )
     row = ShiftImportRow("Стерилизационная", day, "morning", "А", "Стерилизация", "Ст.1", "Ст", "2")
     repo = SqlAlchemyShiftRepository(db)
     for _ in range(2):
@@ -140,3 +149,34 @@ async def test_sterilization_plan(db):
     assert await repo.add_by_id(3, "Тёзка", shift.id)
     assert (await report_details(db, 2, day, day))[0]["metrics"] == ["given"]
     assert (await report_details(db, 3, day, day))[0]["doctor_id"] is None
+
+
+async def test_schedule_room_mapping(db):
+    from datetime import date, timedelta
+
+    from app.domain.shifts.value_objects import ShiftImportRow
+    from app.infrastructure.db.models import Cabinet, ScheduleIssue, Shift, SterilizationAlias, SterilizationRoom
+    from app.infrastructure.db.repositories import SqlAlchemyShiftRepository
+    from sqlalchemy import select
+
+    db.add_all(
+        [
+            Cabinet(id=1, name="Стерилизационная"),
+            SterilizationRoom(cabinet_id=1),
+            SterilizationAlias(key="а", label="А", cabinet_id=1),
+            SterilizationAlias(key="б", label="Б", cabinet_id=1),
+        ]
+    )
+    day = date.today() + timedelta(days=1)
+    rows = [
+        ShiftImportRow("Стерилизационная", day, "morning", "Тёзка", "Стерилизация", label, "Ст", alias)
+        for label, alias in [(" А ", "2"), ("Б", "3"), ("неизвестно", "2")]
+    ]
+    repo = SqlAlchemyShiftRepository(db)
+    for _ in range(2):
+        assert await repo.sync_schedule(rows) == 2
+    assert [(s.cabinet_id, s.planned_id) for s in await db.scalars(select(Shift).order_by(Shift.id))] == [
+        (1, 2),
+        (1, 3),
+    ]
+    assert "неизвестно" in (await db.scalar(select(ScheduleIssue))).message

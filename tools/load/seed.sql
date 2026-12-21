@@ -7,8 +7,8 @@ INSERT INTO worker_roles SELECT id, 1, CASE WHEN id<=85 THEN 'assistant' ELSE 'd
 INSERT INTO appointments(id,worker_id,branch_id,role,speciality)
 SELECT worker_id,worker_id,1,role,'Test' FROM worker_roles;
 INSERT INTO admins(chat_id) VALUES ('900001'),('900011'),('900036');
-INSERT INTO cabinets(id,name,is_active) VALUES (1,'Source',true),(2,'Стерилизационная',true);
-INSERT INTO instruments(id,name,cabinet_id,is_active) SELECT i,'Test '||i,1,true FROM generate_series(1,85) i;
+INSERT INTO cabinets(id,name,is_active) VALUES (101,'Source',true);
+INSERT INTO instruments(id,name,cabinet_id,is_active) SELECT i,'Test '||i,101,true FROM generate_series(1,85) i;
 INSERT INTO knowledge_sections(id,title,position,is_active) VALUES(1,'Test',1,true);
 INSERT INTO knowledge_manipulations(id,section_id,title,position,is_active) VALUES(1,1,'Test',1,true);
 INSERT INTO shifts(id, date, type, doctor_name, assistant_id, assistant_name, scheduled_assistant_name, manual, legacy_doctor_id, legacy_planned_id)

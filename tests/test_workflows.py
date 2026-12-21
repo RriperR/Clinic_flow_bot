@@ -15,6 +15,7 @@ from app.infrastructure.db.models import (
     KnowledgeManipulation,
     KnowledgeSection,
     Pair,
+    SterilizationRoom,
     Survey,
     Worker,
     WorkerRole,
@@ -43,6 +44,7 @@ async def client(monkeypatch, tmp_path):
                 Worker(id=1, full_name="А"),
                 Cabinet(id=1, name="Кабинет"),
                 Cabinet(id=2, name="Стерилизационная"),
+                SterilizationRoom(cabinet_id=2),
                 Cabinet(id=3, name="Другой"),
                 Instrument(id=1, name="Зонд", cabinet_id=1),
                 Pair(
@@ -483,7 +485,7 @@ async def test_sterilization_without_doctors(client, monkeypatch):
     assert (await client.post("shifts", json=cancel)).status_code == 200
     async with repositories.async_session.begin() as db:
         assert await db.get(Shift, current["id"]) is None
-        db.add(Shift(id=7, date=day, type="morning", doctor_name="Стерилизационная", legacy_planned_id=1))
+        db.add(Shift(id=7, date=day, type="morning", cabinet_id=2, doctor_name="Стерилизационная", legacy_planned_id=1))
     assert (await client.post("shifts", json=manual)).status_code == 200
     async with repositories.async_session.begin() as db:
         shift = (await db.scalars(select(Shift))).one()
@@ -508,3 +510,55 @@ async def test_service_cards_are_not_employees(client):
         assert await unique_worker(db, "79000000011", "flash_call") is None
     workers = await repositories.SqlAlchemyWorkerRepository().list_all(include_inactive=True)
     assert [worker.id for worker in workers] == [1]
+
+
+async def test_room_signup_confirmations(client, monkeypatch):
+    from app import web_shifts
+    from app.infrastructure.db.models import AdminUser, Shift
+
+    day = date.today()
+    monkeypatch.setattr(web_shifts.service, "guess_shift_type_from_now", lambda: ("morning", day))
+    config = {"name": "Стерилизационная №2", "aliases": ["A", "B"]}
+    assert (await client.post("admin/sterilization", json=config)).status_code == 403
+    async with repositories.async_session.begin() as db:
+        (await db.get(Worker, 1)).chat_id = "77"
+        db.add_all(
+            [
+                Worker(id=9, full_name="Другой"),
+                AdminUser(chat_id="77"),
+                WorkerRole(worker_id=1, branch_id=1, role="assistant"),
+            ]
+        )
+    assert (await client.post("admin/sterilization", json=config)).status_code == 200
+    assert (await client.post("admin/sterilization", json={"name": "Другая", "aliases": [" a "]})).status_code == 409
+    rooms = (await client.get("shifts")).json()["rooms"]
+    assert len(rooms) == 2
+    second = rooms[1]["id"]
+    async with repositories.async_session.begin() as db:
+        db.add_all(
+            [
+                Shift(id=21, cabinet_id=2, date=day, type="morning", assistant_id=9),
+                Shift(id=22, cabinet_id=2, date=day, type="morning", legacy_planned_id=1),
+            ]
+        )
+    body = dict(day=day.isoformat(), slot="morning")
+    manual = dict(**body, action="manual", target="sterilization")
+    take = dict(**body, action="take", target=22)
+    assert (await client.post("shifts", json=manual)).status_code == 409
+    assert (await client.post("shifts", json={**manual, "cabinet_id": 2})).status_code == 412
+    assert (await client.post("shifts", json=take)).status_code == 412
+    assert (await client.post("shifts", json={**take, "extra_confirmed": True})).status_code == 200
+    assert (await client.post("shifts", json={**manual, "cabinet_id": second})).status_code == 409
+    assert (await client.post("shifts", json=dict(**body, action="cancel", target=22))).status_code == 200
+    assert (await client.post("shifts", json={**manual, "cabinet_id": second})).status_code == 200
+    async with repositories.async_session.begin() as db:
+        assert (await db.get(Shift, 21)).assistant_id == 9
+        assert (await db.get(Shift, 22)).assistant_id is None
+        assert (await db.scalar(select(Shift).where(Shift.assistant_id == 1))).cabinet_id == second
+    assert (await client.post("admin/catalog", json=dict(kind="room", action="archive", id=second))).status_code == 409
+    item = (await client.get("instruments")).json()["items"][0]
+    assert len(item["destinations"]) == 2 and item["target"] is None
+    image = b64encode(b"\xff\xd8\xfftest\xff\xd9").decode()
+    transfer = dict(instrument=1, source=1, target=second, before=image, after=image)
+    assert (await client.post("instruments", json=transfer)).status_code == 200
+    assert (await client.get("instruments")).json()["items"][0]["target"] == 1

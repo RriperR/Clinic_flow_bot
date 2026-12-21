@@ -80,6 +80,7 @@ from app.infrastructure.db.models import (
 )
 from app.infrastructure.db.positions import resolve_schedule, roster
 from app.infrastructure.db.review_assignments import lock_assignments
+from app.infrastructure.db.sterilization import rooms
 from app.text_utils import name_key
 
 
@@ -478,6 +479,7 @@ class SqlAlchemyShiftRepository(ShiftRepository):
                     scheduled_assistant_name=shift.scheduled_assistant_name,
                     speciality=shift.speciality or "",
                     cabinet=shift.cabinet or "",
+                    cabinet_id=shift.cabinet_id,
                     doctor_position=shift.plan.doctor_position if shift.plan else None,
                     assistant_position=shift.plan.assistant_position if shift.plan else None,
                 )
@@ -492,17 +494,20 @@ class SqlAlchemyShiftRepository(ShiftRepository):
                     await session.delete(shift)
             owners = await unique_ids(session) if any(not r.doctor_position for r in pending) else {}
             for row in pending:
-                legacy = not (row.doctor_position or row.sterilization)
+                legacy = not row.doctor_position and not row.sterilization
                 session.add(
                     ShiftModel(
                         doctor_name=row.doctor_name,
                         legacy_doctor_id=owners.get(name_key(row.doctor_name)) if legacy else None,
-                        legacy_planned_id=owners.get(name_key(row.scheduled_assistant_name)) if legacy else None,
+                        legacy_planned_id=owners.get(name_key(row.scheduled_assistant_name))
+                        if not row.assistant_position
+                        else None,
                         date=row.date,
                         type=str(row.type),
                         scheduled_assistant_name=row.scheduled_assistant_name,
                         speciality=row.speciality,
                         cabinet=row.cabinet,
+                        cabinet_id=row.cabinet_id,
                         manual=False,
                         from_schedule=True,
                         plan=ShiftPlan(doctor_position=row.doctor_position, assistant_position=row.assistant_position)
@@ -641,6 +646,10 @@ class SqlAlchemyShiftRepository(ShiftRepository):
 
 
 class SqlAlchemyCabinetRepository(CabinetRepository):
+    async def sterilization_ids(self):
+        async with async_session() as session:
+            return set(await rooms(session))
+
     async def list_all(self, include_archived: bool = False):
         async with async_session() as session:
             stmt = select(CabinetModel).order_by(CabinetModel.name)

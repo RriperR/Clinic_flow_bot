@@ -15,7 +15,7 @@ from app.infrastructure.db.repositories import (
     SqlAlchemyInstrumentMoveRepository,
     SqlAlchemyInstrumentRepository,
 )
-from app.text_utils import normalize_text
+from app.infrastructure.db.sterilization import rooms
 from app.web_access import employee_dependency
 
 router = APIRouter(prefix="/api/instruments")
@@ -47,8 +47,7 @@ async def inventory(employee=employee_dependency):
     db, _ = employee
     cabinets = {c.id: c for c in await db.scalars(select(Cabinet))}
     instruments = {i.id: i for i in await db.scalars(select(Instrument).order_by(Instrument.name))}
-    name = normalize_text(service.STERILIZATION_CABINET_NAME)
-    sterilization = next((c for c in cabinets.values() if c.is_active and normalize_text(c.name) == name), None)
+    sterilization = await rooms(db)
     last_moves = {}
     if sterilization:
         # Use the same session even when many instruments are awaiting return.
@@ -60,18 +59,21 @@ async def inventory(employee=employee_dependency):
         source = cabinets.get(item.cabinet_id)
         if not item.is_active or not source or not source.is_active:
             continue
-        target = sterilization
-        if target and source.id == target.id:
+        routes = sterilization
+        if source.id in sterilization:
             last = last_moves.get(item.id)
-            target = cabinets.get(last.from_cabinet_id) if last and last.to_cabinet_id == source.id else None
+            origin = cabinets.get(last.from_cabinet_id) if last and last.to_cabinet_id == source.id else None
+            routes = {origin.id: origin.name} if origin and origin.is_active and origin.id not in sterilization else {}
+        target = next(iter(routes)) if len(routes) == 1 else None
         items.append(
             dict(
                 id=item.id,
                 name=item.name,
                 source=source.id,
                 room=source.name,
-                target=target.id if target and target.is_active else None,
-                destination=target.name if target and target.is_active else None,
+                target=target,
+                destination=routes.get(target),
+                destinations=[dict(id=i, name=n) for i, n in routes.items()],
             )
         )
     history = []

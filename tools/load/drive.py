@@ -84,10 +84,17 @@ async def main():
             await burst(path, [clients[i].get(path) for i in ids], {200: size})
         data = dict(day=date.today().isoformat(), slot="morning", action="take", target=7000 + index)
         await burst("take", [clients[i].post("shifts", json=data) for i in ids], {200: 1, 409: size - 1})
+        inventory = (await clients[first].get("instruments")).json()
+        routes = {item["id"]: item for item in inventory["items"]}
         await burst(
             "photos",
             [
-                clients[i].post("instruments", json=dict(instrument=i, source=1, target=2, before=jpeg, after=jpeg))
+                clients[i].post(
+                    "instruments",
+                    json=dict(
+                        instrument=i, source=routes[i]["source"], target=routes[i]["target"], before=jpeg, after=jpeg
+                    ),
+                )
                 for i in ids
             ],
             {200: size},

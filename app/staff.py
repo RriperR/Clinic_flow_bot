@@ -11,6 +11,7 @@ from app.infrastructure.db.audit import record
 from app.infrastructure.db.models import ScheduleIssue, Shift, Worker, WorkerRole
 from app.infrastructure.db.positions import InvalidJobError, Job, JobConflictError, roster, save_jobs
 from app.infrastructure.db.reports import report_details, reports_for_staff
+from app.infrastructure.db.sterilization import rooms
 from app.web_access import (
     access,
     admin_dependency,
@@ -89,6 +90,7 @@ async def upcoming(db, worker, roles):
         stmt = stmt.where(Shift.assistant_id == worker.id).limit(10)
     result = []
     names = dict((await db.execute(select(Worker.id, Worker.full_name))).all())
+    cabinets = await rooms(db, active=False)
     for shift in await db.scalars(stmt):
         assistant = names.get(shift.assistant_id)
         as_doctor = Position.DOCTOR in roles and shift.doctor_id == worker.id
@@ -97,7 +99,7 @@ async def upcoming(db, worker, roles):
             continue
         item = dict(
             id=shift.id,
-            doctor=names.get(shift.doctor_id) or shift.doctor_name,
+            doctor=cabinets.get(shift.cabinet_id) or names.get(shift.doctor_id) or shift.doctor_name,
             speciality=shift.speciality,
             room=shift.cabinet,
             day=shift.date,

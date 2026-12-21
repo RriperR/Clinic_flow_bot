@@ -80,7 +80,6 @@ async def workflows():
         title = "Совместная работа с врачом · демо"
         rows = [
             Cabinet(id=-201, name="Кабинет 3"),
-            Cabinet(id=-202, name="Стерилизационная"),
             Instrument(id=-201, name="Набор № 3 · демо", cabinet_id=-201),
             KnowledgeSection(id=-201, title="Работа в приложении"),
             KnowledgeManipulation(id=-201, section_id=-201, title="Перемещение инструментов"),

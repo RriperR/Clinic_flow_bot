@@ -66,17 +66,17 @@ class InstrumentTransferService:
         if not target:
             return False
 
-        sterilization = await self.get_sterilization_cabinet()
-        if not sterilization:
-            return False
-        allowed = False
-        if from_cabinet_id == sterilization.id:
-            last_move = await self.moves.get_last_for_instrument(instrument_id)
-            if last_move and last_move.to_cabinet_id == sterilization.id:
-                allowed = last_move.from_cabinet_id == to_cabinet_id
-        else:
-            allowed = to_cabinet_id == sterilization.id
-        if not allowed:
+        sterile = await self.cabinets.sterilization_ids()
+        if from_cabinet_id in sterile:
+            last = await self.moves.get_last_for_instrument(instrument_id)
+            if (
+                not last
+                or last.to_cabinet_id != from_cabinet_id
+                or last.from_cabinet_id != to_cabinet_id
+                or to_cabinet_id in sterile
+            ):
+                return False
+        elif to_cabinet_id not in sterile:
             return False
 
         moved_at = datetime.now()

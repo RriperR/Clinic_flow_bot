@@ -7,7 +7,8 @@ export function ActiveShift({ refresh }: { refresh: () => Promise<unknown> }) {
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
   const [choice, setChoice] = useState('')
-  const target = choice === 'sterilization' ? choice : Number(choice)
+  const cabinetId = choice.startsWith('room:') ? Number(choice.slice(5)) : undefined
+  const target = cabinetId !== undefined ? 'sterilization' : Number(choice)
 
   async function reload() {
     try {
@@ -36,14 +37,20 @@ export function ActiveShift({ refresh }: { refresh: () => Promise<unknown> }) {
         slot: data.slot,
         action,
         target,
+        cabinet_id: target === 'sterilization' ? cabinetId : undefined,
         position_id:
           typeof target === 'number' && (action === 'manual' || action === 'create') ? target : undefined,
       }
       try {
         await api.changeSlot(selection)
       } catch (e) {
-        if (!(e instanceof ApiError) || e.status !== 412 || action !== 'manual') throw e
-        if (!confirm('На эту смену уже записались. Создать дополнительную смену?')) return
+        if (!(e instanceof ApiError) || e.status !== 412 || (action !== 'manual' && action !== 'take'))
+          throw e
+        const warning =
+          target === 'sterilization' || action === 'take'
+            ? 'В эту стерилизационную на ту же смену уже записался другой ассистент. Записаться вместе?'
+            : 'У этого врача уже есть ассистент. Создать дополнительную смену?'
+        if (!confirm(warning)) return
         await api.changeSlot({ ...selection, extra_confirmed: true })
       }
       setMessage('Изменения сохранены')
@@ -99,7 +106,11 @@ export function ActiveShift({ refresh }: { refresh: () => Promise<unknown> }) {
                 onChange={e => setChoice(e.target.value)}
               >
                 <option value="">Выбрать смену вручную</option>
-                <option value="sterilization">Стерилизационная</option>
+                {data.rooms.map(room => (
+                  <option key={'room:' + room.id} value={'room:' + room.id}>
+                    {room.name}
+                  </option>
+                ))}
                 {data.doctors.map(d => (
                   <option key={d.id} value={d.id}>
                     {d.name}
@@ -114,8 +125,8 @@ export function ActiveShift({ refresh }: { refresh: () => Promise<unknown> }) {
                     change(
                       'manual',
                       target,
-                      choice === 'sterilization'
-                        ? 'Записаться в стерилизационную?'
+                      target === 'sterilization'
+                        ? 'Записаться на смену — ' + data.rooms.find(r => r.id === cabinetId)?.name + '?'
                         : 'Записаться к выбранному врачу?',
                     )
                   }
@@ -131,8 +142,8 @@ export function ActiveShift({ refresh }: { refresh: () => Promise<unknown> }) {
                     change(
                       'create',
                       target,
-                      choice === 'sterilization'
-                        ? 'Создать смену в стерилизационной?'
+                      target === 'sterilization'
+                        ? 'Создать смену — ' + data.rooms.find(r => r.id === cabinetId)?.name + '?'
                         : 'Создать смену для выбранного врача?',
                     )
                   }

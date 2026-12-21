@@ -19,7 +19,6 @@ from app.handlers.report_handlers import create_report_router
 from app.handlers.shift_admin_handlers import create_shift_admin_router
 from app.handlers.shift_handlers import create_shift_router
 from app.handlers.survey_handlers import create_survey_router
-from app.infrastructure.db.models import async_main
 from app.logger import setup_logger, setup_telegram_logging, shutdown_telegram_logging
 from app.logging_middleware import UserActionLoggingMiddleware
 
@@ -61,8 +60,6 @@ async def main():
         except TelegramNetworkError:
             logger.warning("Telegram unavailable. Retrying connection in 15 seconds.")
             await asyncio.sleep(15)
-
-    await async_main()
 
     if settings.sheets.main_table:
         dp.include_router(create_admin_router(container.admin_sync, container.admin_access))

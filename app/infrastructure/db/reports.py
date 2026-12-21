@@ -4,6 +4,7 @@ from sqlalchemy import select
 
 from app.application.reports.actual import actual_reports, contributions, period_starts
 from app.infrastructure.db.models import async_session, Shift, Worker
+from app.infrastructure.db.sterilization import rooms
 
 
 async def report_data(db, start, end):
@@ -24,12 +25,13 @@ async def reports_for_staff(db):
 
 async def report_details(db, worker_id, start, end):
     workers, shifts = await report_data(db, start, end)
+    cabinets = await rooms(db, active=False)
     return [
         dict(
             id=row.id,
             day=row.date,
             type=row.type,
-            doctor=workers.get(row.doctor_id) or row.doctor_name,
+            doctor=cabinets.get(row.cabinet_id) or workers.get(row.doctor_id) or row.doctor_name,
             room=row.cabinet,
             doctor_id=row.doctor_id,
             speciality=row.speciality,

@@ -27,6 +27,7 @@ const actions: Record<string, string> = {
 const catalog: Record<string, string> = {
   create: 'Создание',
   rename: 'Переименование',
+  update: 'Настройка',
   archive: 'Архивация',
   restore: 'Восстановление',
   delete: 'Удаление',

@@ -13,7 +13,7 @@ BEGIN
 END $$;
 GRANT CONNECT ON DATABASE :"DBNAME" TO clinic_bot;
 GRANT USAGE ON SCHEMA public TO clinic_bot;
-GRANT SELECT ON alembic_version, workers, worker_roles, branches, appointments, sheet_aliases,
+GRANT SELECT ON sterilization_rooms, sterilization_aliases, alembic_version, workers, worker_roles, branches, appointments, sheet_aliases,
     knowledge_sections, knowledge_manipulations, knowledge_items TO clinic_bot;
 GRANT UPDATE(chat_id, file_id) ON workers TO clinic_bot;
 -- revoke_worker_login runs with the caller's permissions when chat_id changes.

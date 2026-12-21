@@ -10,7 +10,6 @@ from sqlalchemy import (
     Index,
     Integer,
     JSON,
-    select,
     String,
     Text,
     UniqueConstraint,
@@ -124,6 +123,7 @@ class Shift(Base):
     branch_id: Mapped[int] = mapped_column(ForeignKey("branches.id"), default=1)
     plan: Mapped["ShiftPlan | None"] = relationship(lazy="selectin", cascade="all, delete-orphan")
     __tablename__ = "shifts"
+    cabinet_id: Mapped[int | None] = mapped_column(ForeignKey("sterilization_rooms.cabinet_id"))
     legacy_doctor_id: Mapped[int | None] = mapped_column(ForeignKey("workers.id"))
     legacy_planned_id: Mapped[int | None] = mapped_column(ForeignKey("workers.id"))
 
@@ -152,7 +152,10 @@ class Shift(Base):
     # Один ассистент — не больше одной смены в слоте (дата + тип).
     # В Postgres NULL-значения assistant_id считаются различными,
     # поэтому свободные смены (assistant_id IS NULL) индекс не ограничивает.
-    __table_args__ = (UniqueConstraint("assistant_id", "date", "type", name="uq_shift_assistant_slot"),)
+    __table_args__ = (
+        UniqueConstraint("assistant_id", "date", "type", name="uq_shift_assistant_slot"),
+        Index("ix_shift_room_slot", "cabinet_id", "date", "type"),
+    )
 
 
 class Cabinet(Base):
@@ -160,6 +163,19 @@ class Cabinet(Base):
     id: Mapped[int] = mapped_column(BigInteger().with_variant(Integer, "sqlite"), primary_key=True, autoincrement=True)
     name: Mapped[str | None] = mapped_column(Text)
     is_active: Mapped[bool | None] = mapped_column(Boolean, default=True)
+
+
+class SterilizationRoom(Base):
+    __tablename__ = "sterilization_rooms"
+    cabinet_id: Mapped[int] = mapped_column(ForeignKey("cabinets.id"), primary_key=True)
+    branch_id: Mapped[int] = mapped_column(ForeignKey("branches.id"), default=1)
+
+
+class SterilizationAlias(Base):
+    __tablename__ = "sterilization_aliases"
+    key: Mapped[str] = mapped_column(Text, primary_key=True)
+    label: Mapped[str] = mapped_column(Text)
+    cabinet_id: Mapped[int] = mapped_column(ForeignKey("sterilization_rooms.cabinet_id"))
 
 
 class Instrument(Base):
@@ -208,16 +224,6 @@ class KnowledgeItem(Base):
     text: Mapped[str | None] = mapped_column(Text)
     extra: Mapped[str | None] = mapped_column(Text)
     position: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
-
-
-async def async_main():
-    # Схему создаёт и мигрирует Alembic (`alembic upgrade head`), а не приложение.
-    # Здесь остаётся только засев обязательных данных.
-    async with async_session() as session:
-        result = await session.execute(select(Cabinet).where(Cabinet.name == "Стерилизационная"))
-        if result.scalar_one_or_none() is None:
-            session.add(Cabinet(name="Стерилизационная", is_active=True))
-            await session.commit()
 
 
 class Account(Base):

@@ -24,10 +24,13 @@ class ShiftImportRow:
     assistant_alias: str | None = None
     doctor_position: int | None = None
     assistant_position: int | None = None
+    cabinet_id: int | None = None
 
     @property
     def sterilization(self) -> bool:
-        return (self.speciality or "").strip().casefold() == "стерилизация"
+        return (self.speciality or "").strip().casefold() == "стерилизация" or (
+            self.doctor_name.strip().casefold() == "стерилизационная"
+        )
 
 
 def format_shift_date(value: date | datetime) -> str:

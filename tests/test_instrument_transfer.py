@@ -6,6 +6,9 @@ class FakeCabinetRepository:
     def __init__(self, cabinets: list[Cabinet]):
         self.cabinets = {cabinet.id: cabinet for cabinet in cabinets}
 
+    async def sterilization_ids(self):
+        return {2}
+
     async def list_all(self, include_archived: bool = False):
         return list(self.cabinets.values())
 
