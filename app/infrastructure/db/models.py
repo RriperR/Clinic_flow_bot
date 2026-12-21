@@ -5,6 +5,7 @@ from sqlalchemy import (
     Boolean,
     Date,
     DateTime,
+    false,
     ForeignKey,
     Index,
     Integer,
@@ -15,6 +16,7 @@ from sqlalchemy import (
     UniqueConstraint,
 )
 from sqlalchemy.ext.asyncio import async_sessionmaker, AsyncAttrs, create_async_engine
+from sqlalchemy.ext.hybrid import hybrid_property
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 from app.config import DbSettings
@@ -44,6 +46,17 @@ class Worker(Base):
     speciality: Mapped[str | None] = mapped_column(String(255))
     phone: Mapped[str | None] = mapped_column(String(31))
     is_active: Mapped[bool | None] = mapped_column(Boolean, default=True)
+    legacy_placeholder: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+
+    @hybrid_property
+    def active_employee(self):
+        return self.is_active and not self.legacy_placeholder
+
+    @active_employee.inplace.expression
+    @classmethod
+    def _active_employee_expression(cls):
+        return cls.is_active.is_(True) & cls.legacy_placeholder.is_(False)
+
     shifts_week: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     shifts_month: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     given_week: Mapped[int] = mapped_column(Integer, default=0, nullable=False)

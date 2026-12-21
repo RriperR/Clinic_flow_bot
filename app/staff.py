@@ -31,7 +31,7 @@ class Assignment(BaseModel):
 @router.get("")
 async def list_staff(employee=manager_dependency):
     db, _ = employee
-    workers = await db.scalars(select(Worker).where(Worker.is_active.is_(True)).order_by(Worker.full_name))
+    workers = await db.scalars(select(Worker).where(Worker.active_employee).order_by(Worker.full_name))
     reports = await reports_for_staff(db)
     by_worker = {}
     for item in await db.scalars(select(WorkerRole).where(WorkerRole.branch_id == MAIN_BRANCH)):
@@ -54,7 +54,7 @@ async def shift_report(
     db, actor = employee
     if worker_id is not None and worker_id != actor.id:
         await require_manager(db, actor)
-        if not await db.scalar(select(Worker.id).where(Worker.id == worker_id, Worker.is_active.is_(True))):
+        if not await db.scalar(select(Worker.id).where(Worker.id == worker_id, Worker.active_employee)):
             raise HTTPException(404)
     today = date.today()
     starts = period_starts(today)
@@ -70,7 +70,7 @@ async def shift_report(
 async def assign_roles(worker_id: int, data: Assignment, employee=admin_dependency):
     db, actor = employee
     target = await db.get(Worker, worker_id, with_for_update=True)
-    if not target or not target.is_active:
+    if not target or not target.active_employee:
         raise HTTPException(404)
     previous = await positions(db, worker_id)
     saved = await replace_roles(db, worker_id, data.roles)
@@ -146,6 +146,8 @@ class StaffData(BaseModel):
 
 async def editable(db, actor, target, roles):
     rights = await require_manager(db, actor)
+    if target and target.legacy_placeholder:
+        raise HTTPException(404)
     if target and target.id == actor.id:
         raise HTTPException(403, "Нельзя менять собственную запись")
     if target and await is_admin(db, target):
@@ -164,7 +166,7 @@ async def directory(employee=manager_dependency):
         jobs.setdefault(a.worker_id, []).append(
             dict(id=a.id, role=a.role, speciality=a.speciality, alias=alias.label if alias else "")
         )
-    workers = await db.scalars(select(Worker).order_by(Worker.full_name))
+    workers = await db.scalars(select(Worker).where(Worker.legacy_placeholder.is_(False)).order_by(Worker.full_name))
     by_worker = {}
     for item in await db.scalars(select(WorkerRole).where(WorkerRole.branch_id == MAIN_BRANCH)):
         by_worker.setdefault(item.worker_id, []).append(item.role)
@@ -189,6 +191,8 @@ async def save_worker(data: StaffData, employee=employee_dependency, worker_id: 
     db, actor = employee
     await editable(db, actor, None, data.roles)
     phone = normalize_phone(data.phone)
+    if data.name.strip().casefold() in {"стерилизационная", "-----------"}:
+        raise HTTPException(422, "Служебное имя")
     if not data.name.strip() or len(data.speciality) > 255:
         raise HTTPException(422, "Проверьте имя, специальность и номер телефона")
     if phone and db.get_bind().dialect.name == "postgresql":
@@ -207,7 +211,7 @@ async def save_worker(data: StaffData, employee=employee_dependency, worker_id: 
     if not target:
         target = Worker(is_active=True)
         db.add(target)
-    elif not target.is_active:
+    elif not target.active_employee:
         raise HTTPException(409, "Сначала восстановите сотрудника")
     if normalize_phone(target.phone) != phone:
         target.chat_id = None

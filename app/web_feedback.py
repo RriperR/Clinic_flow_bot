@@ -129,7 +129,7 @@ async def summary(worker_id: int | None = None, employee=employee_dependency):
     if worker_id is not None and worker_id != actor.id:
         await require_manager(db, actor)
         target = await db.get(Worker, worker_id)
-        if not target or not target.is_active:
+        if not target or not target.active_employee:
             raise HTTPException(404)
     surveys = {s.speciality: s for s in (await templates(db)).values()}
     answers = await db.scalars(select(Answer).where(Answer.object_id == target.id))

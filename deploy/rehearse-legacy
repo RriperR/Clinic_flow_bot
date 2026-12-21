@@ -89,7 +89,7 @@ SELECT count(*) AS missing_branch FROM shifts WHERE branch_id IS DISTINCT FROM 1
 SELECT count(*) AS historical_shifts_marked_for_import FROM shifts WHERE date < CURRENT_DATE AND from_schedule;
 SELECT count(*) AS active_workers, count(*) FILTER (WHERE phone IS NULL OR btrim(phone)='') AS missing_phone,
        count(*) FILTER (WHERE chat_id IS NULL OR btrim(chat_id)='') AS missing_chat
-FROM workers WHERE is_active;
+FROM workers WHERE is_active AND NOT legacy_placeholder;
 SELECT count(*) AS positions_after_upgrade FROM appointments;
 SQL
 # Run the real phone matching rules, without delivering codes or creating sessions.
@@ -102,7 +102,7 @@ from app.infrastructure.db.models import AdminUser, Worker, async_session
 
 async def audit():
     async with async_session() as db:
-        workers = (await db.scalars(select(Worker).where(Worker.is_active.is_(True)))).all()
+        workers = (await db.scalars(select(Worker).where(Worker.active_employee))).all()
         admins = set(await db.scalars(select(AdminUser.chat_id)))
         for method in ("telegram", "flash_call"):
             ready = []

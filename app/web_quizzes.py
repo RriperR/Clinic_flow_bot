@@ -59,7 +59,7 @@ async def launch(data: Launch, employee=manager_dependency):
 
 
 async def assign(db, quiz, workers):
-    active = await db.scalars(select(Worker.id).where(Worker.is_active.is_(True), Worker.id.in_(workers)))
+    active = await db.scalars(select(Worker.id).where(Worker.active_employee, Worker.id.in_(workers)))
     if set(active) != workers:
         raise HTTPException(422)
     for worker_id in workers:
@@ -114,7 +114,7 @@ async def results(employee=manager_dependency):
         .select_from(Attempt)
         .join(Quiz)
         .join(Worker, Attempt.worker_id == Worker.id)
-        .where(Worker.is_active.is_(True))
+        .where(Worker.active_employee)
         .order_by(Attempt.id.desc())
     )
     return [

@@ -28,7 +28,7 @@ class Selection(BaseModel):
     day: date
     slot: str
     action: Literal["take", "cancel", "manual", "create", "delete"]
-    target: int
+    target: int | Literal["sterilization"]
     position_id: int | None = None
     extra_confirmed: bool = False
 
@@ -69,35 +69,41 @@ async def slots(db, day, slot, lock=False):
 
 
 async def choose(db, worker, data, day, slot):
-    if data.position_id != data.target:
-        raise HTTPException(422)
-    people = await doctors(db)
-    if data.target not in people:
-        raise HTTPException(409)
-    position, doctor, _ = people[data.target]
     manual = data.action == "manual"
-    if manual and doctor.id == worker.id:
+    sterile = data.target == "sterilization"
+    if data.position_id != (None if sterile else data.target):
         raise HTTPException(422)
     rows = await slots(db, day, slot, lock=True)
     if manual and any(r.assistant_id == worker.id for r in rows):
         raise HTTPException(409)
-    matches = [r for r in rows if r.plan and r.plan.doctor_position == position.id]
-    matches.extend(r for r in rows if not r.plan and r.doctor_id == doctor.id)
+    if sterile:
+        name, speciality = "Стерилизационная", "Стерилизация"
+        matches = [r for r in rows if r.doctor_id is None and key(r.doctor_name) == key(name)]
+    else:
+        people = await doctors(db)
+        if data.target not in people:
+            raise HTTPException(409)
+        position, doctor, _ = people[data.target]
+        if manual and doctor.id == worker.id:
+            raise HTTPException(422)
+        name, speciality = doctor.full_name, position.speciality
+        matches = [r for r in rows if r.plan and r.plan.doctor_position == position.id]
+        matches.extend(r for r in rows if not r.plan and r.doctor_id == doctor.id)
     if matches and not manual:
         raise HTTPException(409)
     free = [r for r in matches if r.assistant_id is None]
     if manual and matches and not free and not data.extra_confirmed:
-        raise HTTPException(412, "У врача уже есть ассистент")
+        raise HTTPException(412, "На смену уже записались")
     if free:
         row = min(free, key=lambda r: r.planned_id != worker.id)
     else:
         row = Shift(
             date=day,
             type=slot,
-            doctor_name=doctor.full_name,
-            speciality=position.speciality,
+            doctor_name=name,
+            speciality=speciality,
             manual=manual,
-            plan=ShiftPlan(doctor_position=position.id),
+            plan=None if sterile else ShiftPlan(doctor_position=data.position_id),
         )
         db.add(row)
     if manual:
@@ -106,7 +112,7 @@ async def choose(db, worker, data, day, slot):
     try:
         if not manual:
             await db.flush()
-            record(db, worker.id, "shift.create", row.id, day=str(day), slot=slot, position=position.id)
+            record(db, worker.id, "shift.create", row.id, day=str(day), slot=slot, position=data.position_id)
         await db.commit()
     except IntegrityError as exc:
         await db.rollback()
@@ -170,6 +176,8 @@ async def options(employee=employee_dependency):
 async def change(data: Selection, employee=employee_dependency):
     db, worker = employee
     permissions = await access(db, worker)
+    if data.target == "sterilization" and data.action not in {"manual", "create"}:
+        raise HTTPException(422)
     if data.action in {"create", "delete"}:
         if not permissions["can_manage_roles"]:
             raise HTTPException(403)

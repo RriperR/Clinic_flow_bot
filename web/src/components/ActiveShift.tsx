@@ -6,12 +6,13 @@ export function ActiveShift({ refresh }: { refresh: () => Promise<unknown> }) {
   const [data, setData] = useState<ActiveSlot>()
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
-  const [doctor, setDoctor] = useState('')
+  const [choice, setChoice] = useState('')
+  const target = choice === 'sterilization' ? choice : Number(choice)
 
   async function reload() {
     try {
       setData(await api.slot())
-      setDoctor('')
+      setChoice('')
     } catch {
       setData(undefined)
       setMessage('Не удалось получить текущую смену.')
@@ -24,7 +25,7 @@ export function ActiveShift({ refresh }: { refresh: () => Promise<unknown> }) {
 
   async function change(
     action: 'take' | 'manual' | 'cancel' | 'create' | 'delete',
-    target: number,
+    target: number | 'sterilization',
     question: string,
   ) {
     if (!data || busy || !confirm(question)) return
@@ -35,13 +36,14 @@ export function ActiveShift({ refresh }: { refresh: () => Promise<unknown> }) {
         slot: data.slot,
         action,
         target,
-        position_id: action === 'manual' || action === 'create' ? target : undefined,
+        position_id:
+          typeof target === 'number' && (action === 'manual' || action === 'create') ? target : undefined,
       }
       try {
         await api.changeSlot(selection)
       } catch (e) {
         if (!(e instanceof ApiError) || e.status !== 412 || action !== 'manual') throw e
-        if (!confirm('У этого врача уже есть другой ассистент. Создать дополнительную смену?')) return
+        if (!confirm('На эту смену уже записались. Создать дополнительную смену?')) return
         await api.changeSlot({ ...selection, extra_confirmed: true })
       }
       setMessage('Изменения сохранены')
@@ -88,15 +90,16 @@ export function ActiveShift({ refresh }: { refresh: () => Promise<unknown> }) {
                 {!data.free.length && <p>Свободных мест нет.</p>}
               </>
             ))}
-          {(data.manager || (data.assistant && !data.current)) && data.doctors.length > 0 && (
+          {(data.manager || (data.assistant && !data.current)) && (
             <>
               <select
                 className="phone"
-                aria-label="Врач"
-                value={doctor}
-                onChange={e => setDoctor(e.target.value)}
+                aria-label="Выбрать смену вручную"
+                value={choice}
+                onChange={e => setChoice(e.target.value)}
               >
-                <option value="">Выбрать врача вручную</option>
+                <option value="">Выбрать смену вручную</option>
+                <option value="sterilization">Стерилизационная</option>
                 {data.doctors.map(d => (
                   <option key={d.id} value={d.id}>
                     {d.name}
@@ -106,12 +109,14 @@ export function ActiveShift({ refresh }: { refresh: () => Promise<unknown> }) {
               {data.assistant && !data.current && (
                 <button
                   className="primary"
-                  disabled={!doctor || busy}
+                  disabled={!choice || busy}
                   onClick={() =>
                     change(
                       'manual',
-                      Number(doctor),
-                      'Записаться к выбранному врачу, даже если его нет в графике?',
+                      target,
+                      choice === 'sterilization'
+                        ? 'Записаться в стерилизационную?'
+                        : 'Записаться к выбранному врачу?',
                     )
                   }
                 >
@@ -121,8 +126,16 @@ export function ActiveShift({ refresh }: { refresh: () => Promise<unknown> }) {
               {data.manager && (
                 <button
                   className="link"
-                  disabled={!doctor || busy}
-                  onClick={() => change('create', Number(doctor), 'Создать смену для выбранного врача?')}
+                  disabled={!choice || busy}
+                  onClick={() =>
+                    change(
+                      'create',
+                      target,
+                      choice === 'sterilization'
+                        ? 'Создать смену в стерилизационной?'
+                        : 'Создать смену для выбранного врача?',
+                    )
+                  }
                 >
                   Создать смену
                 </button>

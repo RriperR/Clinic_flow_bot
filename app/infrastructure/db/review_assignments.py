@@ -29,6 +29,7 @@ def pending_query(worker, today):
             Pair.date.between(today - timedelta(days=1), today),
             Pair.status.in_(("ready", "in_progress", "web")),
             Pair.object_id.is_not(None),
+            Pair.object_id.not_in(select(Worker.id).where(Worker.legacy_placeholder)),
             *(getattr(Survey, f"question{i}") != "" for i in range(1, 6)),
         )
     )
@@ -36,7 +37,7 @@ def pending_query(worker, today):
 
 async def candidates(db, now):
     workers = list(await db.scalars(select(Worker)))
-    active = {w.id: w.full_name for w in workers if w.is_active and w.full_name}
+    active = {w.id: w.full_name for w in workers if w.active_employee and w.full_name}
     roles = defaultdict(set)
     for role in await db.scalars(select(WorkerRole).where(WorkerRole.branch_id == MAIN_BRANCH)):
         roles[role.worker_id].add(role.role)

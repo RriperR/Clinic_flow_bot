@@ -6,7 +6,7 @@ from app.infrastructure.db.models import Account, LoginIdentity, Worker
 
 async def unique_worker(db, phone, method="telegram"):
     # Sheet phones have mixed formatting. Reject ambiguous matches.
-    rows = (await db.execute(select(Worker.id, Worker.phone, Worker.chat_id).where(Worker.is_active.is_(True)))).all()
+    rows = (await db.execute(select(Worker.id, Worker.phone, Worker.chat_id).where(Worker.active_employee))).all()
     matches = [row for row in rows if phone and normalize_phone(row.phone) == phone]
     if len(matches) != 1:
         return None
@@ -22,7 +22,7 @@ async def unique_worker(db, phone, method="telegram"):
 
 async def login_worker(db, worker_id, method="telegram"):
     worker = await db.get(Worker, worker_id, with_for_update=True)
-    if not worker or not worker.is_active:
+    if not worker or not worker.active_employee:
         return None
     row = await unique_worker(db, normalize_phone(worker.phone), method)
     if not row or row.id != worker.id:

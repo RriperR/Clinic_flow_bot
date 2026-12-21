@@ -455,3 +455,56 @@ async def test_audit_admin_only(client):
     (entry,) = result["items"]
     assert entry["action"] == "section.create" and entry["actor_id"] == 1
     assert (await client.get("admin/audit", params={"before": entry["id"]})).json()["items"] == []
+
+
+async def test_sterilization_without_doctors(client, monkeypatch):
+    from datetime import datetime
+
+    from app import web_shifts
+    from app.infrastructure.db.models import Shift
+    from app.infrastructure.db.review_assignments import candidates
+
+    day = date.today()
+    monkeypatch.setattr(web_shifts.service, "guess_shift_type_from_now", lambda: ("morning", day))
+    manual = dict(day=day.isoformat(), slot="morning", action="manual", target="sterilization")
+    async with repositories.async_session.begin() as db:
+        db.add(WorkerRole(worker_id=1, branch_id=1, role="assistant"))
+    assert (await client.post("shifts", json={**manual, "action": "create"})).status_code == 403
+    assert (await client.post("shifts", json={**manual, "action": "take"})).status_code == 422
+    assert (await client.post("shifts", json=manual)).status_code == 200
+    assert (await client.post("shifts", json=manual)).status_code == 409
+    current = (await client.get("shifts")).json()["current"]
+    assert current["name"] == "Стерилизационная"
+    async with repositories.async_session.begin() as db:
+        shift = await db.get(Shift, current["id"])
+        assert shift.manual and shift.doctor_id is None and shift.assistant_id == 1
+        assert not (await candidates(db, datetime.now().replace(hour=22)))[0]
+    cancel = {**manual, "action": "cancel", "target": current["id"]}
+    assert (await client.post("shifts", json=cancel)).status_code == 200
+    async with repositories.async_session.begin() as db:
+        assert await db.get(Shift, current["id"]) is None
+        db.add(Shift(id=7, date=day, type="morning", doctor_name="Стерилизационная", legacy_planned_id=1))
+    assert (await client.post("shifts", json=manual)).status_code == 200
+    async with repositories.async_session.begin() as db:
+        shift = (await db.scalars(select(Shift))).one()
+        assert shift.id == 7 and not shift.manual and shift.assistant_id == 1
+
+
+async def test_service_cards_are_not_employees(client):
+    from app.infrastructure.db.auth import unique_worker
+
+    async with repositories.async_session.begin() as db:
+        db.add(WorkerRole(worker_id=1, branch_id=1, role="head_nurse"))
+        db.add(Worker(id=7, full_name="Стерилизационная", phone="79000000011", legacy_placeholder=True))
+        db.add(Worker(id=8, full_name="-----------", legacy_placeholder=True))
+        db.add(Pair(subject_id=1, object_id=7, object="Стерилизационная", date=date.today(), survey="Врач"))
+    assert (await client.get("feedback/count")).json() == {"count": 1}
+    ready = await repositories.SqlAlchemyPairRepository().list_ready_by_date(date.today())
+    assert [pair.id for pair in ready] == [2]
+    for path in ("staff", "staff/directory"):
+        assert [row["id"] for row in (await client.get(path)).json()] == [1]
+    assert (await client.post("staff/directory/7/toggle?active=true")).status_code == 404
+    async with repositories.async_session.begin() as db:
+        assert await unique_worker(db, "79000000011", "flash_call") is None
+    workers = await repositories.SqlAlchemyWorkerRepository().list_all(include_inactive=True)
+    assert [worker.id for worker in workers] == [1]

@@ -158,6 +158,7 @@ class SqlAlchemyWorkerRepository(WorkerRepository):
     async def get_by_fullname(self, full_name: str, include_inactive: bool = False) -> WorkerEntity | None:
         async with async_session() as session:
             stmt = select(WorkerModel).where(WorkerModel.full_name == full_name)
+            stmt = stmt.where(WorkerModel.legacy_placeholder.is_(False))
             if not include_inactive:
                 stmt = stmt.where(self._active_clause())
             result = await session.execute(stmt)
@@ -166,6 +167,7 @@ class SqlAlchemyWorkerRepository(WorkerRepository):
     async def get_by_chat_id(self, chat_id: int, include_inactive: bool = False) -> WorkerEntity | None:
         async with async_session() as session:
             stmt = select(WorkerModel).where(WorkerModel.chat_id == str(chat_id))
+            stmt = stmt.where(WorkerModel.legacy_placeholder.is_(False))
             if not include_inactive:
                 stmt = stmt.where(self._active_clause())
             stmt = stmt.order_by(
@@ -178,6 +180,7 @@ class SqlAlchemyWorkerRepository(WorkerRepository):
     async def get_by_id(self, worker_id: int, include_inactive: bool = False) -> WorkerEntity | None:
         async with async_session() as session:
             stmt = select(WorkerModel).where(WorkerModel.id == worker_id)
+            stmt = stmt.where(WorkerModel.legacy_placeholder.is_(False))
             if not include_inactive:
                 stmt = stmt.where(self._active_clause())
             result = await session.execute(stmt)
@@ -186,6 +189,7 @@ class SqlAlchemyWorkerRepository(WorkerRepository):
     async def list_all(self, include_inactive: bool = False):
         async with async_session() as session:
             stmt = select(WorkerModel)
+            stmt = stmt.where(WorkerModel.legacy_placeholder.is_(False))
             if not include_inactive:
                 stmt = stmt.where(self._active_clause())
             result = await session.execute(stmt)
@@ -200,6 +204,7 @@ class SqlAlchemyWorkerRepository(WorkerRepository):
             stmt = select(WorkerModel).where(
                 ((WorkerModel.chat_id.is_(None)) | (WorkerModel.chat_id == "")),
                 self._active_clause(),
+                WorkerModel.legacy_placeholder.is_(False),
             )
             result = await session.execute(stmt)
             return [to_worker_entity(item) for item in result.scalars().all()]
@@ -215,7 +220,7 @@ class SqlAlchemyWorkerRepository(WorkerRepository):
             rows = (await session.scalars(select(WorkerModel).order_by(WorkerModel.id).with_for_update())).all()
             if any(row.chat_id == chat_id for row in rows):
                 return None
-            matches = [row for row in rows if row.is_active and normalize_phone(row.phone) == phone]
+            matches = [row for row in rows if row.active_employee and normalize_phone(row.phone) == phone]
             if len(matches) != 1 or matches[0].chat_id:
                 return None
             matches[0].chat_id = chat_id
@@ -240,7 +245,7 @@ class SqlAlchemyWorkerRepository(WorkerRepository):
     async def set_active(self, worker_id: int, is_active: bool) -> bool:
         async with async_session() as session:
             worker = await session.get(WorkerModel, worker_id)
-            if not worker:
+            if not worker or worker.legacy_placeholder:
                 return False
             worker.is_active = is_active
             await session.commit()
@@ -320,7 +325,9 @@ class SqlAlchemySurveyRepository(SurveyRepository):
 
 async def unique_ids(session):
     owners = {}
-    for worker_id, name in await session.execute(select(WorkerModel.id, WorkerModel.full_name)):
+    for worker_id, name in await session.execute(
+        select(WorkerModel.id, WorkerModel.full_name).where(WorkerModel.legacy_placeholder.is_(False))
+    ):
         label = name_key(name)
         if label and not label.startswith("#"):
             owners[label] = worker_id if label not in owners else None
@@ -328,9 +335,17 @@ async def unique_ids(session):
 
 
 class SqlAlchemyPairRepository(PairRepository):
+    @staticmethod
+    def _recipient():
+        return PairModel.object_id.in_(select(WorkerModel.id).where(WorkerModel.legacy_placeholder.is_(False)))
+
     async def list_ready_by_date(self, date: date_cls):
         async with async_session() as session:
-            stmt = select(PairModel).where(PairModel.status == "ready", PairModel.date <= date).order_by(PairModel.id)
+            stmt = (
+                select(PairModel)
+                .where(PairModel.status == "ready", PairModel.date <= date, self._recipient())
+                .order_by(PairModel.id)
+            )
             result = await session.execute(stmt)
             return [to_pair_entity(item) for item in result.scalars().all()]
 
@@ -338,7 +353,7 @@ class SqlAlchemyPairRepository(PairRepository):
         async with async_session() as session:
             stmt = (
                 select(PairModel)
-                .where(PairModel.subject_id == subject, PairModel.object_id.is_not(None), PairModel.status == "ready")
+                .where(PairModel.subject_id == subject, self._recipient(), PairModel.status == "ready")
                 .order_by(PairModel.id)
                 .limit(1)
             )

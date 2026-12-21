@@ -37,7 +37,10 @@ async def verify():
         expected = Counter()
         for row in shifts:
             planned, actual = resolve(row.scheduled_assistant_name), row.assistant_id
-            if (row.doctor_id, row.planned_id) != (resolve(row.doctor_name), planned):
+            doctor = resolve(row.doctor_name)
+            if name_key(row.doctor_name) in {"стерилизационная", "-----------"}:
+                doctor = None
+            if (row.doctor_id, row.planned_id) != (doctor, planned):
                 raise ValueError(f"Incorrect shift link #{row.id}")
             if actual is None:
                 continue

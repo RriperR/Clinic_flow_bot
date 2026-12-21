@@ -22,7 +22,7 @@ async def overview(employee=admin_dependency):
     db, actor = employee
     fixed = set(BotSettings().admin_chat_ids)
     admins = fixed.union(await db.scalars(select(AdminUser.chat_id)))
-    workers = await db.scalars(select(Worker).where(Worker.is_active.is_(True)).order_by(Worker.full_name))
+    workers = await db.scalars(select(Worker).where(Worker.active_employee).order_by(Worker.full_name))
     people = [
         dict(id=w.id, name=w.full_name, admin=w.chat_id in admins, locked=w.id == actor.id or w.chat_id in fixed)
         for w in workers
@@ -43,7 +43,7 @@ async def overview(employee=admin_dependency):
 async def rights(worker_id: int, grant: bool, employee=admin_dependency):
     db, actor = employee
     worker = await db.get(Worker, worker_id, with_for_update=True)
-    if not worker or not worker.is_active or not worker.chat_id:
+    if not worker or not worker.active_employee or not worker.chat_id:
         raise HTTPException(404)
     if actor.id == worker.id or worker.chat_id in BotSettings().admin_chat_ids:
         raise HTTPException(403)
