@@ -1,0 +1,66 @@
+#!/usr/bin/env bash
+# Debian/Ubuntu host with nginx installed. Configure only clinic-flow.conf.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+action=${1:-}
+mode=${2:-}
+domain=${3:-}
+port=${WEB_PORT:-8148}
+[[ "$port" =~ ^[1-9][0-9]{0,4}$ && "$port" -le 65535 ]] || exit 2
+if [[ "$mode" != local ]]; then
+  [[ "$domain" =~ ^([a-z0-9][a-z0-9-]*\.)+[a-z]{2,63}$ ]] || { echo "Expected a DNS name" >&2; exit 2; }
+fi
+proxy() {
+  sed "s/127.0.0.1:8148/127.0.0.1:$port/" deploy/nginx.conf.example
+}
+render() {
+  case "$mode" in
+    local)
+      echo 'server { listen 127.0.0.1:8080; server_name localhost;'
+      proxy
+      echo '}'
+      ;;
+    challenge|https)
+      echo "server { listen 80; server_name $domain;"
+      echo 'access_log off; location ^~ /.well-known/acme-challenge/ { root /var/www/clinic-acme; try_files $uri =404; }'
+      if [[ "$mode" == challenge ]]; then
+        echo 'location / { return 404; } }'
+        return
+      fi
+      echo "location / { return 308 https://$domain\$request_uri; } }"
+      cat <<CONFIG
+server {
+    listen 443 ssl;
+    server_name $domain;
+    if (\$host != "$domain") { return 404; }
+    ssl_certificate /etc/letsencrypt/live/$domain/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/$domain/privkey.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    add_header X-Content-Type-Options nosniff always;
+    add_header Referrer-Policy no-referrer always;
+    add_header X-Frame-Options DENY always;
+CONFIG
+      proxy
+      echo '}'
+      ;;
+    *) echo 'Usage: deploy/nginx-site render|apply local|challenge|https [domain]' >&2; exit 2 ;;
+  esac
+}
+case "$action" in
+  render) render ;;
+  apply)
+    [[ $EUID -eq 0 ]] || { echo "Run apply as root" >&2; exit 1; }
+    site=/etc/nginx/conf.d/clinic-flow.conf
+    tmp=$(mktemp -d)
+    trap 'rm -rf "$tmp"' EXIT
+    render > "$tmp/new"
+    if [[ -e "$site" ]]; then cp -p "$site" "$tmp/old"; fi
+    if [[ "$mode" != local ]]; then install -d -m 755 /var/www/clinic-acme; fi
+    install -m 644 "$tmp/new" "$site"
+    if ! nginx -t || ! systemctl reload nginx; then
+      if [[ -f "$tmp/old" ]]; then cp -p "$tmp/old" "$site"; else rm -f "$site"; fi
+      exit 1
+    fi
+    ;;
+  *) echo 'Use render or apply' >&2; exit 2 ;;
+esac
