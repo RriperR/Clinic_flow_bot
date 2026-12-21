@@ -1031,3 +1031,16 @@ details.demo-picker {
 .key-settings p {
   padding-bottom: 12px;
 }
+
+.missing-phone {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  font-size: 14px;
+}
+.missing-phone input {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--teal);
+}

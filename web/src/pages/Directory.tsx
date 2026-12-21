@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
 import { request, api, ApiError, positions, type StaffRecord, type Position } from '../api'
 
+import { matchesEmployee, missingPhone, phoneKey } from '../directory'
+
 const blank: StaffRecord = {
   jobs: [],
   id: null,
@@ -23,6 +25,7 @@ export function Directory({ admin }: { admin: boolean }) {
   const [rows, setRows] = useState<StaffRecord[]>()
   const [person, setPerson] = useState<StaffRecord>()
   const [query, setQuery] = useState('')
+  const [onlyMissing, setOnlyMissing] = useState(false)
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
 
@@ -52,6 +55,12 @@ export function Directory({ admin }: { admin: boolean }) {
     }
   }
 
+  useEffect(() => {
+    void load()
+  }, [])
+
+  const missing = rows?.filter(missingPhone) ?? []
+  const visible = (onlyMissing ? missing : (rows ?? [])).filter(row => matchesEmployee(row, query))
   const original = rows?.find(row => row.id === person?.id)
 
   return (
@@ -85,9 +94,9 @@ export function Directory({ admin }: { admin: boolean }) {
                 event.preventDefault()
                 if (
                   original &&
-                  original.phone !== person.phone &&
+                  phoneKey(original.phone) !== phoneKey(person.phone) &&
                   !confirm(
-                    'При смене номера завершатся все сеансы сотрудника, сбросятся ключи доступа и привязка Telegram. Продолжить?',
+                    'При добавлении или смене номера завершатся все сеансы сотрудника, сбросятся ключи доступа и привязка Telegram. Продолжить?',
                   )
                 )
                   return
@@ -101,22 +110,32 @@ export function Directory({ admin }: { admin: boolean }) {
             >
               <h2>{person.id ? 'Карточка сотрудника' : 'Новый сотрудник'}</h2>
               <label>
-                ФИО
+                Фамилия, имя, отчество
                 <input
                   required
                   value={person.name ?? ''}
                   onChange={e => setPerson({ ...person, name: e.target.value })}
                 />
               </label>
+              {original && original.name !== person.name && (
+                <small>
+                  Старые смены и отзывы, в которых записано только ФИО, могут перестать отображаться в отчётах
+                  после смены имени.
+                </small>
+              )}
               <label>
                 Телефон
                 <input
-                  required
+                  required={!original || !missingPhone(original)}
+                  placeholder="+7 (___) ___-__-__"
                   type="tel"
                   value={person.phone ?? ''}
                   onChange={e => setPerson({ ...person, phone: e.target.value })}
                 />
               </label>
+              {original && missingPhone(original) && (
+                <small>Можно сохранить ФИО и добавить телефон позже.</small>
+              )}
               <label>
                 Описание в профиле
                 <input
@@ -264,61 +283,69 @@ export function Directory({ admin }: { admin: boolean }) {
             Добавить сотрудника
           </button>
           <button className="link" disabled={busy} onClick={() => load()}>
-            {rows ? 'Обновить список' : 'Открыть список'}
+            Обновить список
           </button>
           {rows && (
             <>
               <input
                 type="search"
                 className="phone"
-                placeholder="Поиск по имени"
-                aria-label="Поиск по имени"
+                placeholder="Поиск по ФИО или телефону"
+                aria-label="Поиск по ФИО или телефону"
                 value={query}
                 onChange={e => setQuery(e.target.value)}
               />
+              <label className="missing-phone">
+                <input
+                  type="checkbox"
+                  checked={onlyMissing}
+                  onChange={e => setOnlyMissing(e.target.checked)}
+                />
+                Без телефона ({missing.length}) · только активные
+              </label>
+              {!visible.length && <p>Нет сотрудников по этим условиям</p>}
               <ul className="list">
-                {rows
-                  .filter(row => (row.name ?? '').toLowerCase().includes(query.trim().toLowerCase()))
-                  .map(row => (
-                    <li key={row.id}>
-                      <button
-                        disabled={row.self || (!admin && row.roles.includes('head_nurse'))}
-                        onClick={() => {
-                          setPerson({
-                            ...row,
-                            jobs: row.roles.reduce(
-                              (all, r) =>
-                                all.some(j => j.role === r)
-                                  ? all
-                                  : [
-                                      ...all,
-                                      {
-                                        role: r,
-                                        speciality: r === 'doctor' ? (row.speciality ?? '') : '',
-                                        alias: '',
-                                      },
-                                    ],
-                              row.jobs,
-                            ),
-                          })
-                          setMessage('')
-                        }}
-                      >
-                        {row.name}
-                        <small>
-                          {row.active
-                            ? row.jobs
-                                .map(j =>
-                                  [positions[j.role], j.speciality, j.alias].filter(Boolean).join(' · '),
-                                )
-                                .join(', ') ||
-                              row.roles.map(role => positions[role]).join(' · ') ||
-                              row.speciality
-                            : 'Неактивен'}
-                        </small>
-                      </button>
-                    </li>
-                  ))}
+                {visible.map(row => (
+                  <li key={row.id}>
+                    <button
+                      disabled={row.self || (!admin && row.roles.includes('head_nurse'))}
+                      onClick={() => {
+                        setPerson({
+                          ...row,
+                          jobs: row.roles.reduce(
+                            (all, r) =>
+                              all.some(j => j.role === r)
+                                ? all
+                                : [
+                                    ...all,
+                                    {
+                                      role: r,
+                                      speciality: r === 'doctor' ? (row.speciality ?? '') : '',
+                                      alias: '',
+                                    },
+                                  ],
+                            row.jobs,
+                          ),
+                        })
+                        setMessage('')
+                      }}
+                    >
+                      {row.name || 'Без ФИО'}
+                      <small>{row.phone?.trim() || 'Без телефона'}</small>
+                      <small>
+                        {row.active
+                          ? row.jobs
+                              .map(j =>
+                                [positions[j.role], j.speciality, j.alias].filter(Boolean).join(' · '),
+                              )
+                              .join(', ') ||
+                            row.roles.map(role => positions[role]).join(' · ') ||
+                            row.speciality
+                          : 'Неактивен'}
+                      </small>
+                    </button>
+                  </li>
+                ))}
               </ul>
             </>
           )}

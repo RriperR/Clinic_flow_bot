@@ -163,7 +163,7 @@ async def me(employee=employee_dependency):
 class StaffData(BaseModel):
     jobs: list[Job] | None = None
     name: str
-    phone: str
+    phone: str | None
     speciality: str = ""
     roles: set[Position]
 
@@ -213,17 +213,21 @@ async def save_worker(data: StaffData, employee=employee_dependency, worker_id: 
     db, actor = employee
     await editable(db, actor, None, data.roles)
     phone = normalize_phone(data.phone)
-    if not phone or not data.name.strip() or len(data.speciality) > 255:
+    if not data.name.strip() or len(data.speciality) > 255:
         raise HTTPException(422, "Проверьте имя, специальность и номер телефона")
-    if db.get_bind().dialect.name == "postgresql":
+    if phone and db.get_bind().dialect.name == "postgresql":
         await db.execute(text("SELECT pg_advisory_xact_lock(:phone)"), {"phone": int(phone)})
     target = await db.get(Worker, worker_id, with_for_update=True) if worker_id is not None else None
     if worker_id is not None and not target:
         raise HTTPException(404)
     await editable(db, actor, target, data.roles)
-    for other_id, other_phone in await db.execute(select(Worker.id, Worker.phone)):
-        if other_id != worker_id and normalize_phone(other_phone) == phone:
-            raise HTTPException(409, "Номер уже есть в справочнике")
+    if phone is None:
+        if not target or (target.phone or "").strip() or (data.phone or "").strip():
+            raise HTTPException(422, "Укажите корректный номер телефона")
+    else:
+        for other_id, other_phone in await db.execute(select(Worker.id, Worker.phone)):
+            if other_id != worker_id and normalize_phone(other_phone) == phone:
+                raise HTTPException(409, "Номер уже есть в справочнике")
     if not target:
         target = Worker(is_active=True)
         db.add(target)
@@ -231,9 +235,9 @@ async def save_worker(data: StaffData, employee=employee_dependency, worker_id: 
         raise HTTPException(409, "Сначала восстановите сотрудника")
     if normalize_phone(target.phone) != phone:
         target.chat_id = None
+        target.phone = phone
     target.full_name = data.name.strip()
     target.speciality = data.speciality.strip() or None
-    target.phone = phone
     await db.flush()
     roles = await replace_roles(db, target.id, data.roles, data.jobs)
     record(db, actor.id, "staff.create" if worker_id is None else "staff.update", target.id, roles=sorted(roles))
