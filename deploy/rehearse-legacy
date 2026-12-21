@@ -74,6 +74,15 @@ compare
 migrate upgrade head
 compare
 migrate check
+app_image python - < tools/verify_history.py
+if [[ "${HISTORY_GAPS:-}" == 1 ]]; then
+  mkdir -p backups
+  report=$(mktemp backups/history-XXXXXXXX)
+  docker exec -i "$name" psql -X -q -v ON_ERROR_STOP=1 -U postgres -d postgres --csv \
+    < tools/history_gaps.sql > "$report"
+  mv "$report" "$report.csv"
+  printf 'Private unresolved history report: %s.csv\n' "$report"
+fi
 sql <<'SQL'
 SELECT version_num FROM alembic_version;
 SELECT count(*) AS missing_branch FROM shifts WHERE branch_id IS DISTINCT FROM 1;

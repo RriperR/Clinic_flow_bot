@@ -19,6 +19,14 @@ sql <<'SQL'
 INSERT INTO workers (id, is_active, shifts_week, shifts_month, given_week, given_month,
                      replacement_week, replacement_month, manual_week, manual_month)
 VALUES (1,true,0,0,0,0,0,0,0,0);
+UPDATE workers SET full_name='Иван Петров' WHERE id=1;
+INSERT INTO workers (id, full_name, is_active, shifts_week, shifts_month, given_week, given_month,
+                     replacement_week, replacement_month, manual_week, manual_month)
+VALUES (2,'Тёзка',true,0,0,0,0,0,0,0,0), (3,' тёзка ',false,0,0,0,0,0,0,0,0);
+INSERT INTO shifts (id,doctor_name,scheduled_assistant_name,assistant_id)
+VALUES (1,' Иван   ПЕТРОВ ','Тёзка',2),(2,'#N/A','Иван Петров',NULL);
+INSERT INTO pairs (id,subject,object) VALUES (1,'Тёзка','Иван Петров');
+INSERT INTO answers (id,subject,object) VALUES (1,'Иван Петров','Нет совпадения');
 INSERT INTO accounts (id, worker_id) VALUES (1,1);
 INSERT INTO login_identities (id,account_id,provider,subject,phone)
 VALUES (1,1,'telegram','1000001','79000000011');
@@ -28,6 +36,13 @@ SQL
 migrate 'alembic upgrade head && alembic upgrade head'
 sql <<'SQL'
 DO $$ BEGIN
+  UPDATE workers SET full_name='Новое имя' WHERE id=1;
+  UPDATE workers SET full_name='Иван Петров' WHERE id=2;
+  IF NOT EXISTS (SELECT FROM shifts WHERE id=1 AND legacy_doctor_id=1 AND legacy_planned_id IS NULL AND assistant_id=2)
+    OR NOT EXISTS (SELECT FROM shifts WHERE id=2 AND legacy_doctor_id IS NULL AND legacy_planned_id=1)
+    OR NOT EXISTS (SELECT FROM pairs WHERE id=1 AND subject_id IS NULL AND object_id=1)
+    OR NOT EXISTS (SELECT FROM answers WHERE id=1 AND subject_id=1 AND object_id IS NULL AND subject='Иван Петров')
+    THEN RAISE EXCEPTION 'historical identities changed'; END IF;
   IF (SELECT method FROM login_codes WHERE worker_id=1) IS DISTINCT FROM 'telegram'
     THEN RAISE EXCEPTION 'legacy login method changed'; END IF;
 END $$;
