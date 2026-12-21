@@ -19,10 +19,11 @@ async def rooms(db, *, active=True, lock=False):
 
 
 async def schedule_rooms(db):
-    mapping = {}
-    for room_id, name in (await rooms(db)).items():
-        mapping[name_key(name)] = room_id
+    available = await rooms(db)
+    candidates = {}
+    for room_id, name in available.items():
+        candidates.setdefault(name_key(name), set()).add(room_id)
     for alias in await db.scalars(select(SterilizationAlias)):
-        if alias.cabinet_id in mapping.values():
-            mapping[alias.key] = alias.cabinet_id
-    return mapping
+        if alias.cabinet_id in available:
+            candidates.setdefault(alias.key, set()).add(alias.cabinet_id)
+    return {key: next(iter(ids)) for key, ids in candidates.items() if key and len(ids) == 1}

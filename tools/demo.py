@@ -13,16 +13,19 @@ from app.infrastructure.db.models import (
     AdminUser,
     async_session,
     Attempt,
+    Cabinet,
     LoginIdentity,
     Pair,
     Quiz,
     Shift,
+    SterilizationRoom,
     Survey,
     WebSession,
     Worker,
     WorkerRole,
 )
 from app.infrastructure.db.positions import save_jobs
+from app.infrastructure.db.sterilization import rooms
 from app.web_auth import current_employee, session_hash
 from fastapi import HTTPException, Request, Response
 from sqlalchemy import delete, select
@@ -132,6 +135,25 @@ def install(app):
         return {"ok": True}
 
 
+async def demo_rooms(db):
+    available = await rooms(db)
+    # Older demo databases had a second cabinet under the same name as the bot's default.
+    main = next((i for i, name in available.items() if i != -202 and name == "Стерилизационная"), None)
+    if main is None:
+        return []
+    second = await db.get(Cabinet, -202)
+    if second is None:
+        second = Cabinet(id=-202, name="Стерилизационная №2 · демо")
+        db.add(second)
+        await db.flush()
+        db.add(SterilizationRoom(cabinet_id=second.id))
+    elif second.name == "Стерилизационная":
+        second.name = "Стерилизационная №2 · демо"
+    await db.flush()
+    available = await rooms(db)
+    return [(i, available[i], label) for i, label in [(main, "А1"), (main, "А2"), (-202, "Б")] if i in available]
+
+
 async def seed():
     if not enabled():
         raise SystemExit("Только локальная разработка с LOCAL_DEMO=1 и пустым TABLE")
@@ -161,12 +183,26 @@ async def seed():
             if not await db.get(type(row), row.id):
                 db.add(row)
 
+        cabinets = await demo_rooms(db)
         doctor, assistant, nurse = (PROFILES[k][0] for k in (-304, -303, -302))
         for offset in range(-28, 4):
             day = date.today() + timedelta(days=offset)
             if offset < 0 and day.weekday() == 6:
                 continue
             for n, slot in enumerate(["morning", "evening"]):
+                if offset >= 0:
+                    for index, (room_id, name, label) in enumerate(cabinets):
+                        await create(
+                            Shift(
+                                id=-10 * day.toordinal() - 2 - n * 3 - index,
+                                date=day,
+                                type=slot,
+                                cabinet_id=room_id,
+                                doctor_name=name,
+                                cabinet=label,
+                                speciality="Стерилизация",
+                            )
+                        )
                 actual = None if offset >= 0 else (-303 if (day.toordinal() + n) % 3 else -302)
                 planned = assistant if n == 0 else nurse
                 manual = bool(actual and (day.toordinal() + n) % 7 == 0)

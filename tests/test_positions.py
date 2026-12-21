@@ -180,3 +180,13 @@ async def test_schedule_room_mapping(db):
         (1, 3),
     ]
     assert "неизвестно" in (await db.scalar(select(ScheduleIssue))).message
+
+
+async def test_duplicate_room_name_cannot_route_an_import(db):
+    from app.infrastructure.db.models import Cabinet, SterilizationAlias, SterilizationRoom
+    from app.infrastructure.db.sterilization import schedule_rooms
+
+    for i, label in enumerate(["Стерилизационная", " стерилизационная "], 1):
+        db.add_all([Cabinet(id=i, name=label), SterilizationRoom(cabinet_id=i)])
+    db.add(SterilizationAlias(key="а", label="А", cabinet_id=2))
+    assert await schedule_rooms(db) == {"а": 2}

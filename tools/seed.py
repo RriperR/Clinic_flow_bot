@@ -77,6 +77,9 @@ async def workflows():
         worker = await db.get(Worker, WORKER_ID)
         if not worker:
             raise SystemExit("Сначала запустите tools.seed")
+        if not await db.get(Worker, -210):
+            db.add(Worker(id=-210, full_name="Ирина Орлова"))
+            await db.flush()
         title = "Совместная работа с врачом · демо"
         rows = [
             Cabinet(id=-201, name="Кабинет 3"),
