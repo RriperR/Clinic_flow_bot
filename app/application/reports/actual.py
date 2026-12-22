@@ -21,10 +21,9 @@ def contributions(workers, shifts, start, end):
             metrics.append("manual")
         changed = planned is not None and planned != actual
         if planned is None and not getattr(shift, "plan", None):
-            # Preserve the old replacement metric for unresolved labels (including #N/A).
-            # Never attribute a given shift to a person by their current name.
+            # A spreadsheet lookup error provides no evidence of a replacement.
             label = name_key(shift.scheduled_assistant_name)
-            changed = bool(label and label != name_key(getattr(shift, "assistant_name", None)))
+            changed = label not in {"", "#n/a", "#н/д"} and label != name_key(getattr(shift, "assistant_name", None))
         if changed:
             metrics.append("replacement")
             if planned is not None:

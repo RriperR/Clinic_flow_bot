@@ -65,6 +65,8 @@ async def verify():
             if row.manual:
                 expected[row.id, actual, "manual"] += 1
             key = name_key(row.scheduled_assistant_name)
+            if key in {"#n/a", "#н/д"}:
+                continue
             if key and key not in (name_key(people[actual]), name_key(row.assistant_name)):
                 expected[row.id, actual, "replacement"] += 1
                 if planned is not None:

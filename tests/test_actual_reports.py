@@ -1,7 +1,21 @@
 from datetime import date, timedelta
 from types import SimpleNamespace
 
-from app.application.reports.actual import actual_reports
+from app.application.reports.actual import actual_reports, contributions
+
+
+def test_missing_plan_lookup_counts_only_attendance():
+    day = date(2026, 12, 17)
+    workers = {1: "Ассистент"}
+    for label in ("#N/A", " #н/д "):
+        row = SimpleNamespace(
+            planned_id=None, scheduled_assistant_name=label, date=day, assistant_id=1, manual=False
+        )
+        assert list(contributions(workers, [row], day, day)) == [(1, row, ["shifts"])]
+        totals = actual_reports(workers, [row], day)[1]
+        assert totals["shifts_week"] == totals["shifts_month"] == 1
+        assert totals["replacement_week"] == totals["replacement_month"] == 0
+        assert totals["given_week"] == totals["given_month"] == 0
 
 
 def test_actual_shifts():
