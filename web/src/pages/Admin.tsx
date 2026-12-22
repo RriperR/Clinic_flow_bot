@@ -7,18 +7,21 @@ type Entry = {
   id: number
   name: string
   active: boolean
+  branch_id?: number
   protected?: boolean
   aliases?: string[] | null
   room?: number
 }
 type Overview = {
   people: { id: number; name: string; admin: boolean; locked: boolean }[]
+  branches: { id: number; name: string }[]
   rooms: Entry[]
   items: Entry[]
 }
 
 export function Admin() {
   const [data, setData] = useState<Overview>()
+  const [branch, setBranch] = useState(1)
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
   async function load(path?: string, body?: object) {
@@ -48,7 +51,7 @@ export function Admin() {
       name = prompt(kind === 'room' ? 'Название кабинета' : 'Название инструмента', entry?.name)?.trim() || ''
       if (!name) return
     } else if (action === 'delete' && !confirm('Удалить «' + entry?.name + '» навсегда?')) return
-    void load('catalog', { kind, room, id: entry?.id, action, name })
+    void load('catalog', { branch_id: branch, kind, room, id: entry?.id, action, name })
   }
   function configureRoom(entry?: Entry) {
     const name = entry?.protected
@@ -61,6 +64,7 @@ export function Admin() {
     )
     if (input === null) return
     void load('sterilization', {
+      branch_id: branch,
       id: entry?.id,
       name,
       aliases: input
@@ -146,41 +150,57 @@ export function Admin() {
             ))}
           </details>
           <h2>Кабинеты и инструменты</h2>
+          {data.branches.length > 1 && (
+            <select
+              className="phone"
+              value={branch}
+              aria-label="Филиал"
+              onChange={e => setBranch(Number(e.target.value))}
+            >
+              {data.branches.map(b => (
+                <option value={b.id} key={b.id}>
+                  {b.name}
+                </option>
+              ))}
+            </select>
+          )}
           <button className="link" disabled={busy} onClick={() => edit('create')}>
             + Кабинет
           </button>
           <button className="link" disabled={busy} onClick={() => configureRoom()}>
             + Стерилизационная
           </button>
-          {data.rooms.map(room => (
-            <details key={room.id}>
-              <summary>
-                {room.name}
-                {!room.active && ' · Архив'}
-                <ChevronDown />
-              </summary>
-              {room.aliases && (
-                <p>Обозначения в графике · {room.aliases.join(', ') || 'только название кабинета'}</p>
-              )}
-              {actions(room)}
-              {room.active && !room.aliases && (
-                <button disabled={busy} className="link" onClick={() => edit('create', undefined, room.id)}>
-                  + Инструмент
-                </button>
-              )}
-              {data.items
-                .filter(item => item.room === room.id)
-                .map(item => (
-                  <article key={item.id}>
-                    <strong>
-                      {item.name}
-                      {!item.active && ' · Архив'}
-                    </strong>
-                    {room.aliases ? <small>Сначала верните в исходный кабинет</small> : actions(item)}
-                  </article>
-                ))}
-            </details>
-          ))}
+          {data.rooms
+            .filter(r => r.branch_id === branch)
+            .map(room => (
+              <details key={room.id}>
+                <summary>
+                  {room.name}
+                  {!room.active && ' · Архив'}
+                  <ChevronDown />
+                </summary>
+                {room.aliases && (
+                  <p>Обозначения в графике · {room.aliases.join(', ') || 'только название кабинета'}</p>
+                )}
+                {actions(room)}
+                {room.active && !room.aliases && (
+                  <button disabled={busy} className="link" onClick={() => edit('create', undefined, room.id)}>
+                    + Инструмент
+                  </button>
+                )}
+                {data.items
+                  .filter(item => item.room === room.id)
+                  .map(item => (
+                    <article key={item.id}>
+                      <strong>
+                        {item.name}
+                        {!item.active && ' · Архив'}
+                      </strong>
+                      {room.aliases ? <small>Сначала верните в исходный кабинет</small> : actions(item)}
+                    </article>
+                  ))}
+              </details>
+            ))}
           <AuditLog />
           <small>Удалять можно только архивные записи без истории перемещений.</small>
         </>

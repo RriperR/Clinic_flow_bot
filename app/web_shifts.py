@@ -11,7 +11,7 @@ from app.application.shifts.use_case import ShiftService
 from app.domain.workers.roles import MAIN_BRANCH, Position
 from app.infrastructure.db.audit import record
 from app.infrastructure.db.mappers import to_worker_entity
-from app.infrastructure.db.models import Cabinet, Shift, ShiftPlan
+from app.infrastructure.db.models import Branch, Cabinet, Shift, ShiftPlan
 from app.infrastructure.db.positions import roster
 from app.infrastructure.db.repositories import SqlAlchemyShiftRepository, SqlAlchemyWorkerRepository
 from app.infrastructure.db.sterilization import rooms
@@ -32,6 +32,7 @@ class Selection(BaseModel):
     target: int | Literal["sterilization"]
     position_id: int | None = None
     cabinet_id: int | None = None
+    branch_id: int | None = None
     extra_confirmed: bool = False
 
 
@@ -94,7 +95,14 @@ async def choose(db, worker, data, day, slot):
     # Lock the cabinet before reading occupancy, including when no shift exists yet.
     if sterile:
         cabinet_id, name = await locked_room(db, data.cabinet_id)
-    branch = (await db.get(Cabinet, cabinet_id)).branch_id if sterile else MAIN_BRANCH
+        branch = (await db.get(Cabinet, cabinet_id)).branch_id
+    else:
+        choices = list(await db.scalars(select(Branch.id)))
+        branch = data.branch_id
+        if branch is None and len(choices) <= 1:
+            branch = choices[0] if choices else MAIN_BRANCH
+        if branch is None or (choices and branch not in choices):
+            raise HTTPException(409, "Выберите филиал")
     rows = await slots(db, day, slot, lock=True)
     if manual and any(r.assistant_id == worker.id for r in rows):
         raise HTTPException(409)
@@ -114,6 +122,8 @@ async def choose(db, worker, data, day, slot):
         name, speciality = doctor.full_name, position.speciality
         matches = [r for r in rows if r.plan and r.plan.doctor_position == position.id]
         matches.extend(r for r in rows if not r.plan and r.doctor_id == doctor.id)
+    if manual and not sterile and len({r.cabinet_id for r in matches}) > 1:
+        raise HTTPException(409, "Выберите нужный кабинет в расписании")
     if matches and not manual and not sterile:
         raise HTTPException(409)
     free = [r for r in matches if r.assistant_id is None]
@@ -175,6 +185,7 @@ async def options(employee=employee_dependency):
     people = await doctors(db)
     cabinets = await rooms(db)
     rows = await slots(db, day, slot)
+    branches = dict((await db.execute(select(Branch.id, Branch.name).order_by(Branch.id))).all())
     current = next((r for r in rows if r.assistant_id == worker.id), None)
 
     names = {w.id: w.full_name for _, w, _ in people.values()}
@@ -186,7 +197,7 @@ async def options(employee=employee_dependency):
                 cabinets.get(r.cabinet_id)
                 or (
                     (names.get(r.doctor_id) or r.doctor_name or "Врач")
-                    + (" · второй филиал" if r.branch_id and r.branch_id != MAIN_BRANCH else "")
+                    + (" · " + branches[r.branch_id] if r.branch_id in branches and r.branch_id != MAIN_BRANCH else "")
                 ),
                 f"каб. {r.cabinet}" if r.cabinet else None,
                 r.speciality,
@@ -216,6 +227,7 @@ async def options(employee=employee_dependency):
             )
     return {
         **result,
+        "branches": [dict(id=i, name=n) for i, n in branches.items()],
         "current": dict(
             id=current.id, name=cabinets.get(current.cabinet_id) or names.get(current.doctor_id) or current.doctor_name
         )

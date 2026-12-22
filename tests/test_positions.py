@@ -190,3 +190,49 @@ async def test_duplicate_room_name_cannot_route_an_import(db):
         db.add_all([Cabinet(id=i, name=label), SterilizationRoom(cabinet_id=i)])
     db.add(SterilizationAlias(key="а", label="А", cabinet_id=2))
     assert await schedule_rooms(db) == {"а": 2}
+
+
+async def test_two_branches_and_distinct_chairs_survive_rename(db):
+    from datetime import date, timedelta
+
+    from app.domain.shifts.value_objects import ShiftImportRow
+    from app.infrastructure.db.models import Branch, Cabinet, CabinetAlias, Shift
+    from app.infrastructure.db.repositories import SqlAlchemyShiftRepository
+    from sqlalchemy import select
+
+    day = date.today() + timedelta(days=1)
+    db.add_all([Branch(id=1, name="А"), Branch(id=2, name="Б")])
+    labels = ["2.1", "2.2", "2(Г)"]
+    for i, label in enumerate(labels, 1):
+        db.add(Cabinet(id=i, branch_id=2 if i == 3 else 1, name=label))
+        db.add(CabinetAlias(key=label.casefold(), cabinet_id=i))
+    repo = SqlAlchemyShiftRepository(db)
+    rows = [ShiftImportRow("Врач", day, "morning", "План", "", label, "а", "2") for label in labels]
+    assert await repo.sync_schedule(rows) == 3
+    await db.flush()
+    query = select(Shift.id, Shift.cabinet_id, Shift.branch_id).order_by(Shift.id)
+    before = (await db.execute(query)).all()
+    assert [(room, branch) for _, room, branch in before] == [(1, 1), (2, 1), (3, 2)]
+    (await db.get(Worker, 1)).full_name = "Новое имя"
+    await repo.sync_schedule(rows)
+    assert (await db.execute(query)).all() == before
+
+
+async def test_manual_shift_requires_branch_for_doctor(db):
+    from datetime import date
+
+    from app.infrastructure.db.models import Branch, Shift
+    from app.web_shifts import choose, Selection
+    from sqlalchemy import select
+
+    db.add_all([Branch(id=1, name="А"), Branch(id=2, name="Б")])
+    day = date.today()
+    position = (await roster(db))[0][0].id
+    data = Selection(day=day, slot="morning", action="manual", target=position, position_id=position)
+    worker = await db.get(Worker, 2)
+    with pytest.raises(HTTPException) as exc:
+        await choose(db, worker, data, day, "morning")
+    assert exc.value.status_code == 409
+    data.branch_id = 2
+    await choose(db, worker, data, day, "morning")
+    assert await db.scalar(select(Shift.branch_id)) == 2

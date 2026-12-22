@@ -27,6 +27,20 @@ class ShiftImportRow:
     cabinet_id: int | None = None
     branch_id: int = 1
 
+    def import_key(self):
+        # A person may be renamed without changing a published assignment.
+        # Keep the source label: two labels can represent two places in one room.
+        return (
+            self.date,
+            self.type,
+            self.branch_id,
+            self.cabinet_id,
+            self.cabinet or "",
+            self.doctor_position or self.doctor_name,
+            self.assistant_position or self.scheduled_assistant_name,
+            self.speciality or "",
+        )
+
     @property
     def sterilization(self) -> bool:
         return (self.speciality or "").strip().casefold() == "стерилизация" or (

@@ -110,7 +110,7 @@ async def resolve_schedule(db, records, now):
     branches = dict((await db.execute(select(Cabinet.id, Cabinet.branch_id).where(Cabinet.is_active.is_(True)))).all())
     ordinary = {a.key: a.cabinet_id for a in await db.scalars(select(CabinetAlias))}
     for r in eligible:
-        if not r.sterilization and r.cabinet and ordinary:
+        if not r.sterilization and ordinary:
             cabinet_id = ordinary.get(key(r.cabinet))
             if cabinet_id not in branches:
                 rejected.add(r.date)

@@ -73,6 +73,7 @@ export interface ActiveSlot {
   manager: boolean
   current: { id: number; name: string } | null
   free: { shift_id: number; label: string }[]
+  branches: { id: number; name: string }[]
   rooms: { id: number; name: string }[]
   doctors: { id: number; name: string }[]
   slots: { id: number; name: string; occupied: boolean }[]

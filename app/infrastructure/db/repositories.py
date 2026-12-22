@@ -498,12 +498,13 @@ class SqlAlchemyShiftRepository(ShiftRepository):
             rows = await session.scalars(
                 select(ShiftModel).where(ShiftModel.date.in_(dates)).order_by(ShiftModel.id).with_for_update()
             )
-            pending = dict.fromkeys(row for row in records if future_slot(row.date, row.type, now))
+            pending = {row.import_key(): row for row in records if future_slot(row.date, row.type, now)}
+            removed = 0
             count = len(pending)
             for shift in rows:
                 if not future_slot(shift.date, shift.type, now) or shift.manual:
                     continue
-                record = ShiftImportRow(
+                previous = ShiftImportRow(
                     doctor_name=shift.doctor_name,
                     date=shift.date,
                     type=shift.type,
@@ -515,8 +516,8 @@ class SqlAlchemyShiftRepository(ShiftRepository):
                     doctor_position=shift.plan.doctor_position if shift.plan else None,
                     assistant_position=shift.plan.assistant_position if shift.plan else None,
                 )
-                if record in pending:
-                    del pending[record]
+                if previous.import_key() in pending:
+                    del pending[previous.import_key()]
                 elif (
                     not may_be_truncated
                     and shift.date not in incomplete
@@ -524,8 +525,20 @@ class SqlAlchemyShiftRepository(ShiftRepository):
                     and shift.assistant_id is None
                 ):
                     await session.delete(shift)
-            owners = await unique_ids(session) if any(not r.doctor_position for r in pending) else {}
-            for row in pending:
+                    removed += 1
+            if pending or removed:
+                record(
+                    session,
+                    None,
+                    "schedule.sync",
+                    None,
+                    source="scheduler",
+                    added=len(pending),
+                    removed=removed,
+                    protected_dates=len(incomplete),
+                )
+            owners = await unique_ids(session) if any(not r.doctor_position for r in pending.values()) else {}
+            for row in pending.values():
                 legacy = not row.doctor_position and not row.sterilization
                 session.add(
                     ShiftModel(

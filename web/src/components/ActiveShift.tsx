@@ -6,14 +6,18 @@ export function ActiveShift({ refresh }: { refresh: () => Promise<unknown> }) {
   const [data, setData] = useState<ActiveSlot>()
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
+  const [branch, setBranch] = useState('')
   const [choice, setChoice] = useState('')
   const cabinetId = choice.startsWith('room:') ? Number(choice.slice(5)) : undefined
   const target = cabinetId !== undefined ? 'sterilization' : Number(choice)
+
+  const needsBranch = !!choice && cabinetId === undefined && (data?.branches?.length ?? 0) > 1
 
   async function reload() {
     try {
       setData(await api.slot())
       setChoice('')
+      setBranch('')
     } catch {
       setData(undefined)
       setMessage('Не удалось получить текущую смену.')
@@ -37,6 +41,7 @@ export function ActiveShift({ refresh }: { refresh: () => Promise<unknown> }) {
         slot: data.slot,
         action,
         target,
+        branch_id: needsBranch && (action === 'manual' || action === 'create') ? Number(branch) : undefined,
         cabinet_id: target === 'sterilization' ? cabinetId : undefined,
         position_id:
           typeof target === 'number' && (action === 'manual' || action === 'create') ? target : undefined,
@@ -103,7 +108,10 @@ export function ActiveShift({ refresh }: { refresh: () => Promise<unknown> }) {
                 className="phone"
                 aria-label="Выбрать смену вручную"
                 value={choice}
-                onChange={e => setChoice(e.target.value)}
+                onChange={e => {
+                  setChoice(e.target.value)
+                  setBranch('')
+                }}
               >
                 <option value="">Выбрать смену вручную</option>
                 {data.rooms.map(room => (
@@ -117,10 +125,25 @@ export function ActiveShift({ refresh }: { refresh: () => Promise<unknown> }) {
                   </option>
                 ))}
               </select>
+              {needsBranch && (
+                <select
+                  className="phone"
+                  aria-label="Филиал смены"
+                  value={branch}
+                  onChange={e => setBranch(e.target.value)}
+                >
+                  <option value="">Выберите филиал</option>
+                  {data.branches.map(b => (
+                    <option key={b.id} value={b.id}>
+                      {b.name}
+                    </option>
+                  ))}
+                </select>
+              )}
               {data.assistant && !data.current && (
                 <button
                   className="primary"
-                  disabled={!choice || busy}
+                  disabled={!choice || busy || (needsBranch && !branch)}
                   onClick={() =>
                     change(
                       'manual',
@@ -137,7 +160,7 @@ export function ActiveShift({ refresh }: { refresh: () => Promise<unknown> }) {
               {data.manager && (
                 <button
                   className="link"
-                  disabled={!choice || busy}
+                  disabled={!choice || busy || (needsBranch && !branch)}
                   onClick={() =>
                     change(
                       'create',

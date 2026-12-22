@@ -8,10 +8,12 @@ from sqlalchemy.exc import IntegrityError
 
 from app.application.instruments.transfer_use_case import InstrumentTransferService
 from app.config import BotSettings
+from app.domain.workers.roles import MAIN_BRANCH
 from app.infrastructure.db.audit import record
 from app.infrastructure.db.models import (
     AdminUser,
     AuditEvent,
+    Branch,
     Cabinet,
     CabinetAlias,
     Instrument,
@@ -53,10 +55,12 @@ async def overview(employee=admin_dependency):
     rooms = await db.scalars(select(Cabinet).order_by(Cabinet.name))
     items = await db.scalars(select(Instrument).order_by(Instrument.name))
     return dict(
+        branches=[dict(id=b.id, name=b.name) for b in await db.scalars(select(Branch).order_by(Branch.id))],
         people=people,
         rooms=[
             dict(
                 id=r.id,
+                branch_id=r.branch_id,
                 name=r.name,
                 active=r.is_active,
                 protected=normalize_text(r.name) == STERILE,
@@ -92,7 +96,14 @@ async def rights(worker_id: int, grant: bool, employee=admin_dependency):
     return {"ok": True}
 
 
+async def selected_branch(db, branch_id):
+    if branch_id is not None and not await db.get(Branch, branch_id):
+        raise HTTPException(422)
+    return branch_id if branch_id is not None else MAIN_BRANCH
+
+
 class RoomConfig(BaseModel):
+    branch_id: int | None = None
     id: int | None = None
     name: str = Field(max_length=100)
     aliases: list[str] = Field(default_factory=list, max_length=50)
@@ -120,7 +131,7 @@ async def configure_room(data: RoomConfig, employee=admin_dependency):
     ):
         raise HTTPException(409)
     if data.id is None:
-        cabinet = Cabinet(name=name, is_active=True)
+        cabinet = Cabinet(name=name, is_active=True, branch_id=await selected_branch(db, data.branch_id))
         db.add(cabinet)
         await db.flush()
         db.add(SterilizationRoom(cabinet_id=cabinet.id))
@@ -136,6 +147,7 @@ async def configure_room(data: RoomConfig, employee=admin_dependency):
 
 
 class Edit(BaseModel):
+    branch_id: int | None = None
     kind: Literal["room", "item"]
     action: Literal["create", "rename", "archive", "restore", "delete"]
     id: int | None = None
@@ -152,6 +164,8 @@ async def catalog(data: Edit, employee=admin_dependency):
     name = " ".join(data.name.split())
     if data.action == "create":
         obj = model(is_active=True)
+        if room:
+            obj.branch_id = await selected_branch(db, data.branch_id)
         if not room:
             parent = await db.get(Cabinet, data.room, with_for_update=True) if data.room is not None else None
             if not parent or not parent.is_active or parent.id in sterile:
@@ -187,6 +201,8 @@ async def catalog(data: Edit, employee=admin_dependency):
         if not name or (room and normalize_text(name) == STERILE):
             raise HTTPException(422)
         query = select(model).where(model.id != obj.id)
+        if room:
+            query = query.where(Cabinet.branch_id == obj.branch_id)
         if not room:
             query = query.where(Instrument.cabinet_id == obj.cabinet_id)
         if any(normalize_text(r.name) == normalize_text(name) for r in await db.scalars(query)):
