@@ -132,13 +132,17 @@ async def choose(db, worker, data, day, slot):
     if free and (manual or not sterile):
         row = min(free, key=lambda r: r.planned_id != worker.id)
     else:
+        # A confirmed extra assistant joins the same doctor's session.
+        shared = matches[0] if manual and matches and not sterile else None
         row = Shift(
+            session_id=shared.session_id if shared else None,
+            legacy_doctor_id=shared.doctor_id if shared else None,
             branch_id=branch,
             date=day,
             type=slot,
             doctor_name=name,
-            cabinet_id=cabinet_id if sterile else None,
-            cabinet=name if sterile else None,
+            cabinet_id=cabinet_id if sterile else (shared.cabinet_id if shared else None),
+            cabinet=name if sterile else (shared.cabinet if shared else None),
             speciality=speciality,
             manual=manual,
             plan=None if sterile else ShiftPlan(doctor_position=data.position_id),

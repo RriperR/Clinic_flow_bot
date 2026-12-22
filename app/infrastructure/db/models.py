@@ -129,6 +129,9 @@ class ShiftSession(Base):
 
 
 class Shift(Base):
+    """Individual assistant place. The physical session is shared by confirmed additional signups."""
+
+    session_header: Mapped[ShiftSession | None] = relationship(lazy="selectin", viewonly=True)
     session_id: Mapped[int | None] = mapped_column(BigInteger)
     branch_id: Mapped[int | None] = mapped_column(ForeignKey("branches.id"), default=1)
     plan: Mapped["ShiftPlan | None"] = relationship(lazy="selectin", cascade="all, delete-orphan")
@@ -139,6 +142,8 @@ class Shift(Base):
 
     @property
     def doctor_id(self):
+        if self.session_header:
+            return self.session_header.doctor_id
         return self.plan.doctor_id if self.plan else self.legacy_doctor_id
 
     @property

@@ -80,7 +80,7 @@ import asyncio
 from datetime import date
 from fastapi import HTTPException
 from sqlalchemy import select
-from app.infrastructure.db.models import Shift, Worker, async_session
+from app.infrastructure.db.models import Appointment, Shift, Worker, async_session
 from app.infrastructure.db.sterilization import rooms
 from app.web_shifts import Selection, choose
 
@@ -112,6 +112,21 @@ async def check():
         assert len(sessions)==1 and None not in sessions
         assert set(await db.scalars(select(Shift.assistant_id).where(Shift.cabinet_id == room))) == {1, 2}
     print("Concurrent room signup and confirmation passed")
+    async with async_session.begin() as db:
+        db.add(Worker(id=3, full_name="Doctor"))
+        await db.flush()
+        db.add(Appointment(id=1,worker_id=3,role="doctor",branch_id=1,speciality="Test"))
+    for uid in (1,2):
+        data = Selection(day=day,slot="evening",action="manual",branch_id=1,target=1,
+                         position_id=1,extra_confirmed=uid==2)
+        async with async_session() as db:
+            await choose(db,await db.get(Worker,uid),data,day,"evening")
+    async with async_session() as db:
+        assigned=list(await db.scalars(select(Shift).where(Shift.type=="evening")))
+        assert {r.assistant_id for r in assigned} == {1,2}
+        assert {r.doctor_id for r in assigned} == {3}
+        assert len({r.session_id for r in assigned})==1
+    print("Shared doctor session passed")
 
 asyncio.run(check())
 PY

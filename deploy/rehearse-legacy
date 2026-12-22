@@ -108,6 +108,18 @@ DO $$ BEGIN
     THEN RAISE EXCEPTION 'Room mapping mismatch'; END IF;
 END $$;
 SELECT count(*) AS sessions FROM shift_sessions;
+SELECT (SELECT count(*) FROM workers) AS staff, (SELECT count(*) FROM clinic_archive.services) AS service_cards,
+       (SELECT count(*) FROM clinic_archive.counters) AS archived_totals;
+DO $$ BEGIN
+ IF EXISTS (SELECT FROM before_pwa.workers w
+   LEFT JOIN workers p ON p.id=w.id LEFT JOIN clinic_archive.services c ON c.id=w.id
+   WHERE (p.id IS NULL) = (c.id IS NULL)
+     OR (c.id IS NOT NULL) IS DISTINCT FROM coalesce(lower(trim(w.full_name)) IN ('стерилизационная','-----------'),false))
+   THEN RAISE EXCEPTION 'Invalid staff/archive split'; END IF;
+ IF EXISTS (SELECT FROM shifts s LEFT JOIN cabinet_aliases a ON a.key=lower(trim(s.cabinet))
+     WHERE s.cabinet IN ('2.1','2.2') AND (a.cabinet_id IS NULL OR a.cabinet_id IS DISTINCT FROM s.cabinet_id))
+   THEN RAISE EXCEPTION 'Wrong historical chair'; END IF;
+END $$;
 SELECT count(*) AS answers, count(pair_id) AS matched, count(*)-count(pair_id) AS unresolved FROM answers;
 DO $$ BEGIN
  IF EXISTS (SELECT FROM answers a JOIN pairs p ON p.id=a.pair_id
