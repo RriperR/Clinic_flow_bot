@@ -23,7 +23,7 @@ from app.infrastructure.db.models import (
 )
 from app.infrastructure.db.sterilization import rooms as sterile_rooms
 from app.text_utils import name_key, normalize_text
-from app.web_access import admin_dependency
+from app.web_access import admin_dependency, admin_filter
 
 router = APIRouter(prefix="/api/admin")
 STERILE = normalize_text(InstrumentTransferService.STERILIZATION_CABINET_NAME)
@@ -33,12 +33,17 @@ STERILE = normalize_text(InstrumentTransferService.STERILIZATION_CABINET_NAME)
 async def overview(employee=admin_dependency):
     db, actor = employee
     fixed = set(BotSettings().admin_chat_ids)
-    admins = fixed.union(await db.scalars(select(AdminUser.chat_id)))
+    admins = fixed.union(await db.scalars(select(AdminUser.chat_id).where(AdminUser.worker_id.is_(None))))
+    holders = set(await db.scalars(select(AdminUser.worker_id)))
     workers = await db.scalars(select(Worker).where(Worker.active_employee).order_by(Worker.full_name))
     people = [
-        dict(id=w.id, name=w.full_name, admin=w.chat_id in admins, locked=w.id == actor.id or w.chat_id in fixed)
+        dict(
+            id=w.id,
+            name=w.full_name,
+            admin=w.id in holders or w.chat_id in admins,
+            locked=w.id == actor.id or w.chat_id in fixed,
+        )
         for w in workers
-        if w.chat_id
     ]
     sterile = await sterile_rooms(db, active=False)
     aliases = {i: [] for i in sterile}
@@ -67,17 +72,17 @@ async def overview(employee=admin_dependency):
 async def rights(worker_id: int, grant: bool, employee=admin_dependency):
     db, actor = employee
     worker = await db.get(Worker, worker_id, with_for_update=True)
-    if not worker or not worker.active_employee or not worker.chat_id:
+    if not worker or not worker.active_employee:
         raise HTTPException(404)
     if actor.id == worker.id or worker.chat_id in BotSettings().admin_chat_ids:
         raise HTTPException(403)
-    if bool(actor.chat_id.startswith("demo-")) != bool(worker.chat_id.startswith("demo-")):
+    if bool((actor.chat_id or "").startswith("demo-")) != bool((worker.chat_id or "").startswith("demo-")):
         raise HTTPException(403)
-    admin = await db.scalar(select(AdminUser).where(AdminUser.chat_id == worker.chat_id))
+    admin = await db.scalar(select(AdminUser).where(admin_filter(worker)))
     if grant != bool(admin):
         record(db, actor.id, "admin.grant" if grant else "admin.revoke", worker.id)
     if grant and not admin:
-        db.add(AdminUser(chat_id=worker.chat_id, added_at=datetime.now()))
+        db.add(AdminUser(worker_id=worker.id, chat_id=worker.chat_id or None, added_at=datetime.now()))
     if not grant and admin:
         await db.delete(admin)
     try:
@@ -156,9 +161,13 @@ async def catalog(data: Edit, employee=admin_dependency):
         obj = await db.get(model, data.id, with_for_update=True) if data.id is not None else None
         if not obj:
             raise HTTPException(404)
-        if room and data.action == "delete" and (
-            await db.scalar(select(CabinetAlias.key).where(CabinetAlias.cabinet_id==obj.id).limit(1)) is not None
-            or await db.scalar(select(Shift.id).where(Shift.cabinet_id==obj.id).limit(1)) is not None
+        if (
+            room
+            and data.action == "delete"
+            and (
+                await db.scalar(select(CabinetAlias.key).where(CabinetAlias.cabinet_id == obj.id).limit(1)) is not None
+                or await db.scalar(select(Shift.id).where(Shift.cabinet_id == obj.id).limit(1)) is not None
+            )
         ):
             raise HTTPException(409)
         if room and obj.id in sterile and data.action in {"rename", "delete"}:

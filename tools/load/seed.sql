@@ -3,9 +3,8 @@ INSERT INTO workers (id, full_name, phone, chat_id, is_active, shifts_week, shif
                      given_week, given_month, replacement_week, replacement_month, manual_week, manual_month)
 SELECT i, 'Load '||i, '7000000'||lpad(i::text,4,'0'), (900000+i)::text, true,0,0,0,0,0,0,0,0
 FROM generate_series(1,105) i;
-INSERT INTO worker_roles SELECT id, 1, CASE WHEN id<=85 THEN 'assistant' ELSE 'doctor' END FROM workers;
 INSERT INTO appointments(id,worker_id,branch_id,role,speciality)
-SELECT worker_id,worker_id,1,role,'Test' FROM worker_roles;
+SELECT id,id,1,CASE WHEN id<=85 THEN 'assistant' ELSE 'doctor' END,'Test' FROM workers;
 INSERT INTO admins(chat_id) VALUES ('900001'),('900011'),('900036');
 INSERT INTO cabinets(id,name,is_active) VALUES (101,'Source',true);
 INSERT INTO instruments(id,name,cabinet_id,is_active) SELECT i,'Test '||i,101,true FROM generate_series(1,85) i;

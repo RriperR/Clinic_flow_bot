@@ -5,7 +5,7 @@ from sqlalchemy import select, text
 
 from app.domain.shifts.value_objects import finished_slot
 from app.domain.workers.roles import ASSISTANT_POSITIONS, MAIN_BRANCH, Position
-from app.infrastructure.db.models import Pair, Shift, Survey, Worker, WorkerRole
+from app.infrastructure.db.models import Appointment, Pair, Shift, Survey, Worker
 
 
 async def lock_assignments(db):
@@ -39,7 +39,7 @@ async def candidates(db, now):
     workers = list(await db.scalars(select(Worker)))
     active = {w.id: w.full_name for w in workers if w.active_employee and w.full_name}
     roles = defaultdict(set)
-    for role in await db.scalars(select(WorkerRole).where(WorkerRole.branch_id == MAIN_BRANCH)):
+    for role in await db.scalars(select(Appointment).where(Appointment.branch_id == MAIN_BRANCH, Appointment.active)):
         roles[role.worker_id].add(role.role)
     today = now.date()
     yesterday = today - timedelta(days=1)

@@ -112,7 +112,7 @@ async def populate():
                 await db.flush()
                 await replace_roles(db, wid, set(assigned))
             if wid == -301:
-                db.add(AdminUser(chat_id=f"demo{wid}"))
+                db.add(AdminUser(worker_id=wid, chat_id=f"demo{wid}"))
             account = Account(worker_id=wid)
             db.add(account)
             await db.flush()

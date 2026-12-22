@@ -8,6 +8,7 @@ from datetime import date, timedelta
 from app.application.registration.phone import normalize_phone
 from app.domain.workers.roles import MAIN_BRANCH, Position
 from app.infrastructure.db.models import (
+    Appointment,
     async_session,
     Cabinet,
     Instrument,
@@ -18,7 +19,6 @@ from app.infrastructure.db.models import (
     Shift,
     Survey,
     Worker,
-    WorkerRole,
 )
 
 # Negative IDs never collide with the normal PostgreSQL sequences.
@@ -44,7 +44,7 @@ async def seed(own_phone: bool):
             )
             db.add(worker)
             await db.flush()
-            db.add(WorkerRole(worker_id=worker.id, branch_id=MAIN_BRANCH, role=Position.ASSISTANT))
+            db.add(Appointment(worker_id=worker.id, branch_id=MAIN_BRANCH, role=Position.ASSISTANT))
         if phone and phone != worker.phone:
             if worker.chat_id:
                 raise SystemExit("У сотрудника уже есть привязка Telegram")

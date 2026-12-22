@@ -34,7 +34,9 @@ class Base(AsyncAttrs, DeclarativeBase):
 class AdminUser(Base):
     __tablename__ = "admins"
     id: Mapped[int] = mapped_column(BigInteger().with_variant(Integer, "sqlite"), primary_key=True, autoincrement=True)
-    chat_id: Mapped[str] = mapped_column(String(31), unique=True, nullable=False)
+    __table_args__ = (CheckConstraint("worker_id IS NOT NULL OR chat_id IS NOT NULL", name="ck_admin_identity"),)
+    worker_id: Mapped[int | None] = mapped_column(ForeignKey("workers.id"), unique=True)
+    chat_id: Mapped[str | None] = mapped_column(String(31), unique=True)
     added_at: Mapped[dt.datetime | None] = mapped_column(DateTime)
 
 
@@ -330,13 +332,6 @@ class Branch(Base):
     name: Mapped[str] = mapped_column(Text)
 
 
-class WorkerRole(Base):
-    __tablename__ = "worker_roles"
-    worker_id: Mapped[int] = mapped_column(ForeignKey("workers.id", ondelete="CASCADE"), primary_key=True)
-    branch_id: Mapped[int] = mapped_column(ForeignKey("branches.id"), primary_key=True)
-    role: Mapped[str] = mapped_column(String(32), primary_key=True)
-
-
 class ArticleFile(Base):
     __tablename__ = "article_files"
     id: Mapped[str] = mapped_column(String(32), primary_key=True)
@@ -378,7 +373,7 @@ class Appointment(Base):
     worker_id: Mapped[int] = mapped_column(ForeignKey("workers.id"))
     branch_id: Mapped[int] = mapped_column(ForeignKey("branches.id"))
     role: Mapped[str] = mapped_column(String(32))
-    speciality: Mapped[str] = mapped_column(String(255))
+    speciality: Mapped[str] = mapped_column(String(255), default="")
     active: Mapped[bool] = mapped_column(Boolean, default=True)
 
 

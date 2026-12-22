@@ -64,6 +64,7 @@ from app.infrastructure.db.mappers import (
 from app.infrastructure.db.models import (
     AdminUser as AdminUserModel,
     Answer as AnswerModel,
+    Appointment,
     async_session,
     Cabinet as CabinetModel,
     Instrument as InstrumentModel,
@@ -76,7 +77,6 @@ from app.infrastructure.db.models import (
     ShiftPlan,
     Survey as SurveyModel,
     Worker as WorkerModel,
-    WorkerRole,
 )
 from app.infrastructure.db.positions import resolve_schedule, roster
 from app.infrastructure.db.review_assignments import lock_assignments
@@ -100,38 +100,56 @@ async def _session_scope(external: AsyncSession | None):
 
 
 class SqlAlchemyAdminRepository(AdminRepository):
+    @staticmethod
+    def _matches(chat_id):
+        active = select(WorkerModel.id).where(WorkerModel.chat_id == chat_id, WorkerModel.active_employee)
+        return AdminUserModel.worker_id.in_(active) | (
+            AdminUserModel.worker_id.is_(None) & (AdminUserModel.chat_id == chat_id)
+        )
+
     async def list_all(self):
         async with async_session() as session:
-            result = await session.execute(select(AdminUserModel).order_by(AdminUserModel.chat_id))
+            result = await session.execute(
+                select(AdminUserModel).where(AdminUserModel.chat_id.is_not(None)).order_by(AdminUserModel.chat_id)
+            )
             return [to_admin_entity(item) for item in result.scalars().all()]
 
     async def get_by_chat_id(self, chat_id: str) -> AdminUserEntity | None:
         async with async_session() as session:
-            stmt = select(AdminUserModel).where(AdminUserModel.chat_id == chat_id)
+            stmt = select(AdminUserModel).where(self._matches(chat_id))
             result = await session.execute(stmt)
             return to_admin_entity(result.scalar_one_or_none())
 
     async def exists(self, chat_id: str) -> bool:
         async with async_session() as session:
-            stmt = select(AdminUserModel.id).where(AdminUserModel.chat_id == chat_id)
+            stmt = select(AdminUserModel.id).where(self._matches(chat_id))
             result = await session.execute(stmt)
             return result.scalar_one_or_none() is not None
 
     async def add(self, admin: AdminUserEntity) -> bool:
         async with async_session() as session:
-            stmt = select(AdminUserModel.id).where(AdminUserModel.chat_id == admin.chat_id)
+            stmt = select(AdminUserModel.id).where(self._matches(admin.chat_id))
             existing = await session.execute(stmt)
             if existing.scalar_one_or_none():
                 return False
-            session.add(from_admin_entity(admin))
-            target = await session.scalar(select(WorkerModel.id).where(WorkerModel.chat_id == admin.chat_id))
+            model = from_admin_entity(admin)
+            session.add(model)
+            targets = list(
+                await session.scalars(
+                    select(WorkerModel.id).where(WorkerModel.chat_id == admin.chat_id, WorkerModel.active_employee)
+                )
+            )
+            if len(targets) != 1:
+                return False
+            target = targets[0]
+            model.worker_id = target
             record_telegram(session, "admin.grant", target, **({} if target else {"target_chat_id": admin.chat_id}))
             await session.commit()
             return True
 
     async def delete_by_chat_id(self, chat_id: str) -> bool:
         async with async_session() as session:
-            stmt = select(AdminUserModel).where(AdminUserModel.chat_id == chat_id)
+            stmt = select(AdminUserModel).where(self._matches(chat_id))
             result = await session.execute(stmt)
             admin = result.scalar_one_or_none()
             if not admin:
@@ -198,7 +216,19 @@ class SqlAlchemyWorkerRepository(WorkerRepository):
 
     async def has_position(self, worker_id: int, role: str) -> bool:
         async with async_session() as session:
-            return await session.get(WorkerRole, (worker_id, MAIN_BRANCH, role)) is not None
+            return (
+                await session.scalar(
+                    select(Appointment.id)
+                    .where(
+                        Appointment.worker_id == worker_id,
+                        Appointment.branch_id == MAIN_BRANCH,
+                        Appointment.role == role,
+                        Appointment.active,
+                    )
+                    .limit(1)
+                )
+                is not None
+            )
 
     async def list_unregistered(self):
         async with async_session() as session:

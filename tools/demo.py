@@ -7,7 +7,6 @@ import time
 from contextlib import asynccontextmanager
 from datetime import date, timedelta
 
-from app.domain.workers.roles import MAIN_BRANCH
 from app.infrastructure.db.models import (
     Account,
     AdminUser,
@@ -22,7 +21,6 @@ from app.infrastructure.db.models import (
     Survey,
     WebSession,
     Worker,
-    WorkerRole,
 )
 from app.infrastructure.db.positions import save_jobs
 from app.infrastructure.db.sterilization import rooms
@@ -170,10 +168,9 @@ async def seed():
             phone = f"70000000{-key}"
             db.add(Worker(id=key, full_name=name, speciality=label, chat_id=f"demo{key}", phone=phone))
             await db.flush()
-            db.add_all(WorkerRole(worker_id=key, branch_id=MAIN_BRANCH, role=role) for role in roles)
             await save_jobs(db, key, set(roles), None)
             if key == -301:
-                db.add(AdminUser(id=key, chat_id=f"demo{key}"))
+                db.add(AdminUser(id=key, worker_id=key, chat_id=f"demo{key}"))
             account = Account(worker_id=key)
             db.add(account)
             await db.flush()

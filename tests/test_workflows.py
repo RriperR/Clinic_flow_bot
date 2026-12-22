@@ -8,6 +8,7 @@ from app.application.llm.ports import LlmCompletion, ToolCall
 from app.infrastructure.db import repositories
 from app.infrastructure.db.models import (
     Answer,
+    Appointment,
     Base,
     Cabinet,
     Instrument,
@@ -18,7 +19,6 @@ from app.infrastructure.db.models import (
     SterilizationRoom,
     Survey,
     Worker,
-    WorkerRole,
 )
 from app.web import app
 from app.web_auth import current_employee
@@ -102,7 +102,7 @@ async def test_take_with_one_connection(client, monkeypatch):
 
     today = date.today()
     async with repositories.async_session.begin() as db:
-        db.add(WorkerRole(worker_id=1, branch_id=1, role="assistant"))
+        db.add(Appointment(worker_id=1, branch_id=1, role="assistant"))
         db.add(Shift(id=1, date=today, type="morning", doctor_name="Врач"))
     monkeypatch.setattr(web_shifts.service, "guess_shift_type_from_now", lambda: ("morning", today))
     monkeypatch.setattr(web_shifts.service, "_uow_factory", lambda: SqlAlchemyUnitOfWork(repositories.async_session))
@@ -201,12 +201,12 @@ async def test_manage_inventory_and_admins(client):
 
 
 async def test_quiz_add_recipients(client):
-    from app.infrastructure.db.models import WorkerRole
+    from app.infrastructure.db.models import Appointment
 
     launch = dict(title="Порядок", workers=[1], questions=[dict(text="Ответ", options=["А", "Б"], correct=0)])
     assert (await client.post("quizzes/1/assign", json={"workers": [2]})).status_code == 403
     async with repositories.async_session.begin() as db:
-        db.add_all([WorkerRole(worker_id=1, branch_id=1, role="head_nurse"), Worker(id=2, full_name="Б")])
+        db.add_all([Appointment(worker_id=1, branch_id=1, role="head_nurse"), Worker(id=2, full_name="Б")])
     assert (await client.post("quizzes", json=launch)).status_code == 200
     assert (await client.post("quizzes/1/assign", json={"workers": [1, 2]})).status_code == 409
     assert (await client.post("quizzes/1/assign", json={"workers": [2]})).status_code == 200
@@ -218,7 +218,7 @@ async def test_review_launch(client):
     from datetime import timedelta
 
     from app.domain.surveys.entities import Pair as ImportedPair
-    from app.infrastructure.db.models import Shift, WorkerRole
+    from app.infrastructure.db.models import Appointment, Shift
 
     assert (await client.get("feedback/preview")).status_code == 403
     yesterday = date.today() - timedelta(days=1)
@@ -227,8 +227,8 @@ async def test_review_launch(client):
             [
                 Worker(id=3, full_name="В"),
                 Worker(id=4, full_name=" в "),
-                WorkerRole(worker_id=1, branch_id=1, role="head_nurse"),
-                WorkerRole(worker_id=3, branch_id=1, role="doctor"),
+                Appointment(worker_id=1, branch_id=1, role="head_nurse"),
+                Appointment(worker_id=3, branch_id=1, role="doctor"),
             ]
         )
         for slot in ("morning", "evening"):
@@ -299,7 +299,7 @@ def test_private_monthly_batches():
 async def test_article_archive(client, tmp_path):
     from app.application.agent.catalog import _format_knowledge_content
     from app.application.knowledge_base.dto import KnowledgeContentItem
-    from app.infrastructure.db.models import WorkerRole
+    from app.infrastructure.db.models import Appointment
 
     assert (
         _format_knowledge_content([KnowledgeContentItem("Заголовок", None, "Текст", "Примечание")])
@@ -307,7 +307,7 @@ async def test_article_archive(client, tmp_path):
     )
     assert (await client.get("knowledge/archive")).status_code == 403
     async with repositories.async_session.begin() as db:
-        db.add(WorkerRole(worker_id=1, branch_id=1, role="head_nurse"))
+        db.add(Appointment(worker_id=1, branch_id=1, role="head_nurse"))
     path = "knowledge/articles/1"
     bad = await client.post(path + "/files?name=a.pdf", content=b"bad", headers={"Content-Type": "application/pdf"})
     assert bad.status_code == 415
@@ -332,10 +332,10 @@ async def test_article_archive(client, tmp_path):
 
 
 async def test_multiple_choice_and_personal_score(client):
-    from app.infrastructure.db.models import WorkerRole
+    from app.infrastructure.db.models import Appointment
 
     async with repositories.async_session.begin() as db:
-        db.add(WorkerRole(worker_id=1, branch_id=1, role="head_nurse"))
+        db.add(Appointment(worker_id=1, branch_id=1, role="head_nurse"))
     question = dict(text="Вопрос", options=["А", "Б", "В"], correct=[0, 2])
     launch = dict(title="Тест", workers=[1], questions=[question] * 3)
     assert (await client.post("quizzes", json=launch)).status_code == 200
@@ -352,7 +352,7 @@ async def test_multiple_choice_and_personal_score(client):
 
 async def test_archived_employee_retained_but_excluded_from_reports(client):
     async with repositories.async_session.begin() as db:
-        db.add(WorkerRole(worker_id=1, branch_id=1, role="head_nurse"))
+        db.add(Appointment(worker_id=1, branch_id=1, role="head_nurse"))
         db.add(Worker(id=4, full_name="Архив", is_active=False))
     for path in ("staff/report", "feedback/summary"):
         assert (await client.get(path, params={"worker_id": 4})).status_code == 404
@@ -372,8 +372,8 @@ async def test_auto_reviews_after_shift(client):
         db.add_all(
             [
                 Worker(id=3, full_name="В"),
-                WorkerRole(worker_id=1, branch_id=1, role="assistant"),
-                WorkerRole(worker_id=3, branch_id=1, role="doctor"),
+                Appointment(worker_id=1, branch_id=1, role="assistant"),
+                Appointment(worker_id=3, branch_id=1, role="doctor"),
                 Shift(date=today, type="morning", assistant_id=1, legacy_doctor_id=3, doctor_name="В"),
                 Shift(date=today, type="evening", assistant_id=1, legacy_doctor_id=3, doctor_name="В"),
             ]
@@ -392,7 +392,7 @@ async def test_named_feedback_admin_only(client):
 
     assert (await client.post("feedback/journal", json={})).status_code == 403
     async with repositories.async_session.begin() as db:
-        db.add(WorkerRole(worker_id=1, branch_id=1, role="head_nurse"))
+        db.add(Appointment(worker_id=1, branch_id=1, role="head_nurse"))
         (await db.get(Worker, 1)).chat_id = "journal"
     body = dict(survey_id=1, answers=["5", "текст", "3", "4", "Комментарий"])
     assert (await client.post("feedback/1", json=body)).status_code == 200
@@ -444,7 +444,7 @@ async def test_audit_admin_only(client):
     from app.infrastructure.db.models import AdminUser
 
     async with repositories.async_session.begin() as db:
-        db.add(WorkerRole(worker_id=1, branch_id=1, role="head_nurse"))
+        db.add(Appointment(worker_id=1, branch_id=1, role="head_nurse"))
         (await db.get(Worker, 1)).chat_id = "audit"
     assert (await client.get("admin/audit")).status_code == 403
     assert (await client.post("knowledge/sections", json={"title": "Инструкции"})).status_code == 200
@@ -470,7 +470,7 @@ async def test_sterilization_without_doctors(client, monkeypatch):
     monkeypatch.setattr(web_shifts.service, "guess_shift_type_from_now", lambda: ("morning", day))
     manual = dict(day=day.isoformat(), slot="morning", action="manual", target="sterilization")
     async with repositories.async_session.begin() as db:
-        db.add(WorkerRole(worker_id=1, branch_id=1, role="assistant"))
+        db.add(Appointment(worker_id=1, branch_id=1, role="assistant"))
     assert (await client.post("shifts", json={**manual, "action": "create"})).status_code == 403
     assert (await client.post("shifts", json={**manual, "action": "take"})).status_code == 422
     assert (await client.post("shifts", json=manual)).status_code == 200
@@ -496,7 +496,7 @@ async def test_service_cards_are_not_employees(client):
     from app.infrastructure.db.auth import unique_worker
 
     async with repositories.async_session.begin() as db:
-        db.add(WorkerRole(worker_id=1, branch_id=1, role="head_nurse"))
+        db.add(Appointment(worker_id=1, branch_id=1, role="head_nurse"))
         db.add(Worker(id=7, full_name="Стерилизационная", phone="79000000011", legacy_placeholder=True))
         db.add(Worker(id=8, full_name="-----------", legacy_placeholder=True))
         db.add(Pair(subject_id=1, object_id=7, object="Стерилизационная", date=date.today(), survey="Врач"))
@@ -526,7 +526,7 @@ async def test_room_signup_confirmations(client, monkeypatch):
             [
                 Worker(id=9, full_name="Другой"),
                 AdminUser(chat_id="77"),
-                WorkerRole(worker_id=1, branch_id=1, role="assistant"),
+                Appointment(worker_id=1, branch_id=1, role="assistant"),
             ]
         )
     assert (await client.post("admin/sterilization", json=config)).status_code == 200
@@ -562,3 +562,27 @@ async def test_room_signup_confirmations(client, monkeypatch):
     transfer = dict(instrument=1, source=1, target=second, before=image, after=image)
     assert (await client.post("instruments", json=transfer)).status_code == 200
     assert (await client.get("instruments")).json()["items"][0]["target"] == 1
+
+
+async def test_phone_only_admin_and_distinct_active_roles(client):
+    from app.infrastructure.db.models import AdminUser
+    from app.web_access import is_admin, positions
+
+    async with repositories.async_session.begin() as db:
+        db.add_all(
+            [
+                AdminUser(worker_id=1),
+                Worker(id=8, full_name="Другая"),
+                Appointment(worker_id=8, branch_id=1, role="doctor", speciality="А"),
+                Appointment(worker_id=8, branch_id=1, role="doctor", speciality="Б"),
+                Appointment(worker_id=8, branch_id=1, role="head_nurse", active=False),
+            ]
+        )
+    assert (await client.post("admin/rights/8?grant=true")).status_code == 200
+    async with repositories.async_session.begin() as db:
+        assert await positions(db, 8) == ["doctor"]
+        other = await db.get(Worker, 8)
+        assert await is_admin(db, other)
+        other.chat_id = "99"
+        assert await is_admin(db, other)
+    assert (await client.post("admin/rights/8?grant=false")).status_code == 200

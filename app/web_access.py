@@ -5,7 +5,7 @@ from sqlalchemy import select
 
 from app.config import BotSettings
 from app.domain.workers.roles import ASSISTANT_POSITIONS, MAIN_BRANCH, Position
-from app.infrastructure.db.models import AdminUser, WorkerRole
+from app.infrastructure.db.models import AdminUser, Appointment
 from app.web_auth import current_employee
 
 employee_dependency = Depends(current_employee)
@@ -14,14 +14,23 @@ employee_dependency = Depends(current_employee)
 async def positions(db, worker_id):
     return sorted(
         await db.scalars(
-            select(WorkerRole.role).where(WorkerRole.worker_id == worker_id, WorkerRole.branch_id == MAIN_BRANCH)
+            select(Appointment.role)
+            .distinct()
+            .where(Appointment.active, Appointment.worker_id == worker_id, Appointment.branch_id == MAIN_BRANCH)
         )
     )
 
 
+def admin_filter(worker):
+    by_id = AdminUser.worker_id == worker.id
+    if not worker.chat_id:
+        return by_id
+    return by_id | (AdminUser.worker_id.is_(None) & (AdminUser.chat_id == worker.chat_id))
+
+
 async def is_admin(db, worker):
     return worker.chat_id in BotSettings().admin_chat_ids or bool(
-        await db.scalar(select(AdminUser.id).where(AdminUser.chat_id == worker.chat_id))
+        await db.scalar(select(AdminUser.id).where(admin_filter(worker)))
     )
 
 

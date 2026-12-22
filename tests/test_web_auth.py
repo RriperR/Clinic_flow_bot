@@ -200,7 +200,7 @@ async def login_scenario(monkeypatch):
 
 
 async def test_doctor_schedule():
-    from app.infrastructure.db.models import WorkerRole
+    from app.infrastructure.db.models import Appointment
     from app.staff import upcoming
 
     engine = create_async_engine("sqlite+aiosqlite://")
@@ -211,7 +211,7 @@ async def test_doctor_schedule():
         db.add_all(
             [
                 doctor,
-                WorkerRole(worker_id=1, branch_id=1, role="doctor"),
+                Appointment(worker_id=1, branch_id=1, role="doctor"),
                 Worker(id=2, full_name="Анна"),
                 Shift(
                     id=1,
@@ -240,7 +240,7 @@ async def test_doctor_schedule():
             {"planned": "Вера", "actual": None},
         ]
         assert not await upcoming(db, doctor, ["assistant"])
-        db.add_all([Worker(id=3, full_name="Иван Петров"), WorkerRole(worker_id=3, branch_id=1, role="doctor")])
+        db.add_all([Worker(id=3, full_name="Иван Петров"), Appointment(worker_id=3, branch_id=1, role="doctor")])
         assert len(await upcoming(db, doctor, ["doctor"])) == 2
         assert not await upcoming(db, await db.get(Worker, 3), ["doctor"])
     await engine.dispose()
