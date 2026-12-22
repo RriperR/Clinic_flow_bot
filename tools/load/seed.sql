@@ -1,7 +1,6 @@
 BEGIN;
-INSERT INTO workers (id, full_name, phone, chat_id, is_active, shifts_week, shifts_month,
-                     given_week, given_month, replacement_week, replacement_month, manual_week, manual_month)
-SELECT i, 'Load '||i, '7000000'||lpad(i::text,4,'0'), (900000+i)::text, true,0,0,0,0,0,0,0,0
+INSERT INTO workers (id, full_name, phone, chat_id, is_active)
+SELECT i, 'Load '||i, '7000000'||lpad(i::text,4,'0'), (900000+i)::text, true
 FROM generate_series(1,105) i;
 INSERT INTO appointments(id,worker_id,branch_id,role,speciality)
 SELECT id,id,1,CASE WHEN id<=85 THEN 'assistant' ELSE 'doctor' END,'Test' FROM workers;

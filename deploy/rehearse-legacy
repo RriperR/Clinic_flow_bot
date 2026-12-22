@@ -52,16 +52,19 @@ DECLARE
   n bigint;
   total bigint := 0;
   changed boolean;
+  relation text;
 BEGIN
   FOR t IN SELECT tablename FROM pg_tables WHERE schemaname='before_pwa' ORDER BY tablename LOOP
     SELECT string_agg(quote_ident(column_name), ', ' ORDER BY ordinal_position) INTO cols
       FROM information_schema.columns WHERE table_schema='before_pwa' AND table_name=t;
     EXECUTE format('SELECT count(*) FROM before_pwa.%I', t) INTO n;
+    relation := CASE WHEN t='workers' AND to_regclass('clinic_archive.original_workers') IS NOT NULL
+       THEN 'clinic_archive.original_workers' ELSE format('public.%I',t) END;
     EXECUTE format('SELECT EXISTS (
-      (TABLE before_pwa.%1$I EXCEPT ALL SELECT %2$s FROM public.%1$I)
+      (TABLE before_pwa.%1$I EXCEPT ALL SELECT %2$s FROM %4$s)
       UNION ALL
-      (SELECT %2$s FROM public.%1$I %3$s EXCEPT ALL TABLE before_pwa.%1$I))', t, cols,
-      CASE WHEN t='cabinets' THEN 'WHERE id IN (SELECT id FROM before_pwa.cabinets)' ELSE '' END) INTO changed;
+      (SELECT %2$s FROM %4$s %3$s EXCEPT ALL TABLE before_pwa.%1$I))', t, cols,
+      CASE WHEN t='cabinets' THEN 'WHERE id IN (SELECT id FROM before_pwa.cabinets)' ELSE '' END,relation) INTO changed;
     IF changed THEN RAISE EXCEPTION 'Legacy data mismatch in %', t; END IF;
     RAISE NOTICE '%: % rows unchanged', t, n;
     total := total+n;
@@ -117,7 +120,7 @@ SELECT count(*) AS missing_branch FROM shifts WHERE branch_id IS NULL;
 SELECT count(*) AS historical_shifts_marked_for_import FROM shifts WHERE date < CURRENT_DATE AND from_schedule;
 SELECT count(*) AS active_workers, count(*) FILTER (WHERE phone IS NULL OR btrim(phone)='') AS missing_phone,
        count(*) FILTER (WHERE chat_id IS NULL OR btrim(chat_id)='') AS missing_chat
-FROM workers WHERE is_active AND NOT legacy_placeholder;
+FROM workers WHERE is_active;
 SELECT count(*) AS positions_after_upgrade FROM appointments;
 SQL
 # Run the real phone matching rules, without delivering codes or creating sessions.

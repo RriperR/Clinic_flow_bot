@@ -31,9 +31,7 @@ async def roster(db):
             select(Appointment, SheetAlias, Worker)
             .join(Worker, Worker.id == Appointment.worker_id)
             .outerjoin(SheetAlias, SheetAlias.appointment_id == Appointment.id)
-            .where(
-                Appointment.branch_id == MAIN_BRANCH, Appointment.active.is_(True), Worker.legacy_placeholder.is_(False)
-            )
+            .where(Appointment.branch_id == MAIN_BRANCH, Appointment.active.is_(True))
             .order_by(Appointment.id)
         )
     ).all()

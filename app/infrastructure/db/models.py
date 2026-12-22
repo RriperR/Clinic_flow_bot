@@ -6,7 +6,6 @@ from sqlalchemy import (
     CheckConstraint,
     Date,
     DateTime,
-    false,
     ForeignKey,
     ForeignKeyConstraint,
     Index,
@@ -49,25 +48,15 @@ class Worker(Base):
     speciality: Mapped[str | None] = mapped_column(String(255))
     phone: Mapped[str | None] = mapped_column(String(31))
     is_active: Mapped[bool | None] = mapped_column(Boolean, default=True)
-    legacy_placeholder: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
 
     @hybrid_property
     def active_employee(self):
-        return self.is_active and not self.legacy_placeholder
+        return self.is_active
 
     @active_employee.inplace.expression
     @classmethod
     def _active_employee_expression(cls):
-        return cls.is_active.is_(True) & cls.legacy_placeholder.is_(False)
-
-    shifts_week: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
-    shifts_month: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
-    given_week: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
-    given_month: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
-    replacement_week: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
-    replacement_month: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
-    manual_week: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
-    manual_month: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+        return cls.is_active.is_(True)
 
 
 class Pair(Base):

@@ -22,15 +22,30 @@ async def verify():
             ids = owners.get(name_key(label), [])
             return ids[0] if len(ids) == 1 and not name_key(label).startswith("#") else None
 
+        services = {wid for wid, name in people.items() if name_key(name) in {"стерилизационная", "-----------"}}
         for model in (Pair, Answer):
             rows = list(await db.scalars(select(model)))
+            archived = {
+                a.id: (a.subject_id, a.object_id)
+                for a in await db.execute(
+                    text(
+                        "SELECT id,subject_id,object_id FROM clinic_archive.pairs"
+                        if model is Pair
+                        else "SELECT id,subject_id,object_id FROM clinic_archive.answers"
+                    )
+                )
+            }
             for row in rows:
-                if (row.subject_id, row.object_id) != (resolve(row.subject), resolve(row.object)):
+                actual = (row.subject_id, row.object_id)
+                if archived.get(row.id, actual) != (resolve(row.subject), resolve(row.object)):
                     raise ValueError(f"Incorrect participant link in {model.__tablename__} #{row.id}")
+                if actual != tuple(None if wid in services else wid for wid in archived.get(row.id, actual)):
+                    raise ValueError("Invalid live participant link")
             print(
                 model.__tablename__,
+                "verified including archive",
                 len(rows),
-                "fully linked",
+                "with both participants in staff",
                 sum(row.subject_id is not None and row.object_id is not None for row in rows),
             )
         shifts = list(await db.scalars(select(Shift)))

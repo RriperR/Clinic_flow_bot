@@ -498,9 +498,7 @@ async def test_service_cards_are_not_employees(client):
 
     async with repositories.async_session.begin() as db:
         db.add(Appointment(worker_id=1, branch_id=1, role="head_nurse"))
-        db.add(Worker(id=7, full_name="Стерилизационная", phone="79000000011", legacy_placeholder=True))
-        db.add(Worker(id=8, full_name="-----------", legacy_placeholder=True))
-        db.add(Pair(subject_id=1, object_id=7, object="Стерилизационная", date=date.today(), survey="Врач"))
+        db.add(Pair(subject_id=1, object_id=None, object="Стерилизационная", date=date.today(), survey="Врач"))
     assert (await client.get("feedback/count")).json() == {"count": 1}
     ready = await repositories.SqlAlchemyPairRepository().list_ready_by_date(date.today())
     assert [pair.id for pair in ready] == [2]

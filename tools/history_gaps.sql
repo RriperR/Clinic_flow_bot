@@ -13,9 +13,9 @@ WHERE NOT EXISTS (SELECT 1 FROM shift_plans WHERE shift_id=shifts.id)
 UNION ALL
 SELECT 'Анкета', id, date, NULL, NULL, subject, object, NULL,
        concat_ws(', ', CASE WHEN subject_id IS NULL THEN 'автор' END, CASE WHEN object_id IS NULL THEN 'получатель' END)
-FROM pairs WHERE subject_id IS NULL OR object_id IS NULL
+FROM pairs WHERE (subject_id IS NULL OR object_id IS NULL) AND id NOT IN (SELECT id FROM clinic_archive.pairs)
 UNION ALL
 SELECT 'Ответ', id, survey_date, NULL, NULL, subject, object, NULL,
        concat_ws(', ', CASE WHEN subject_id IS NULL THEN 'автор' END, CASE WHEN object_id IS NULL THEN 'получатель' END)
-FROM answers WHERE subject_id IS NULL OR object_id IS NULL
+FROM answers WHERE (subject_id IS NULL OR object_id IS NULL) AND id NOT IN (SELECT id FROM clinic_archive.answers)
 ORDER BY 3, 2;

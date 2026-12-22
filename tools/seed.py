@@ -39,8 +39,6 @@ async def seed(own_phone: bool):
                 full_name="Анна Соколова",
                 phone="70000000001",
                 speciality="Ассистент",
-                shifts_week=4,
-                shifts_month=14,
             )
             db.add(worker)
             await db.flush()

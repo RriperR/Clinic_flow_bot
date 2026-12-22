@@ -82,7 +82,7 @@ async def audit(as_of):
             (measured - expected).total(),
         )
         print("Replacements, given:", totals["replacement"], totals["given"])
-        active = [w for w in workers.values() if w.is_active]
+        active = [w for w in workers.values() if w.is_active and w.id in roster]
         for include_today in (False, True):
             stats = actual_reports(roster, [s for s in rows if include_today or s.date < as_of], as_of)
             different = set()

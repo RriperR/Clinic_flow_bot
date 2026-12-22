@@ -148,8 +148,6 @@ class StaffData(BaseModel):
 
 async def editable(db, actor, target, roles):
     rights = await require_manager(db, actor)
-    if target and target.legacy_placeholder:
-        raise HTTPException(404)
     if target and target.id == actor.id:
         raise HTTPException(403, "Нельзя менять собственную запись")
     if target and await is_admin(db, target):
@@ -168,7 +166,7 @@ async def directory(employee=manager_dependency):
         jobs.setdefault(a.worker_id, []).append(
             dict(id=a.id, role=a.role, speciality=a.speciality, alias=alias.label if alias else "")
         )
-    workers = await db.scalars(select(Worker).where(Worker.legacy_placeholder.is_(False)).order_by(Worker.full_name))
+    workers = await db.scalars(select(Worker).order_by(Worker.full_name))
     by_worker = {}
     for item in await db.execute(
         select(Appointment.worker_id, Appointment.role)

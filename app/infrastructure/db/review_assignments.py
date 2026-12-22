@@ -29,7 +29,6 @@ def pending_query(worker, today):
             Pair.date.between(today - timedelta(days=1), today),
             Pair.status.in_(("ready", "in_progress", "web")),
             Pair.object_id.is_not(None),
-            Pair.object_id.not_in(select(Worker.id).where(Worker.legacy_placeholder)),
             *(getattr(Survey, f"question{i}") != "" for i in range(1, 6)),
         )
     )
