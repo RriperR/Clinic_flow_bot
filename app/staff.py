@@ -81,11 +81,7 @@ async def assign_roles(worker_id: int, data: Assignment, employee=admin_dependen
 
 
 async def upcoming(db, worker, roles):
-    stmt = (
-        select(Shift)
-        .where(Shift.date >= date.today(), Shift.branch_id == MAIN_BRANCH)
-        .order_by(Shift.date, Shift.type.desc(), Shift.id)
-    )
+    stmt = select(Shift).where(Shift.date >= date.today()).order_by(Shift.date, Shift.type.desc(), Shift.id)
     if not set(roles).intersection((*ASSISTANT_POSITIONS, Position.DOCTOR)):
         stmt = stmt.where(Shift.assistant_id == worker.id).limit(10)
     result = []

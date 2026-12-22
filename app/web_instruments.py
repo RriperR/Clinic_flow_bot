@@ -59,7 +59,7 @@ async def inventory(employee=employee_dependency):
         source = cabinets.get(item.cabinet_id)
         if not item.is_active or not source or not source.is_active:
             continue
-        routes = sterilization
+        routes = {k:v for k,v in sterilization.items() if cabinets[k].branch_id == source.branch_id}
         if source.id in sterilization:
             last = last_moves.get(item.id)
             origin = cabinets.get(last.from_cabinet_id) if last and last.to_cabinet_id == source.id else None

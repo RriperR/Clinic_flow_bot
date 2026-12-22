@@ -11,7 +11,7 @@ from app.application.shifts.use_case import ShiftService
 from app.domain.workers.roles import MAIN_BRANCH, Position
 from app.infrastructure.db.audit import record
 from app.infrastructure.db.mappers import to_worker_entity
-from app.infrastructure.db.models import Shift, ShiftPlan
+from app.infrastructure.db.models import Cabinet, Shift, ShiftPlan
 from app.infrastructure.db.positions import roster
 from app.infrastructure.db.repositories import SqlAlchemyShiftRepository, SqlAlchemyWorkerRepository
 from app.infrastructure.db.sterilization import rooms
@@ -66,7 +66,7 @@ def choice_labels(choices):
 
 
 async def slots(db, day, slot, lock=False):
-    stmt = select(Shift).where(Shift.branch_id == MAIN_BRANCH, Shift.date == day, Shift.type == slot).order_by(Shift.id)
+    stmt = select(Shift).where(Shift.date == day, Shift.type == slot).order_by(Shift.id)
     return list(await db.scalars(stmt.with_for_update() if lock else stmt))
 
 
@@ -94,9 +94,11 @@ async def choose(db, worker, data, day, slot):
     # Lock the cabinet before reading occupancy, including when no shift exists yet.
     if sterile:
         cabinet_id, name = await locked_room(db, data.cabinet_id)
+    branch = (await db.get(Cabinet, cabinet_id)).branch_id if sterile else MAIN_BRANCH
     rows = await slots(db, day, slot, lock=True)
     if manual and any(r.assistant_id == worker.id for r in rows):
         raise HTTPException(409)
+    rows = [r for r in rows if r.branch_id == branch]
     if sterile:
         speciality = "Стерилизация"
         matches = [r for r in rows if r.cabinet_id == cabinet_id]
@@ -121,6 +123,7 @@ async def choose(db, worker, data, day, slot):
         row = min(free, key=lambda r: r.planned_id != worker.id)
     else:
         row = Shift(
+            branch_id=branch,
             date=day,
             type=slot,
             doctor_name=name,
@@ -177,7 +180,11 @@ async def options(employee=employee_dependency):
         return choice_labels(
             (
                 r.id,
-                cabinets.get(r.cabinet_id) or names.get(r.doctor_id) or r.doctor_name,
+                cabinets.get(r.cabinet_id)
+                or (
+                    (names.get(r.doctor_id) or r.doctor_name or "Врач")
+                    + (" · второй филиал" if r.branch_id and r.branch_id != MAIN_BRANCH else "")
+                ),
                 f"каб. {r.cabinet}" if r.cabinet else None,
                 r.speciality,
                 people[r.plan.doctor_position][2] if r.plan and r.plan.doctor_position in people else None,
@@ -196,7 +203,7 @@ async def options(employee=employee_dependency):
             for r in rows
             if r.assistant_id is None
             and r.doctor_id != worker.id
-            and (r.cabinet_id in cabinets if r.cabinet_id is not None else key(r.doctor_name) != "стерилизационная")
+            and (r.cabinet_id in cabinets or key(r.doctor_name) != "стерилизационная")
         ]
         labels = slot_labels(available)
         for row in available:
@@ -236,9 +243,9 @@ async def change(data: Selection, employee=employee_dependency):
         raise HTTPException(409)
     if data.action == "take":
         row = await db.get(Shift, data.target)
-        if not row or row.branch_id != MAIN_BRANCH or row.doctor_id == worker.id:
+        if not row or row.doctor_id == worker.id:
             raise HTTPException(409)
-        if row.cabinet_id is not None:
+        if row.cabinet_id is not None and row.cabinet_id in await rooms(db):
             cabinet_id, _ = await locked_room(db, row.cabinet_id)
             # Re-read after the lock. A concurrent signup may just have committed.
             db.expire(row)
@@ -269,9 +276,7 @@ async def change(data: Selection, employee=employee_dependency):
         ok = await choose(db, worker, data, day, slot)
     elif data.action == "delete":
         row = await db.scalar(
-            select(Shift)
-            .where(Shift.id == data.target, Shift.date == day, Shift.type == slot, Shift.branch_id == MAIN_BRANCH)
-            .with_for_update()
+            select(Shift).where(Shift.id == data.target, Shift.date == day, Shift.type == slot).with_for_update()
         )
         if not row:
             raise HTTPException(409)

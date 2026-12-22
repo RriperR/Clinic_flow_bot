@@ -2,15 +2,12 @@
 
 from sqlalchemy import select
 
-from app.domain.workers.roles import MAIN_BRANCH
 from app.infrastructure.db.models import Cabinet, SterilizationAlias, SterilizationRoom
 from app.text_utils import name_key
 
 
 async def rooms(db, *, active=True, lock=False):
-    stmt = (
-        select(Cabinet).join(SterilizationRoom).where(SterilizationRoom.branch_id == MAIN_BRANCH).order_by(Cabinet.id)
-    )
+    stmt = select(Cabinet).join(SterilizationRoom).order_by(Cabinet.id)
     if active:
         stmt = stmt.where(Cabinet.is_active.is_(True))
     if lock:

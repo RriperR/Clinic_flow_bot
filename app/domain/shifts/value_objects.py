@@ -25,6 +25,7 @@ class ShiftImportRow:
     doctor_position: int | None = None
     assistant_position: int | None = None
     cabinet_id: int | None = None
+    branch_id: int = 1
 
     @property
     def sterilization(self) -> bool:

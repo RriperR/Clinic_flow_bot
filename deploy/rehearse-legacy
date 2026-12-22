@@ -60,7 +60,8 @@ BEGIN
     EXECUTE format('SELECT EXISTS (
       (TABLE before_pwa.%1$I EXCEPT ALL SELECT %2$s FROM public.%1$I)
       UNION ALL
-      (SELECT %2$s FROM public.%1$I EXCEPT ALL TABLE before_pwa.%1$I))', t, cols) INTO changed;
+      (SELECT %2$s FROM public.%1$I %3$s EXCEPT ALL TABLE before_pwa.%1$I))', t, cols,
+      CASE WHEN t='cabinets' THEN 'WHERE id IN (SELECT id FROM before_pwa.cabinets)' ELSE '' END) INTO changed;
     IF changed THEN RAISE EXCEPTION 'Legacy data mismatch in %', t; END IF;
     RAISE NOTICE '%: % rows unchanged', t, n;
     total := total+n;
@@ -84,8 +85,28 @@ if [[ "${HISTORY_GAPS:-}" == 1 ]]; then
   printf 'Private unresolved history report: %s.csv\n' "$report"
 fi
 sql <<'SQL'
+DO $$ BEGIN
+ IF EXISTS (
+   SELECT FROM shifts s LEFT JOIN shift_sessions h ON h.id=s.session_id
+   WHERE s.date IS NOT NULL AND s.type IS NOT NULL AND
+     (h.id IS NULL OR (h.date,h.type,h.branch_id,h.cabinet_id,h.doctor_id)
+      IS DISTINCT FROM (s.date,s.type,s.branch_id,s.cabinet_id,s.legacy_doctor_id))
+ ) THEN RAISE EXCEPTION 'Invalid historical session'; END IF;
+ IF EXISTS (
+   SELECT FROM shifts s LEFT JOIN branches b ON s.branch_id=b.id WHERE
+     CASE WHEN nullif(trim(s.cabinet),'') IS NULL THEN s.branch_id IS NOT NULL
+          WHEN right(trim(s.cabinet),3)='(Г)' THEN b.name IS DISTINCT FROM 'Второй филиал'
+          ELSE s.branch_id IS DISTINCT FROM 1 END
+ ) THEN RAISE EXCEPTION 'Wrong historical branch'; END IF;
+ IF (SELECT count(DISTINCT cabinet_id) FROM cabinet_aliases WHERE key IN ('2.1','2.2')) <> 2
+    OR (SELECT count(DISTINCT cabinet_id) FROM sterilization_aliases WHERE key IN ('ст.1','ст.2')) <> 1
+    OR EXISTS (SELECT FROM shifts WHERE cabinet IN ('Ст.1','Ст.2','Ст(Г)') AND doctor_name='Стерилизационная'
+       GROUP BY date,type,branch_id HAVING count(DISTINCT session_id)<>1 OR count(cabinet_id)<>count(*))
+    THEN RAISE EXCEPTION 'Room mapping mismatch'; END IF;
+END $$;
+SELECT count(*) AS sessions FROM shift_sessions;
 SELECT version_num FROM alembic_version;
-SELECT count(*) AS missing_branch FROM shifts WHERE branch_id IS DISTINCT FROM 1;
+SELECT count(*) AS missing_branch FROM shifts WHERE branch_id IS NULL;
 SELECT count(*) AS historical_shifts_marked_for_import FROM shifts WHERE date < CURRENT_DATE AND from_schedule;
 SELECT count(*) AS active_workers, count(*) FILTER (WHERE phone IS NULL OR btrim(phone)='') AS missing_phone,
        count(*) FILTER (WHERE chat_id IS NULL OR btrim(chat_id)='') AS missing_chat

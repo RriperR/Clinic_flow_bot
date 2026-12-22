@@ -13,6 +13,7 @@ from app.infrastructure.db.models import (
     AdminUser,
     AuditEvent,
     Cabinet,
+    CabinetAlias,
     Instrument,
     InstrumentMove,
     Shift,
@@ -155,11 +156,15 @@ async def catalog(data: Edit, employee=admin_dependency):
         obj = await db.get(model, data.id, with_for_update=True) if data.id is not None else None
         if not obj:
             raise HTTPException(404)
+        if room and data.action == "delete" and (
+            await db.scalar(select(CabinetAlias.key).where(CabinetAlias.cabinet_id==obj.id).limit(1)) is not None
+            or await db.scalar(select(Shift.id).where(Shift.cabinet_id==obj.id).limit(1)) is not None
+        ):
+            raise HTTPException(409)
         if room and obj.id in sterile and data.action in {"rename", "delete"}:
             raise HTTPException(409)
         if (
             room
-            and obj.id in sterile
             and data.action == "archive"
             and (
                 await db.scalar(select(Shift.id).where(Shift.cabinet_id == obj.id, Shift.date >= date.today()).limit(1))

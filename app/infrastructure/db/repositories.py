@@ -462,10 +462,7 @@ class SqlAlchemyShiftRepository(ShiftRepository):
                 return 0
             # The current sheet may truncate at exactly 30 rows. Larger exports have lifted that cap.
             rows = await session.scalars(
-                select(ShiftModel)
-                .where(ShiftModel.date.in_(dates), ShiftModel.branch_id == MAIN_BRANCH)
-                .order_by(ShiftModel.id)
-                .with_for_update()
+                select(ShiftModel).where(ShiftModel.date.in_(dates)).order_by(ShiftModel.id).with_for_update()
             )
             pending = dict.fromkeys(row for row in records if future_slot(row.date, row.type, now))
             count = len(pending)
@@ -480,6 +477,7 @@ class SqlAlchemyShiftRepository(ShiftRepository):
                     speciality=shift.speciality or "",
                     cabinet=shift.cabinet or "",
                     cabinet_id=shift.cabinet_id,
+                    branch_id=shift.branch_id,
                     doctor_position=shift.plan.doctor_position if shift.plan else None,
                     assistant_position=shift.plan.assistant_position if shift.plan else None,
                 )
@@ -508,6 +506,7 @@ class SqlAlchemyShiftRepository(ShiftRepository):
                         speciality=row.speciality,
                         cabinet=row.cabinet,
                         cabinet_id=row.cabinet_id,
+                        branch_id=row.branch_id,
                         manual=False,
                         from_schedule=True,
                         plan=ShiftPlan(doctor_position=row.doctor_position, assistant_position=row.assistant_position)
@@ -769,14 +768,19 @@ class SqlAlchemyInstrumentMoveRepository(InstrumentMoveRepository):
             item = await session.get(InstrumentModel, move.instrument_id, with_for_update=True)
             if not item or not item.is_active or item.cabinet_id != move.from_cabinet_id:
                 return False
-            for key in (move.from_cabinet_id, move.to_cabinet_id):
-                cabinet = await session.get(CabinetModel, key)
+            branches = set()
+            for key in sorted((move.from_cabinet_id, move.to_cabinet_id)):
+                cabinet = await session.get(CabinetModel, key, with_for_update=True)
                 if not cabinet or not cabinet.is_active:
                     return False
+                branches.add(cabinet.branch_id)
+            if len(branches) != 1:
+                return False
             item.cabinet_id = move.to_cabinet_id
             row = from_instrument_move_entity(move)
             session.add(row)
             if photos:
+                row.worker_id = photos.worker_id
                 await session.flush()
                 session.add(
                     MovePhotos(

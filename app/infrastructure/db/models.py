@@ -3,10 +3,12 @@ import datetime as dt
 from sqlalchemy import (
     BigInteger,
     Boolean,
+    CheckConstraint,
     Date,
     DateTime,
     false,
     ForeignKey,
+    ForeignKeyConstraint,
     Index,
     Integer,
     JSON,
@@ -119,11 +121,26 @@ class Answer(Base):
     answer5: Mapped[str | None] = mapped_column(Text)
 
 
+class ShiftSession(Base):
+    __tablename__ = "shift_sessions"
+    id: Mapped[int] = mapped_column(BigInteger().with_variant(Integer, "sqlite"), primary_key=True)
+    date: Mapped[dt.date] = mapped_column(Date)
+    type: Mapped[str] = mapped_column(String(10))
+    branch_id: Mapped[int | None] = mapped_column(ForeignKey("branches.id"))
+    cabinet_id: Mapped[int | None] = mapped_column(BigInteger)
+    doctor_id: Mapped[int | None] = mapped_column(ForeignKey("workers.id"))
+    __table_args__ = (
+        ForeignKeyConstraint(["cabinet_id", "branch_id"], ["cabinets.id", "cabinets.branch_id"]),
+        UniqueConstraint("id", "date", "type", name="uq_session_time"),
+    )
+
+
 class Shift(Base):
-    branch_id: Mapped[int] = mapped_column(ForeignKey("branches.id"), default=1)
+    session_id: Mapped[int | None] = mapped_column(BigInteger)
+    branch_id: Mapped[int | None] = mapped_column(ForeignKey("branches.id"), default=1)
     plan: Mapped["ShiftPlan | None"] = relationship(lazy="selectin", cascade="all, delete-orphan")
     __tablename__ = "shifts"
-    cabinet_id: Mapped[int | None] = mapped_column(ForeignKey("sterilization_rooms.cabinet_id"))
+    cabinet_id: Mapped[int | None] = mapped_column(BigInteger)
     legacy_doctor_id: Mapped[int | None] = mapped_column(ForeignKey("workers.id"))
     legacy_planned_id: Mapped[int | None] = mapped_column(ForeignKey("workers.id"))
 
@@ -138,7 +155,7 @@ class Shift(Base):
         return self.legacy_planned_id
 
     id: Mapped[int] = mapped_column(BigInteger().with_variant(Integer, "sqlite"), primary_key=True, autoincrement=True)
-    assistant_id: Mapped[int | None] = mapped_column(BigInteger)
+    assistant_id: Mapped[int | None] = mapped_column(ForeignKey("workers.id"))
     doctor_name: Mapped[str | None] = mapped_column(Text)
     date: Mapped[dt.date | None] = mapped_column(Date)
     type: Mapped[str | None] = mapped_column(String(10))
@@ -154,11 +171,24 @@ class Shift(Base):
     # поэтому свободные смены (assistant_id IS NULL) индекс не ограничивает.
     __table_args__ = (
         UniqueConstraint("assistant_id", "date", "type", name="uq_shift_assistant_slot"),
+        ForeignKeyConstraint(
+            ["cabinet_id", "branch_id"], ["cabinets.id", "cabinets.branch_id"], name="fk_shift_room_branch"
+        ),
+        CheckConstraint("cabinet_id IS NULL OR branch_id IS NOT NULL", name="ck_room_branch"),
+        Index("ix_shift_session", "session_id"),
+        ForeignKeyConstraint(
+            ["session_id", "date", "type"],
+            ["shift_sessions.id", "shift_sessions.date", "shift_sessions.type"],
+            name="fk_assignment_time",
+        ),
+        Index("ix_shift_date_slot", "date", "type"),
         Index("ix_shift_room_slot", "cabinet_id", "date", "type"),
     )
 
 
 class Cabinet(Base):
+    __table_args__ = (UniqueConstraint("id", "branch_id", name="uq_cabinet_branch"),)
+    branch_id: Mapped[int] = mapped_column(ForeignKey("branches.id"), default=1, server_default="1")
     __tablename__ = "cabinets"
     id: Mapped[int] = mapped_column(BigInteger().with_variant(Integer, "sqlite"), primary_key=True, autoincrement=True)
     name: Mapped[str | None] = mapped_column(Text)
@@ -168,7 +198,12 @@ class Cabinet(Base):
 class SterilizationRoom(Base):
     __tablename__ = "sterilization_rooms"
     cabinet_id: Mapped[int] = mapped_column(ForeignKey("cabinets.id"), primary_key=True)
-    branch_id: Mapped[int] = mapped_column(ForeignKey("branches.id"), default=1)
+
+
+class CabinetAlias(Base):
+    __tablename__ = "cabinet_aliases"
+    key: Mapped[str] = mapped_column(Text, primary_key=True)
+    cabinet_id: Mapped[int] = mapped_column(ForeignKey("cabinets.id"))
 
 
 class SterilizationAlias(Base):
@@ -182,16 +217,17 @@ class Instrument(Base):
     __tablename__ = "instruments"
     id: Mapped[int] = mapped_column(BigInteger().with_variant(Integer, "sqlite"), primary_key=True, autoincrement=True)
     name: Mapped[str | None] = mapped_column(Text)
-    cabinet_id: Mapped[int | None] = mapped_column(BigInteger)
+    cabinet_id: Mapped[int | None] = mapped_column(ForeignKey("cabinets.id"))
     is_active: Mapped[bool | None] = mapped_column(Boolean, default=True)
 
 
 class InstrumentMove(Base):
+    worker_id: Mapped[int | None] = mapped_column(ForeignKey("workers.id"))
     __tablename__ = "instrument_moves"
     id: Mapped[int] = mapped_column(BigInteger().with_variant(Integer, "sqlite"), primary_key=True, autoincrement=True)
-    instrument_id: Mapped[int | None] = mapped_column(BigInteger)
-    from_cabinet_id: Mapped[int | None] = mapped_column(BigInteger)
-    to_cabinet_id: Mapped[int | None] = mapped_column(BigInteger)
+    instrument_id: Mapped[int | None] = mapped_column(ForeignKey("instruments.id"))
+    from_cabinet_id: Mapped[int | None] = mapped_column(ForeignKey("cabinets.id"))
+    to_cabinet_id: Mapped[int | None] = mapped_column(ForeignKey("cabinets.id"))
     before_photo_id: Mapped[str | None] = mapped_column(String(255))
     after_photo_id: Mapped[str | None] = mapped_column(String(255))
     moved_by_chat_id: Mapped[str | None] = mapped_column(String(31))
@@ -209,7 +245,7 @@ class KnowledgeSection(Base):
 class KnowledgeManipulation(Base):
     __tablename__ = "knowledge_manipulations"
     id: Mapped[int] = mapped_column(BigInteger().with_variant(Integer, "sqlite"), primary_key=True, autoincrement=True)
-    section_id: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    section_id: Mapped[int] = mapped_column(ForeignKey("knowledge_sections.id"))
     title: Mapped[str] = mapped_column(Text, nullable=False)
     position: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
@@ -218,7 +254,7 @@ class KnowledgeManipulation(Base):
 class KnowledgeItem(Base):
     __tablename__ = "knowledge_items"
     id: Mapped[int] = mapped_column(BigInteger().with_variant(Integer, "sqlite"), primary_key=True, autoincrement=True)
-    manipulation_id: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    manipulation_id: Mapped[int] = mapped_column(ForeignKey("knowledge_manipulations.id"))
     title: Mapped[str | None] = mapped_column(Text)
     item_number: Mapped[str | None] = mapped_column(Text)
     text: Mapped[str | None] = mapped_column(Text)

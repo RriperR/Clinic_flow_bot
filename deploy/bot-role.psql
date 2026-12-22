@@ -13,14 +13,14 @@ BEGIN
 END $$;
 GRANT CONNECT ON DATABASE :"DBNAME" TO clinic_bot;
 GRANT USAGE ON SCHEMA public TO clinic_bot;
-GRANT SELECT ON sterilization_rooms, sterilization_aliases, alembic_version, workers, worker_roles, branches, appointments, sheet_aliases,
+GRANT SELECT ON cabinet_aliases, sterilization_rooms, sterilization_aliases, alembic_version, workers, worker_roles, branches, appointments, sheet_aliases,
     knowledge_sections, knowledge_manipulations, knowledge_items TO clinic_bot;
 GRANT UPDATE(chat_id, file_id) ON workers TO clinic_bot;
 -- revoke_worker_login runs with the caller's permissions when chat_id changes.
 GRANT SELECT(id, worker_id) ON accounts TO clinic_bot;
 GRANT SELECT(worker_id), DELETE ON login_codes TO clinic_bot;
 GRANT SELECT(provider, account_id), DELETE ON login_identities TO clinic_bot;
-GRANT SELECT, INSERT, UPDATE, DELETE ON admins, shifts, shift_plans, schedule_issues,
+GRANT SELECT, INSERT, UPDATE, DELETE ON admins, shift_sessions, shifts, shift_plans, schedule_issues,
     pairs, surveys, cabinets, instruments TO clinic_bot;
 GRANT SELECT, INSERT ON answers, instrument_moves TO clinic_bot;
 GRANT INSERT, SELECT(id) ON audit_events TO clinic_bot;
@@ -29,7 +29,7 @@ DECLARE
     tab text;
     seq regclass;
 BEGIN
-    FOREACH tab IN ARRAY ARRAY['admins','shifts','schedule_issues','pairs','surveys','cabinets',
+    FOREACH tab IN ARRAY ARRAY['admins','shift_sessions','shifts','schedule_issues','pairs','surveys','cabinets',
                                'instruments','answers','instrument_moves','audit_events'] LOOP
         seq := pg_get_serial_sequence('public.' || tab, 'id');
         IF seq IS NOT NULL THEN

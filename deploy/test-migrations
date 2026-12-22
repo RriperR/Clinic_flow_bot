@@ -87,7 +87,7 @@ from app.web_shifts import Selection, choose
 async def check():
     async with async_session.begin() as db:
         db.add_all([Worker(id=i, full_name=f"Assistant {i}") for i in (1, 2)])
-        room, = await rooms(db)
+        room = next(iter(await rooms(db)))
     day = date.today()
     gate = asyncio.Barrier(2)
 

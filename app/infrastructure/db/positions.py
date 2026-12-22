@@ -5,7 +5,7 @@ from sqlalchemy import delete, select, text
 
 from app.domain.shifts.value_objects import future_slot
 from app.domain.workers.roles import MAIN_BRANCH, Position
-from app.infrastructure.db.models import Appointment, ScheduleIssue, SheetAlias, Worker
+from app.infrastructure.db.models import Appointment, Cabinet, CabinetAlias, ScheduleIssue, SheetAlias, Worker
 from app.infrastructure.db.sterilization import schedule_rooms
 from app.text_utils import name_key as key
 
@@ -107,14 +107,29 @@ async def resolve_schedule(db, records, now):
     resolved = []
     rejected = set()
     room_ids = await schedule_rooms(db) if any(r.sterilization for r in eligible) else {}
+    branches = dict((await db.execute(select(Cabinet.id, Cabinet.branch_id).where(Cabinet.is_active.is_(True)))).all())
+    ordinary = {a.key: a.cabinet_id for a in await db.scalars(select(CabinetAlias))}
     for r in eligible:
+        if not r.sterilization and r.cabinet and ordinary:
+            cabinet_id = ordinary.get(key(r.cabinet))
+            if cabinet_id not in branches:
+                rejected.add(r.date)
+                db.add(ScheduleIssue(day=r.date, message=f"Кабинет · {r.cabinet}"))
+                continue
+            r = replace(r, cabinet_id=cabinet_id, branch_id=branches[cabinet_id])
         if r.sterilization:
             cabinet_id = room_ids.get(key(r.cabinet))
             if cabinet_id is None:
                 rejected.add(r.date)
                 db.add(ScheduleIssue(day=r.date, message=f"Стерилизационная · {r.cabinet or 'нет кабинета'}"))
                 continue
-            r = replace(r, cabinet_id=cabinet_id, doctor_name="Стерилизационная", speciality="Стерилизация")
+            r = replace(
+                r,
+                cabinet_id=cabinet_id,
+                branch_id=branches[cabinet_id],
+                doctor_name="Стерилизационная",
+                speciality="Стерилизация",
+            )
         if r.doctor_alias is None:
             resolved.append(r)
             continue
