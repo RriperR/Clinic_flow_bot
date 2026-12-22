@@ -28,12 +28,6 @@ def create_admin_router(admin: AdminSyncService, access: AdminAccessService) -> 
         created = await admin.sync_pairs()
         await msg.edit_text(f"Пары на сегодня обновлены. Добавлено: {created}")
 
-    @router.message(Command("upd_surveys"))
-    async def update_surveys(message: Message):
-        msg = await message.answer("Обновляем опросники...")
-        created = await admin.sync_surveys()
-        await msg.edit_text(f"Опросники перезагружены. Добавлено: {created}")
-
     @router.message(Command("upd_shifts"))
     async def update_shifts(message: Message):
         msg = await message.answer("Обновляем смены...")

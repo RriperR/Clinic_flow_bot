@@ -10,6 +10,8 @@ const actions: Record<string, string> = {
   'staff.deactivate': 'Деактивация сотрудника',
   'admin.grant': 'Назначение администратора',
   'admin.revoke': 'Снятие прав администратора',
+  'shift.signup': 'Запись на смену',
+  'shift.cancel': 'Отмена записи',
   'shift.create': 'Создание смены',
   'shift.delete': 'Удаление смены',
   'section.create': 'Создание раздела',

@@ -23,7 +23,7 @@ def questions(survey):
 def pending_query(worker, today):
     return (
         select(Pair, Survey)
-        .join(Survey, Pair.survey == Survey.speciality)
+        .join(Survey, (Pair.survey_id == Survey.id) | (Pair.survey_id.is_(None) & (Pair.survey == Survey.speciality)))
         .where(
             Pair.subject_id == worker.id,
             Pair.date.between(today - timedelta(days=1), today),
@@ -114,6 +114,7 @@ def create_pairs(db, pairs, surveys):
                     object=pair[kind],
                     date=pair["day"],
                     survey=survey.speciality,
+                    survey_id=survey.id,
                     status="web",
                     weekday=pair["day"].strftime("%A"),
                 )

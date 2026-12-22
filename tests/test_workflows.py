@@ -92,6 +92,7 @@ async def test_review(client):
     assert (await client.post("feedback/1", json=body)).status_code == 409
     async with repositories.async_session() as db:
         (answer,) = list(await db.scalars(select(Answer)))
+        assert answer.pair_id == 1
         assert (answer.answer1, answer.answer5, answer.object) == ("5", "г", "Б")
 
 

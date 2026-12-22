@@ -3,7 +3,7 @@ from datetime import date, datetime, timedelta
 
 from app.application.admin.ports import AdminSyncGateway
 from app.application.knowledge_base.use_case import KnowledgeBaseService
-from app.domain.entities import Pair, Survey
+from app.domain.entities import Pair
 from app.domain.repositories import (
     PairRepository,
     ShiftRepository,
@@ -115,38 +115,6 @@ class AdminSyncService:
             self._log_job_event("sync_pairs", "error", f"{type(exc).__name__}: {exc}")
             raise
 
-    async def sync_surveys(self) -> int:
-        self._log_job_event("sync_surveys", "start")
-        try:
-            rows = self.gateway.read_surveys()
-            await self.surveys.clear_all()
-            created = 0
-            for row in rows:
-                id_value = row[0].strip() if row else ""
-                if not id_value.isdigit() or len(row) < 12 or row[1].strip().startswith("PWA · "):
-                    continue
-                survey = Survey(
-                    id=int(id_value),
-                    speciality=row[1].strip(),
-                    question1=row[2].strip(),
-                    question1_type=row[3].strip(),
-                    question2=row[4].strip(),
-                    question2_type=row[5].strip(),
-                    question3=row[6].strip(),
-                    question3_type=row[7].strip(),
-                    question4=row[8].strip(),
-                    question4_type=row[9].strip(),
-                    question5=row[10].strip(),
-                    question5_type=row[11].strip(),
-                )
-                await self.surveys.add(survey)
-                created += 1
-            self._log_job_event("sync_surveys", "ok", f"new={created}")
-            return created
-        except Exception as exc:
-            self._log_job_event("sync_surveys", "error", f"{type(exc).__name__}: {exc}")
-            raise
-
     async def sync_shifts(self) -> int:
         self._log_job_event("sync_shifts", "start")
         try:
@@ -164,7 +132,6 @@ class AdminSyncService:
 
     async def sync_all(self) -> None:
         await self.sync_pairs()
-        # await self.sync_surveys()
         await self.sync_shifts()
 
     async def export_shifts(self, target_date: date | None = None) -> None:

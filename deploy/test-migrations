@@ -108,6 +108,8 @@ async def check():
     assert sorted(results) == [200, 412], results
     assert await signup(results.index(412) + 1, True) == 200
     async with async_session() as db:
+        sessions=set(await db.scalars(select(Shift.session_id).where(Shift.cabinet_id == room)))
+        assert len(sessions)==1 and None not in sessions
         assert set(await db.scalars(select(Shift.assistant_id).where(Shift.cabinet_id == room))) == {1, 2}
     print("Concurrent room signup and confirmation passed")
 

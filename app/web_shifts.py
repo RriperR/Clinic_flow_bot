@@ -138,7 +138,10 @@ async def choose(db, worker, data, day, slot):
         row.assistant_id = worker.id
         row.assistant_name = worker.full_name
     try:
-        if not manual:
+        if manual:
+            await db.flush()
+            record(db, worker.id, "shift.signup", row.id, manual=bool(row.manual))
+        else:
             await db.flush()
             record(
                 db,
@@ -259,6 +262,7 @@ async def change(data: Selection, employee=employee_dependency):
             ):
                 raise HTTPException(409)
             check_occupancy(matches, data)
+            record(db, worker.id, "shift.signup", selected.id, manual=False)
             selected.assistant_id, selected.assistant_name = worker.id, worker.full_name
             try:
                 await db.commit()
@@ -292,6 +296,7 @@ async def change(data: Selection, employee=employee_dependency):
         )
         ok = row is not None
         if row:
+            record(db, worker.id, "shift.cancel", row.id)
             if row.manual:
                 await db.delete(row)
             else:

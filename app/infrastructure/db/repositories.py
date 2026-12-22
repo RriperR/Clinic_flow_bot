@@ -12,7 +12,6 @@ from app.domain.entities import (
     Cabinet as CabinetEntity,
     Instrument as InstrumentEntity,
     InstrumentMove as InstrumentMoveEntity,
-    KnowledgeItem as KnowledgeItemEntity,
     KnowledgeManipulation as KnowledgeManipulationEntity,
     KnowledgeSection as KnowledgeSectionEntity,
     Pair as PairEntity,
@@ -35,16 +34,13 @@ from app.domain.repositories import (
 )
 from app.domain.shifts.value_objects import future_slot, ShiftImportRow
 from app.domain.workers.roles import MAIN_BRANCH
-from app.infrastructure.db.audit import record_telegram
+from app.infrastructure.db.audit import record, record_telegram, telegram_actor
 from app.infrastructure.db.mappers import (
     from_admin_entity,
     from_answer_entity,
     from_cabinet_entity,
     from_instrument_entity,
     from_instrument_move_entity,
-    from_knowledge_item_entity,
-    from_knowledge_manipulation_entity,
-    from_knowledge_section_entity,
     from_pair_entity,
     from_survey_entity,
     from_worker_entity,
@@ -420,7 +416,13 @@ class SqlAlchemyPairRepository(PairRepository):
             )
             if await session.scalar(exists) is not None:
                 return False
-            session.add(from_pair_entity(pair))
+            row = from_pair_entity(pair)
+            candidates = list(
+                await session.scalars(select(SurveyModel.id).where(SurveyModel.speciality == pair.survey))
+            )
+            if len(candidates) == 1:
+                row.survey_id = candidates[0]
+            session.add(row)
             return True
 
     async def clear_all(self) -> None:
@@ -448,7 +450,9 @@ class SqlAlchemyAnswerRepository(AnswerRepository):
             )
             if not result.rowcount:
                 return False
-            session.add(from_answer_entity(answer))
+            row = from_answer_entity(answer)
+            row.pair_id = pair_id
+            session.add(row)
             return True
 
     async def list_all(self):
@@ -571,6 +575,9 @@ class SqlAlchemyShiftRepository(ShiftRepository):
                 ShiftModel.date == date,
                 ShiftModel.type == shift_type,
             )
+            current = await session.scalar(select(ShiftModel.id).where(*criteria).with_for_update())
+            if current is not None:
+                record(session, assistant_id, "shift.cancel", current, source="telegram")
             await session.execute(delete(ShiftModel).where(*criteria, ShiftModel.manual.is_(True)))
             await session.execute(update(ShiftModel).where(*criteria).values(assistant_id=None, assistant_name=None))
             if owns:
@@ -589,6 +596,15 @@ class SqlAlchemyShiftRepository(ShiftRepository):
             )
             try:
                 result = await session.execute(stmt)
+                if result.rowcount:
+                    record(
+                        session,
+                        assistant_id,
+                        "shift.signup",
+                        shift_id,
+                        source="telegram" if telegram_actor.get() else "web",
+                        manual=False,
+                    )
                 if owns:
                     await session.commit()
                 else:
@@ -619,6 +635,8 @@ class SqlAlchemyShiftRepository(ShiftRepository):
             )
             session.add(shift)
             try:
+                await session.flush()
+                record(session, assistant_id, "shift.signup", shift.id, source="telegram", manual=True)
                 if owns:
                     await session.commit()
                 else:
@@ -851,35 +869,6 @@ class SqlAlchemyInstrumentMoveRepository(InstrumentMoveRepository):
 
 
 class SqlAlchemyKnowledgeBaseRepository(KnowledgeBaseRepository):
-    async def replace_all(
-        self,
-        sections: list[
-            tuple[
-                KnowledgeSectionEntity,
-                list[tuple[KnowledgeManipulationEntity, list[KnowledgeItemEntity]]],
-            ]
-        ],
-    ) -> None:
-        async with async_session() as session, session.begin():
-            await session.execute(delete(KnowledgeItemModel))
-            await session.execute(delete(KnowledgeManipulationModel))
-            await session.execute(delete(KnowledgeSectionModel))
-
-            for section_entity, manipulations in sections:
-                section = from_knowledge_section_entity(section_entity)
-                session.add(section)
-                await session.flush()
-
-                for manipulation_entity, items in manipulations:
-                    manipulation_entity.section_id = section.id
-                    manipulation = from_knowledge_manipulation_entity(manipulation_entity)
-                    session.add(manipulation)
-                    await session.flush()
-
-                    for item_entity in items:
-                        item_entity.manipulation_id = manipulation.id
-                        session.add(from_knowledge_item_entity(item_entity))
-
     async def list_sections(self):
         async with async_session() as session:
             result = await session.execute(

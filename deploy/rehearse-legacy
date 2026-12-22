@@ -105,6 +105,13 @@ DO $$ BEGIN
     THEN RAISE EXCEPTION 'Room mapping mismatch'; END IF;
 END $$;
 SELECT count(*) AS sessions FROM shift_sessions;
+SELECT count(*) AS answers, count(pair_id) AS matched, count(*)-count(pair_id) AS unresolved FROM answers;
+DO $$ BEGIN
+ IF EXISTS (SELECT FROM answers a JOIN pairs p ON p.id=a.pair_id
+    WHERE (a.subject_id,a.object_id,a.survey_date,a.survey) IS DISTINCT FROM
+          (p.subject_id,p.object_id,p.date,p.survey) OR p.status IS DISTINCT FROM 'done')
+    THEN RAISE EXCEPTION 'Invalid feedback link'; END IF;
+END $$;
 SELECT version_num FROM alembic_version;
 SELECT count(*) AS missing_branch FROM shifts WHERE branch_id IS NULL;
 SELECT count(*) AS historical_shifts_marked_for_import FROM shifts WHERE date < CURRENT_DATE AND from_schedule;

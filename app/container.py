@@ -60,7 +60,6 @@ class Container:
         self.registration = RegistrationService(self.worker_repo)
         self.knowledge_base = KnowledgeBaseService(
             self.knowledge_base_repo,
-            self.sheets_gateway,
         )
         self.survey_flow = SurveyFlowService(
             self.worker_repo,

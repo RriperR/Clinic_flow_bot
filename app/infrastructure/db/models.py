@@ -71,6 +71,7 @@ class Worker(Base):
 
 
 class Pair(Base):
+    survey_id: Mapped[int | None] = mapped_column(ForeignKey("surveys.id"))
     __tablename__ = "pairs"
     __table_args__ = (Index("ix_pairs_subject_id", "subject_id"),)
     id: Mapped[int] = mapped_column(BigInteger().with_variant(Integer, "sqlite"), primary_key=True, autoincrement=True)
@@ -101,6 +102,7 @@ class Survey(Base):
 
 
 class Answer(Base):
+    pair_id: Mapped[int | None] = mapped_column(ForeignKey("pairs.id"), unique=True)
     __tablename__ = "answers"
     __table_args__ = (Index("ix_answers_object_id", "object_id"),)
     id: Mapped[int] = mapped_column(BigInteger().with_variant(Integer, "sqlite"), primary_key=True, autoincrement=True)
