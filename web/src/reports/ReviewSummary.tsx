@@ -40,8 +40,8 @@ export function ReviewSummary({ worker }: { worker?: number }) {
     >
       <summary>{worker === undefined ? 'Как меня оценивают коллеги' : 'Оценки коллег'} ▾</summary>
       <p>
-        Обновление 8-го числа за предыдущий месяц. Ответы на вопрос видны, только если за месяц ответили хотя
-        бы три разных коллеги.
+        Сводка обновляется 8-го числа. По каждому вопросу копим ответы до тех пор, пока не ответят три разных
+        коллеги. Все накопленные оценки учитываем вместе в том месяце, когда набралось три автора.
       </p>
       {failed ? (
         <button className="link" onClick={() => void load()}>
@@ -65,7 +65,7 @@ export function ReviewSummary({ worker }: { worker?: number }) {
                 </p>
               </article>
             ))}
-            {data.comments.length > 0 && <h3>Отзывы за {data.period}</h3>}
+            {data.comments.length > 0 && <h3>Отзывы из последней сводки</h3>}
             {data.comments.map((r, i) => (
               <article key={i}>
                 <strong>{r.question}</strong>

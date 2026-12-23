@@ -642,3 +642,39 @@ async def test_branch_labels_for_signup(client, monkeypatch):
     data = (await client.get("shifts")).json()
     assert {row["label"] for row in data["free"]} == {"Врач · Шамиля", "Врач · Гамидова"}
     assert data["rooms"][0]["name"] == "Стерилизационная (Шамиля)"
+
+
+def test_feedback_accumulates_separate_question_batches_across_months():
+    from app.web_feedback import published_summary
+
+    surveys = {"Врач": Survey(speciality="Врач", question1_type="int", question1="Балл", question2="Текст")}
+
+    def answer(author, day, score, comment=None):
+        return Answer(
+            subject_id=author, survey="Врач", survey_date=date.fromisoformat(day), answer1=score, answer2=comment
+        )
+
+    entries = [
+        answer(1, "2026-03-01", "5", "А"),
+        answer(2, "2026-12-10", "4", "Б"),
+        answer(1, "2026-12-11", "3"),
+        answer(None, "2026-12-12", "1", "Без автора"),
+        answer(3, "2027-01-03", "4"),
+        answer(4, "2027-01-31", "4"),
+        answer(3, "2027-02-01", "1", "В"),
+    ]
+
+    def report(day):
+        return published_summary(reversed(entries), surveys, date.fromisoformat(day))
+
+    assert not report("2027-02-07")["ratings"]
+    first = report("2027-02-08")
+    assert not first["comments"]
+    (rating,) = first["ratings"]
+    assert rating["month"] == rating["half"] == rating["total"] == 4
+    assert rating["count"] == 5
+    later = report("2027-03-08")
+    assert [c["value"] for c in later["comments"]] == ["А", "Б", "В"]
+    assert later["ratings"][0]["month"] is None
+    assert later["ratings"][0]["total"] == 4
+    assert report("2027-08-08")["ratings"][0]["half"] is None
