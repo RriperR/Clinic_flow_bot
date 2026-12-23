@@ -101,7 +101,7 @@ async def upcoming(db, worker, roles):
             id=shift.id,
             doctor=cabinets.get(shift.cabinet_id) or names.get(shift.doctor_id) or shift.doctor_name,
             speciality=shift.speciality,
-            room=shift.cabinet,
+            room=shift.room_label,
             day=shift.date,
             type=shift.type,
         )

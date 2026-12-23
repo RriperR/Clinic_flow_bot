@@ -585,3 +585,39 @@ async def test_phone_only_admin_and_distinct_active_roles(client):
         other.chat_id = "99"
         assert await is_admin(db, other)
     assert (await client.post("admin/rights/8?grant=false")).status_code == 200
+
+
+@pytest.mark.parametrize("same_doctor", [True, False])
+async def test_two_chairs_in_one_cabinet(client, monkeypatch, same_doctor):
+    from app import web_shifts
+    from app.infrastructure.db.models import Shift
+
+    day = date.today()
+    monkeypatch.setattr(web_shifts.service, "guess_shift_type_from_now", lambda: ("morning", day))
+    async with repositories.async_session.begin() as db:
+        (await db.get(Cabinet, 1)).name = "Кабинет 2"
+        db.add(Appointment(worker_id=1, branch_id=1, role="assistant"))
+        for chair, doctor in [(1, 3), (2, 3 if same_doctor else 4)]:
+            db.add(
+                Shift(
+                    id=chair,
+                    cabinet_id=1,
+                    chair_no=chair,
+                    date=day,
+                    type="morning",
+                    legacy_doctor_id=doctor,
+                    doctor_name="Врач",
+                    assistant_id=9 if chair == 1 else None,
+                )
+            )
+    (offer,) = (await client.get("shifts")).json()["free"]
+    assert "каб. 2 · кресло 2" in offer["label"]
+    body = dict(day=day.isoformat(), slot="morning", target=2, action="take")
+    if same_doctor:
+        assert (await client.post("shifts", json=body)).status_code == 412
+        body["extra_confirmed"] = True
+    assert (await client.post("shifts", json=body)).status_code == 200
+    assert (await client.post("shifts", json={**body, "action": "cancel"})).status_code == 200
+    async with repositories.async_session() as db:
+        assert (await db.get(Shift, 1)).assistant_id == 9
+        assert (await db.get(Shift, 2)).assistant_id is None

@@ -124,6 +124,8 @@ async def choose(db, worker, data, day, slot):
         matches.extend(r for r in rows if not r.plan and r.doctor_id == doctor.id)
     if manual and not sterile and len({r.cabinet_id for r in matches}) > 1:
         raise HTTPException(409, "Выберите нужный кабинет в расписании")
+    if manual and not data.extra_confirmed and any(r.chair_no and r.assistant_id is not None for r in matches):
+        raise HTTPException(412, "У этого врача уже есть ассистент")
     if matches and not manual and not sterile:
         raise HTTPException(409)
     free = [r for r in matches if r.assistant_id is None]
@@ -142,7 +144,7 @@ async def choose(db, worker, data, day, slot):
             type=slot,
             doctor_name=name,
             cabinet_id=cabinet_id if sterile else (shared.cabinet_id if shared else None),
-            cabinet=name if sterile else (shared.cabinet if shared else None),
+            cabinet=name if sterile else (shared.cabinet if shared and not shared.chair_no else None),
             speciality=speciality,
             manual=manual,
             plan=None if sterile else ShiftPlan(doctor_position=data.position_id),
@@ -201,6 +203,7 @@ async def options(employee=employee_dependency):
                 cabinets.get(r.cabinet_id)
                 or (
                     (names.get(r.doctor_id) or r.doctor_name or "Врач")
+                    + (f" · каб. {r.room_label}" if r.chair_no else "")
                     + (" · " + branches[r.branch_id] if r.branch_id in branches and r.branch_id != MAIN_BRANCH else "")
                 ),
                 f"каб. {r.cabinet}" if r.cabinet else None,
@@ -232,11 +235,7 @@ async def options(employee=employee_dependency):
     return {
         **result,
         "branches": [dict(id=i, name=n) for i, n in branches.items()],
-        "current": dict(
-            id=current.id, name=cabinets.get(current.cabinet_id) or names.get(current.doctor_id) or current.doctor_name
-        )
-        if current
-        else None,
+        "current": dict(id=current.id, name=slot_labels([current])[current.id]) if current else None,
         "free": sorted(free, key=lambda f: not f["label"].startswith("⭐")),
         "rooms": [dict(id=i, name=name) for i, name in cabinets.items()],
         "doctors": [dict(id=i, name=name) for i, name in manual.items()],
@@ -264,8 +263,14 @@ async def change(data: Selection, employee=employee_dependency):
         row = await db.get(Shift, data.target)
         if not row or row.doctor_id == worker.id:
             raise HTTPException(409)
-        if row.cabinet_id is not None and row.cabinet_id in await rooms(db):
-            cabinet_id, _ = await locked_room(db, row.cabinet_id)
+        if row.cabinet_id is not None and (row.chair_no or row.cabinet_id in await rooms(db)):
+            cabinet_id = row.cabinet_id
+            if row.chair_no:
+                room = await db.get(Cabinet, cabinet_id, with_for_update=True)
+                if not room or not room.is_active:
+                    raise HTTPException(409)
+            else:
+                await locked_room(db, cabinet_id)
             # Re-read after the lock. A concurrent signup may just have committed.
             db.expire(row)
             candidates = await slots(db, day, slot, lock=True)
@@ -273,11 +278,19 @@ async def change(data: Selection, employee=employee_dependency):
             selected = next((r for r in matches if r.id == data.target), None)
             if (
                 not selected
+                or selected.doctor_id == worker.id
                 or selected.assistant_id is not None
                 or any(r.assistant_id == worker.id for r in candidates)
             ):
                 raise HTTPException(409)
-            check_occupancy(matches, data)
+            if selected.chair_no:
+                if not data.extra_confirmed and any(
+                    r.doctor_id == selected.doctor_id and r.doctor_id is not None and r.assistant_id is not None
+                    for r in matches
+                ):
+                    raise HTTPException(412, "У этого врача уже есть ассистент")
+            else:
+                check_occupancy(matches, data)
             record(db, worker.id, "shift.signup", selected.id, manual=False)
             selected.assistant_id, selected.assistant_name = worker.id, worker.full_name
             try:

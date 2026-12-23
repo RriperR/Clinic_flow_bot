@@ -51,10 +51,7 @@ export function ActiveShift({ refresh }: { refresh: () => Promise<unknown> }) {
       } catch (e) {
         if (!(e instanceof ApiError) || e.status !== 412 || (action !== 'manual' && action !== 'take'))
           throw e
-        const warning =
-          target === 'sterilization' || action === 'take'
-            ? 'В эту стерилизационную на ту же смену уже записался другой ассистент. Записаться вместе?'
-            : 'У этого врача уже есть ассистент. Создать дополнительную смену?'
+        const warning = 'На эту смену уже записался другой ассистент. Записаться вместе?'
         if (!confirm(warning)) return
         await api.changeSlot({ ...selection, extra_confirmed: true })
       }

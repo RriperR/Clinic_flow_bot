@@ -32,7 +32,7 @@ async def report_details(db, worker_id, start, end):
             day=row.date,
             type=row.type,
             doctor=cabinets.get(row.cabinet_id) or workers.get(row.doctor_id) or row.doctor_name,
-            room=row.cabinet,
+            room=row.room_label,
             doctor_id=row.doctor_id,
             speciality=row.speciality,
             planned=workers.get(row.planned_id) or row.scheduled_assistant_name,
