@@ -1,8 +1,13 @@
 import { useState } from 'react'
 import { request } from '../api'
 
-type Ratings = {
+type CommentBatch = {
   period: string
+  comments: { title: string; question: string; value: string }[]
+}
+
+type Ratings = CommentBatch & {
+  history: CommentBatch[]
   ratings: {
     title: string
     question: string
@@ -11,7 +16,33 @@ type Ratings = {
     total: number
     count: number
   }[]
-  comments: { title: string; question: string; value: string }[]
+}
+
+function CommentHistory({ data }: { data: Ratings }) {
+  const [period, setPeriod] = useState('')
+  const batches = data.comments.length ? [data, ...data.history] : data.history
+  const selected = batches.find(batch => batch.period === period) ?? batches[0]
+  if (!selected) return null
+  return (
+    <>
+      <h3>Комментарии коллег</h3>
+      <label>
+        Месяц сводки
+        <select value={selected.period} onChange={e => setPeriod(e.target.value)}>
+          {batches.map(batch => (
+            <option key={batch.period}>{batch.period}</option>
+          ))}
+        </select>
+      </label>
+      {selected.comments.map((r, i) => (
+        <article key={i}>
+          <small>{r.title}</small>
+          <strong>{r.question}</strong>
+          <p>{r.value}</p>
+        </article>
+      ))}
+    </>
+  )
 }
 
 export function ReviewSummary({ worker }: { worker?: number }) {
@@ -52,7 +83,9 @@ export function ReviewSummary({ worker }: { worker?: number }) {
       ) : (
         data && (
           <>
-            {!data.ratings.length && !data.comments.length && <p>Пока нет опубликованных ответов.</p>}
+            {!data.ratings.length && !data.comments.length && !data.history.length && (
+              <p>Пока нет опубликованных ответов.</p>
+            )}
             {data.ratings.map((r, i) => (
               <article key={i}>
                 <small>{r.title}</small>
@@ -65,13 +98,7 @@ export function ReviewSummary({ worker }: { worker?: number }) {
                 </p>
               </article>
             ))}
-            {data.comments.length > 0 && <h3>Отзывы из последней сводки</h3>}
-            {data.comments.map((r, i) => (
-              <article key={i}>
-                <strong>{r.question}</strong>
-                <p>{r.value}</p>
-              </article>
-            ))}
+            <CommentHistory data={data} />
           </>
         )
       )}

@@ -16,6 +16,7 @@ function Review({ survey, done }: { survey: Survey; done: () => void }) {
   const [answers, setAnswers] = useState(survey.questions.map(() => ''))
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const complete = answers.some(a => a.trim()) && survey.questions.every((q, i) => !q.rating || answers[i])
   async function submit() {
     setBusy(true)
     try {
@@ -48,6 +49,7 @@ function Review({ survey, done }: { survey: Survey; done: () => void }) {
         без подписей. Её обновляют 8-го числа. Ответы на каждый вопрос копятся, пока не ответят три разных
         коллеги. Не указывайте имена, даты или детали конкретной смены.
       </small>
+      {survey.questions.every(q => !q.rating) && <p>Дайте хотя бы один ответ.</p>}
       {survey.questions.map((q, i) => {
         const update = (v: string) => setAnswers(old => old.map((a, j) => (i === j ? v : a)))
         return (
@@ -66,7 +68,7 @@ function Review({ survey, done }: { survey: Survey; done: () => void }) {
             ) : (
               <textarea
                 aria-label={q.text}
-                required
+                placeholder="Необязательно"
                 maxLength={4000}
                 value={answers[i]}
                 onChange={e => update(e.target.value)}
@@ -76,7 +78,7 @@ function Review({ survey, done }: { survey: Survey; done: () => void }) {
         )
       })}
       {error && <p role="alert">{error}</p>}
-      <button className="primary" disabled={busy || answers.some(a => !a.trim())}>
+      <button className="primary" disabled={busy || !complete}>
         Отправить оценку
       </button>
     </form>

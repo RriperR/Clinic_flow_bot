@@ -155,7 +155,7 @@ def published_summary(answers, surveys, today):
                 groups[batch][answer.survey, question, q["rating"]].append((author, value))
 
     ratings = defaultdict(list)
-    comments = []
+    comments = defaultdict(list)
     # Keep whole months together. Published authors cannot unlock a later response.
     pending = defaultdict(list)
     authors = defaultdict(set)
@@ -171,16 +171,22 @@ def published_summary(answers, surveys, today):
             title, question, rating = key
             if rating:
                 ratings[title, question].extend((age, int(value)) for value in values)
-            elif batch == last:
-                comments.extend(dict(title=title, question=question, value=value) for value in values)
+            else:
+                comments[batch].extend(dict(title=title, question=question, value=value) for value in values)
 
     def average(values, months=None):
         numbers = [n for age, n in values if months is None or age < months]
         return round(sum(numbers) / len(numbers), 2) if numbers else None
 
+    for items in comments.values():
+        items.sort(key=lambda c: (c["title"], c["question"], c["value"]))
+
     return dict(
         period=last.strftime("%m.%Y"),
-        comments=sorted(comments, key=lambda c: (c["question"], c["value"])),
+        comments=comments.pop(last, []),
+        history=[
+            dict(period=batch.strftime("%m.%Y"), comments=comments[batch]) for batch in sorted(comments, reverse=True)
+        ],
         ratings=[
             dict(title=t, question=q, month=average(v, 1), half=average(v, 6), total=average(v), count=len(v))
             for (t, q), v in sorted(ratings.items())
@@ -239,8 +245,10 @@ async def submit(pair_id: int, data: Reply, employee=employee_dependency):
         raise HTTPException(409)
     pair, survey = row
     answers = [value.strip() for value in data.answers]
+    if not any(answers):
+        raise HTTPException(422)
     for question, value in zip(questions(survey), answers, strict=True):
-        if not value or len(value) > 4000 or (question["rating"] and value not in {"1", "2", "3", "4", "5"}):
+        if len(value) > 4000 or (question["rating"] and value not in {"1", "2", "3", "4", "5"}):
             raise HTTPException(422)
     assignment, template = to_pair_entity(pair), to_survey_entity(survey)
     # The shared Telegram/PWA flow writes answers in its own transaction.

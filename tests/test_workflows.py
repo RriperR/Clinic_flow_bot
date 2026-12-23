@@ -85,7 +85,9 @@ async def test_review(client):
     assert survey["colleague"] == "Б"
     body = {"survey_id": 1, "answers": ["6", "а", "б", "в", "г"]}
     assert (await client.post("feedback/1", json=body)).status_code == 422
-    body["answers"][0] = "5"
+    body["answers"] = ["", "текст", "", "", ""]
+    assert (await client.post("feedback/1", json=body)).status_code == 422
+    body["answers"] = ["5", "", "  ", "", "г"]
     assert (await client.post("feedback/2", json=body)).status_code == 409
     assert (await client.post("feedback/1", json=body)).status_code == 200
     await repositories.SqlAlchemyPairRepository().update_status(1, "in_progress")
@@ -93,6 +95,7 @@ async def test_review(client):
     async with repositories.async_session() as db:
         (answer,) = list(await db.scalars(select(Answer)))
         assert answer.pair_id == 1
+        assert not answer.answer2 and not answer.answer3
         assert (answer.answer1, answer.answer5, answer.object) == ("5", "г", "Б")
 
 
@@ -372,6 +375,9 @@ async def test_auto_reviews_after_shift(client):
     async with repositories.async_session.begin() as db:
         db.add_all(
             [
+                Worker(id=4, full_name="Г"),
+                Appointment(worker_id=4, branch_id=1, role="assistant"),
+                Shift(date=today, type="morning", assistant_id=4, legacy_doctor_id=3, doctor_name="В"),
                 Worker(id=3, full_name="В"),
                 Appointment(worker_id=1, branch_id=1, role="assistant"),
                 Appointment(worker_id=3, branch_id=1, role="doctor"),
@@ -380,10 +386,10 @@ async def test_auto_reviews_after_shift(client):
             ]
         )
         assert await auto_assign(db, now.replace(hour=13), {}) == (0, 0)
-        assert await auto_assign(db, now, {}) == (2, 0)
+        assert await auto_assign(db, now, {}) == (4, 0)
         assert await auto_assign(db, now.replace(hour=21), {}) == (0, 0)
         pairs = list(await db.scalars(select(Pair).where(Pair.status == "web")))
-        assert {(p.subject, p.object) for p in pairs} == {("А", "В"), ("В", "А")}
+        assert {(p.subject, p.object) for p in pairs} == {("А", "В"), ("В", "А"), ("Г", "В"), ("В", "Г")}
         assert len({p.survey for p in pairs}) == 2
     assert any(p["colleague"] == "В" for p in (await client.get("feedback")).json())
 
@@ -678,3 +684,13 @@ def test_feedback_accumulates_separate_question_batches_across_months():
     assert later["ratings"][0]["month"] is None
     assert later["ratings"][0]["total"] == 4
     assert report("2027-08-08")["ratings"][0]["half"] is None
+    assert not later["history"]
+    entries.extend(answer(i, "2027-04-03", "5", str(i)) for i in range(1, 4))
+    entries.append(answer(4, "2027-05-02", "1", "Скрытый"))
+    archive = report("2027-06-08")
+    assert archive["comments"] == []
+    newest, older = archive["history"]
+    assert newest["period"] == "04.2027"
+    assert [c["value"] for c in newest["comments"]] == ["1", "2", "3"]
+    assert older == {"period": "02.2027", "comments": later["comments"]}
+    assert all(set(c) == {"title", "question", "value"} for c in older["comments"])
