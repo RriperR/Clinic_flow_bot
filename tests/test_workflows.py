@@ -621,3 +621,24 @@ async def test_two_chairs_in_one_cabinet(client, monkeypatch, same_doctor):
     async with repositories.async_session() as db:
         assert (await db.get(Shift, 1)).assistant_id == 9
         assert (await db.get(Shift, 2)).assistant_id is None
+
+
+async def test_branch_labels_for_signup(client, monkeypatch):
+    from app import web_shifts
+    from app.infrastructure.db.models import Branch, Shift
+
+    day = date.today()
+    monkeypatch.setattr(web_shifts.service, "guess_shift_type_from_now", lambda: ("morning", day))
+    async with repositories.async_session.begin() as db:
+        db.add_all(
+            [
+                Branch(id=1, name="Шамиля"),
+                Branch(id=2, name="Гамидова"),
+                Appointment(worker_id=1, branch_id=1, role="assistant"),
+                Shift(date=day, type="morning", branch_id=1, doctor_name="Врач"),
+                Shift(date=day, type="morning", branch_id=2, doctor_name="Врач"),
+            ]
+        )
+    data = (await client.get("shifts")).json()
+    assert {row["label"] for row in data["free"]} == {"Врач · Шамиля", "Врач · Гамидова"}
+    assert data["rooms"][0]["name"] == "Стерилизационная (Шамиля)"

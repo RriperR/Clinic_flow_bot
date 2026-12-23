@@ -98,8 +98,8 @@ DO $$ BEGIN
  IF EXISTS (
    SELECT FROM shifts s LEFT JOIN branches b ON s.branch_id=b.id WHERE
      CASE WHEN nullif(trim(s.cabinet),'') IS NULL THEN s.branch_id IS NOT NULL
-          WHEN right(trim(s.cabinet),3)='(Г)' THEN b.name IS DISTINCT FROM 'Второй филиал'
-          ELSE s.branch_id IS DISTINCT FROM 1 END
+          WHEN right(trim(s.cabinet),3)='(Г)' THEN b.name IS DISTINCT FROM 'Гамидова'
+          ELSE s.branch_id IS DISTINCT FROM 1 OR b.name IS DISTINCT FROM 'Шамиля' END
  ) THEN RAISE EXCEPTION 'Wrong historical branch'; END IF;
  IF (SELECT count(DISTINCT cabinet_id) FROM cabinet_aliases WHERE key IN ('2.1','2.2')) <> 1
     OR (SELECT count(DISTINCT chair_no) FROM cabinet_aliases WHERE key IN ('2.1','2.2')) <> 2
@@ -135,7 +135,8 @@ DO $$ BEGIN
     THEN RAISE EXCEPTION 'Invalid feedback link'; END IF;
 END $$;
 SELECT version_num FROM alembic_version;
-SELECT count(*) AS missing_branch FROM shifts WHERE branch_id IS NULL;
+SELECT coalesce(b.name,'Филиал не указан') AS branch, count(*) AS places, count(s.assistant_id) AS exits
+FROM shifts s LEFT JOIN branches b ON b.id=s.branch_id GROUP BY b.name ORDER BY b.name;
 SELECT count(*) AS historical_shifts_marked_for_import FROM shifts WHERE date < CURRENT_DATE AND from_schedule;
 SELECT count(*) AS active_workers, count(*) FILTER (WHERE phone IS NULL OR btrim(phone)='') AS missing_phone,
        count(*) FILTER (WHERE chat_id IS NULL OR btrim(chat_id)='') AS missing_chat

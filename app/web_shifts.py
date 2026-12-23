@@ -192,6 +192,10 @@ async def options(employee=employee_dependency):
     cabinets = await rooms(db)
     rows = await slots(db, day, slot)
     branches = dict((await db.execute(select(Branch.id, Branch.name).order_by(Branch.id))).all())
+    if len(branches) > 1 and MAIN_BRANCH in branches:
+        for room_id, name in cabinets.items():
+            if name == "Стерилизационная" and (await db.get(Cabinet, room_id)).branch_id == MAIN_BRANCH:
+                cabinets[room_id] = f"{name} ({branches[MAIN_BRANCH]})"
     current = next((r for r in rows if r.assistant_id == worker.id), None)
 
     names = {w.id: w.full_name for _, w, _ in people.values()}
@@ -204,7 +208,7 @@ async def options(employee=employee_dependency):
                 or (
                     (names.get(r.doctor_id) or r.doctor_name or "Врач")
                     + (f" · каб. {r.room_label}" if r.chair_no else "")
-                    + (" · " + branches[r.branch_id] if r.branch_id in branches and r.branch_id != MAIN_BRANCH else "")
+                    + (" · " + branches[r.branch_id] if r.branch_id in branches and len(branches) > 1 else "")
                 ),
                 f"каб. {r.cabinet}" if r.cabinet else None,
                 r.speciality,
