@@ -101,13 +101,15 @@ DO $$ BEGIN
           WHEN right(trim(s.cabinet),3)='(Г)' THEN b.name IS DISTINCT FROM 'Второй филиал'
           ELSE s.branch_id IS DISTINCT FROM 1 END
  ) THEN RAISE EXCEPTION 'Wrong historical branch'; END IF;
- IF (SELECT count(DISTINCT cabinet_id) FROM cabinet_aliases WHERE key IN ('2.1','2.2')) <> 2
+ IF (SELECT count(DISTINCT cabinet_id) FROM cabinet_aliases WHERE key IN ('2.1','2.2')) <> 1
+    OR (SELECT count(DISTINCT chair_no) FROM cabinet_aliases WHERE key IN ('2.1','2.2')) <> 2
     OR (SELECT count(DISTINCT cabinet_id) FROM sterilization_aliases WHERE key IN ('ст.1','ст.2')) <> 1
     OR EXISTS (SELECT FROM shifts WHERE cabinet IN ('Ст.1','Ст.2','Ст(Г)') AND doctor_name='Стерилизационная'
        GROUP BY date,type,branch_id HAVING count(DISTINCT session_id)<>1 OR count(cabinet_id)<>count(*))
     THEN RAISE EXCEPTION 'Room mapping mismatch'; END IF;
 END $$;
 SELECT count(*) AS sessions FROM shift_sessions;
+SELECT chair_no,count(*) AS places,count(assistant_id) AS exits FROM shifts WHERE chair_no IS NOT NULL GROUP BY chair_no;
 SELECT (SELECT count(*) FROM workers) AS staff, (SELECT count(*) FROM clinic_archive.services) AS service_cards,
        (SELECT count(*) FROM clinic_archive.counters) AS archived_totals;
 DO $$ BEGIN
@@ -117,7 +119,12 @@ DO $$ BEGIN
      OR (c.id IS NOT NULL) IS DISTINCT FROM coalesce(lower(trim(w.full_name)) IN ('стерилизационная','-----------'),false))
    THEN RAISE EXCEPTION 'Invalid staff/archive split'; END IF;
  IF EXISTS (SELECT FROM shifts s LEFT JOIN cabinet_aliases a ON a.key=lower(trim(s.cabinet))
-     WHERE s.cabinet IN ('2.1','2.2') AND (a.cabinet_id IS NULL OR a.cabinet_id IS DISTINCT FROM s.cabinet_id))
+     WHERE s.cabinet IN ('2.1','2.2') AND (a.cabinet_id IS NULL OR a.cabinet_id IS DISTINCT FROM s.cabinet_id
+        OR s.chair_no IS DISTINCT FROM right(s.cabinet,1)::int))
+    OR EXISTS (SELECT FROM shifts WHERE chair_no IS NOT NULL AND legacy_doctor_id IS NOT NULL
+       GROUP BY date,type,cabinet_id,legacy_doctor_id HAVING count(DISTINCT session_id)<>1)
+    OR EXISTS (SELECT FROM shifts WHERE chair_no IS NOT NULL AND legacy_doctor_id IS NULL
+       GROUP BY session_id HAVING count(*)>1)
    THEN RAISE EXCEPTION 'Wrong historical chair'; END IF;
 END $$;
 SELECT count(*) AS answers, count(pair_id) AS matched, count(*)-count(pair_id) AS unresolved FROM answers;

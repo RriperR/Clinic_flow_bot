@@ -128,5 +128,24 @@ async def check():
         assert len({r.session_id for r in assigned})==1
     print("Shared doctor session passed")
 
+    from datetime import timedelta
+    from app.domain.shifts.value_objects import ShiftImportRow
+    from app.infrastructure.db.models import SheetAlias
+    from app.infrastructure.db.repositories import SqlAlchemyShiftRepository
+
+    async with async_session.begin() as db:
+        db.add(SheetAlias(appointment_id=1, key="doc", label="doc"))
+    tomorrow = day + timedelta(days=1)
+    rows = [ShiftImportRow("Doctor", tomorrow, "morning", cabinet=code, doctor_alias="doc")
+            for code in ("2.1","2.2")]
+    for _ in range(2):
+        assert await SqlAlchemyShiftRepository().sync_schedule(rows) == 2
+    async with async_session() as db:
+        places = list(await db.scalars(select(Shift).where(Shift.date==tomorrow)))
+        assert len(places)==2 and {p.chair_no for p in places}=={1,2}
+        assert len({p.session_id for p in places})==len({p.cabinet_id for p in places})==1
+        assert {p.doctor_id for p in places}=={3}
+    print("Two-chair schedule reimport passed")
+
 asyncio.run(check())
 PY

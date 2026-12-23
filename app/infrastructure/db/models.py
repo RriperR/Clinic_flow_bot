@@ -131,7 +131,17 @@ class ShiftSession(Base):
 class Shift(Base):
     """Individual assistant place. The physical session is shared by confirmed additional signups."""
 
+    room: Mapped["Cabinet | None"] = relationship(lazy="selectin", viewonly=True)
+
+    @property
+    def room_label(self):
+        if self.chair_no is None or not self.room:
+            return self.cabinet
+        number = (self.room.name or "").removeprefix("Кабинет ")
+        return f"{number} · кресло {self.chair_no}"
+
     session_header: Mapped[ShiftSession | None] = relationship(lazy="selectin", viewonly=True)
+    chair_no: Mapped[int | None] = mapped_column(Integer)
     session_id: Mapped[int | None] = mapped_column(BigInteger)
     branch_id: Mapped[int | None] = mapped_column(ForeignKey("branches.id"), default=1)
     plan: Mapped["ShiftPlan | None"] = relationship(lazy="selectin", cascade="all, delete-orphan")
@@ -199,6 +209,7 @@ class SterilizationRoom(Base):
 
 
 class CabinetAlias(Base):
+    chair_no: Mapped[int | None] = mapped_column(Integer)
     __tablename__ = "cabinet_aliases"
     key: Mapped[str] = mapped_column(Text, primary_key=True)
     cabinet_id: Mapped[int] = mapped_column(ForeignKey("cabinets.id"))

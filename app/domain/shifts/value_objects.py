@@ -26,6 +26,7 @@ class ShiftImportRow:
     assistant_position: int | None = None
     cabinet_id: int | None = None
     branch_id: int = 1
+    chair_no: int | None = None
 
     def import_key(self):
         # A person may be renamed without changing a published assignment.
@@ -35,7 +36,7 @@ class ShiftImportRow:
             self.type,
             self.branch_id,
             self.cabinet_id,
-            self.cabinet or "",
+            self.chair_no if self.chair_no is not None else self.cabinet or "",
             self.doctor_position or self.doctor_name,
             self.assistant_position or self.scheduled_assistant_name,
             self.speciality or "",

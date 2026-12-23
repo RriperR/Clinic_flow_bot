@@ -71,6 +71,7 @@ from app.infrastructure.db.models import (
     Pair as PairModel,
     Shift as ShiftModel,
     ShiftPlan,
+    ShiftSession,
     Survey as SurveyModel,
     Worker as WorkerModel,
 )
@@ -412,6 +413,32 @@ class SqlAlchemyAnswerRepository(AnswerRepository):
             return [to_answer_entity(item) for item in result.scalars().all()]
 
 
+async def chair_session(db, row, doctor_id):
+    """Reuse the same doctor's session across chairs, never across doctors."""
+    if row.chair_no is None or doctor_id is None:
+        return None
+    existing = await db.scalar(
+        select(ShiftSession.id)
+        .where(
+            ShiftSession.date == row.date,
+            ShiftSession.type == row.type,
+            ShiftSession.cabinet_id == row.cabinet_id,
+            ShiftSession.doctor_id == doctor_id,
+            ShiftSession.branch_id == row.branch_id,
+        )
+        .order_by(ShiftSession.id)
+        .limit(1)
+    )
+    if existing is not None:
+        return existing
+    header = ShiftSession(
+        date=row.date, type=row.type, cabinet_id=row.cabinet_id, branch_id=row.branch_id, doctor_id=doctor_id
+    )
+    db.add(header)
+    await db.flush()
+    return header.id
+
+
 class SqlAlchemyShiftRepository(ShiftRepository):
     def __init__(self, session: AsyncSession | None = None):
         # session != None — репозиторий работает внутри Unit of Work на общей
@@ -463,6 +490,7 @@ class SqlAlchemyShiftRepository(ShiftRepository):
                     speciality=shift.speciality or "",
                     cabinet=shift.cabinet or "",
                     cabinet_id=shift.cabinet_id,
+                    chair_no=shift.chair_no,
                     branch_id=shift.branch_id,
                     doctor_position=shift.plan.doctor_position if shift.plan else None,
                     assistant_position=shift.plan.assistant_position if shift.plan else None,
@@ -491,10 +519,16 @@ class SqlAlchemyShiftRepository(ShiftRepository):
             owners = await unique_ids(session) if any(not r.doctor_position for r in pending.values()) else {}
             for row in pending.values():
                 legacy = not row.doctor_position and not row.sterilization
+                doctor_id = owners.get(name_key(row.doctor_name)) if legacy else None
+                if row.chair_no is not None and row.doctor_position is not None:
+                    doctor_id = (await session.get(Appointment, row.doctor_position)).worker_id
+                header_id = await chair_session(session, row, doctor_id)
                 session.add(
                     ShiftModel(
                         doctor_name=row.doctor_name,
-                        legacy_doctor_id=owners.get(name_key(row.doctor_name)) if legacy else None,
+                        legacy_doctor_id=doctor_id,
+                        session_id=header_id,
+                        chair_no=row.chair_no,
                         legacy_planned_id=owners.get(name_key(row.scheduled_assistant_name))
                         if not row.assistant_position
                         else None,

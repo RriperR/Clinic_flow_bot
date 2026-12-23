@@ -106,15 +106,15 @@ async def resolve_schedule(db, records, now):
     rejected = set()
     room_ids = await schedule_rooms(db) if any(r.sterilization for r in eligible) else {}
     branches = dict((await db.execute(select(Cabinet.id, Cabinet.branch_id).where(Cabinet.is_active.is_(True)))).all())
-    ordinary = {a.key: a.cabinet_id for a in await db.scalars(select(CabinetAlias))}
+    ordinary = {a.key: a for a in await db.scalars(select(CabinetAlias))}
     for r in eligible:
         if not r.sterilization and ordinary:
-            cabinet_id = ordinary.get(key(r.cabinet))
-            if cabinet_id not in branches:
+            room = ordinary.get(key(r.cabinet))
+            if not room or room.cabinet_id not in branches:
                 rejected.add(r.date)
                 db.add(ScheduleIssue(day=r.date, message=f"Кабинет · {r.cabinet}"))
                 continue
-            r = replace(r, cabinet_id=cabinet_id, branch_id=branches[cabinet_id])
+            r = replace(r, cabinet_id=room.cabinet_id, chair_no=room.chair_no, branch_id=branches[room.cabinet_id])
         if r.sterilization:
             cabinet_id = room_ids.get(key(r.cabinet))
             if cabinet_id is None:

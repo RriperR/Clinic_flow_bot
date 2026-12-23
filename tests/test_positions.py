@@ -203,16 +203,17 @@ async def test_two_branches_and_distinct_chairs_survive_rename(db):
     day = date.today() + timedelta(days=1)
     db.add_all([Branch(id=1, name="А"), Branch(id=2, name="Б")])
     labels = ["2.1", "2.2", "2(Г)"]
+    db.add_all([Cabinet(id=1, branch_id=1, name="Кабинет 2"), Cabinet(id=3, branch_id=2, name="Кабинет 2")])
     for i, label in enumerate(labels, 1):
-        db.add(Cabinet(id=i, branch_id=2 if i == 3 else 1, name=label))
-        db.add(CabinetAlias(key=label.casefold(), cabinet_id=i))
+        db.add(CabinetAlias(key=label.casefold(), cabinet_id=3 if i == 3 else 1, chair_no=i if i < 3 else None))
     repo = SqlAlchemyShiftRepository(db)
     rows = [ShiftImportRow("Врач", day, "morning", "План", "", label, "а", "2") for label in labels]
     assert await repo.sync_schedule(rows) == 3
     await db.flush()
-    query = select(Shift.id, Shift.cabinet_id, Shift.branch_id).order_by(Shift.id)
+    query = select(Shift.id, Shift.cabinet_id, Shift.branch_id, Shift.chair_no, Shift.session_id).order_by(Shift.id)
     before = (await db.execute(query)).all()
-    assert [(room, branch) for _, room, branch in before] == [(1, 1), (2, 1), (3, 2)]
+    assert [tuple(r[1:4]) for r in before] == [(1, 1, 1), (1, 1, 2), (3, 2, None)]
+    assert before[0].session_id is not None and before[0].session_id == before[1].session_id
     (await db.get(Worker, 1)).full_name = "Новое имя"
     await repo.sync_schedule(rows)
     assert (await db.execute(query)).all() == before
