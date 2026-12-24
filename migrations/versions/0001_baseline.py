@@ -159,6 +159,7 @@ def downgrade() -> None:
     op.drop_table("knowledge_sections")
     op.drop_table("instrument_moves")
     op.drop_table("instruments")
+    op.execute("DROP TABLE IF EXISTS clinic_0009_secondary_rooms")
     op.drop_table("cabinets")
     op.drop_table("shifts")
     op.drop_table("answers")

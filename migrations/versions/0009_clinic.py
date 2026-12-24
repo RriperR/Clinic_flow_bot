@@ -50,11 +50,19 @@ def upgrade():
       IF other IS NULL THEN
         INSERT INTO branches(name) VALUES ('Второй филиал') RETURNING id INTO other;
       END IF;
+      IF to_regclass('public.clinic_0009_secondary_rooms') IS NOT NULL THEN
+        UPDATE cabinets SET branch_id=other WHERE id IN (SELECT id FROM clinic_0009_secondary_rooms);
+        SELECT id INTO STRICT other_room FROM clinic_0009_secondary_rooms WHERE sterilization;
+        INSERT INTO sterilization_rooms VALUES (other_room) ON CONFLICT DO NOTHING;
+        DROP TABLE clinic_0009_secondary_rooms;
+      END IF;
       SELECT c.id INTO main_room FROM cabinets c JOIN sterilization_rooms r ON c.id=r.cabinet_id
         WHERE c.branch_id=1 AND lower(trim(c.name))='стерилизационная';
-      INSERT INTO cabinets(name,branch_id,is_active) VALUES ('Стерилизационная (второй филиал)',other,true)
-        RETURNING id INTO other_room;
-      INSERT INTO sterilization_rooms VALUES (other_room);
+      IF other_room IS NULL THEN
+        INSERT INTO cabinets(name,branch_id,is_active) VALUES ('Стерилизационная (второй филиал)',other,true)
+          RETURNING id INTO other_room;
+        INSERT INTO sterilization_rooms VALUES (other_room);
+      END IF;
       INSERT INTO sterilization_aliases(key,label,cabinet_id)
         SELECT lower(code_label),code_label,room_id FROM
         (VALUES ('Ст.1',main_room),('Ст.2',main_room),('Ст(Г)',other_room)) labels(code_label,room_id)
@@ -94,6 +102,14 @@ def downgrade():
     op.execute("UPDATE shifts SET branch_id=1 WHERE branch_id IS NULL")
     op.alter_column("shifts", "branch_id", nullable=False, server_default="1")
     op.create_foreign_key("shifts_cabinet_id_fkey", "shifts", "sterilization_rooms", ["cabinet_id"], ["cabinet_id"])
+    # Older schemas cannot distinguish identically named rooms in the two branches.
+    op.execute("""CREATE TABLE clinic_0009_secondary_rooms (
+        id bigint PRIMARY KEY REFERENCES cabinets(id) ON DELETE CASCADE, sterilization boolean NOT NULL
+    )""")
+    op.execute("""INSERT INTO clinic_0009_secondary_rooms
+        SELECT id, id = (SELECT cabinet_id FROM sterilization_aliases WHERE key='ст(г)')
+        FROM cabinets WHERE branch_id=(SELECT branch_id FROM cabinets
+          WHERE id=(SELECT cabinet_id FROM sterilization_aliases WHERE key='ст(г)'))""")
     op.drop_table("cabinet_aliases")
     op.add_column(
         "sterilization_rooms",
