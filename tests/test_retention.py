@@ -5,6 +5,7 @@ from unittest.mock import AsyncMock
 import httpx
 import pytest
 from app import admin_alerts, attachments, backup_rotation, retention
+from app.application.retention import MOSCOW, year_ago
 from app.infrastructure.db.models import (
     AdminUser,
     AuditEvent,
@@ -35,13 +36,13 @@ async def test_retention_retries_and_preserves_history(sessions, monkeypatch, tm
     monkeypatch.setattr(attachments, "storage", store)
     now = datetime(2028, 2, 29, 8, tzinfo=UTC)
     cutoff = datetime(2027, 2, 28, 8, tzinfo=UTC)
-    assert retention.year_ago(now) == cutoff
+    assert year_ago(now) == cutoff
     old = cutoff - timedelta(seconds=1)
     avatar = "f" * 32
     async with sessions.begin() as db:
         db.add(Worker(id=1, is_active=False, avatar_key=avatar))
         for i, dt in enumerate((old, cutoff, None), 1):
-            db.add(InstrumentMove(id=i, moved_at=dt.astimezone(retention.MOSCOW).replace(tzinfo=None) if dt else None))
+            db.add(InstrumentMove(id=i, moved_at=dt.astimezone(MOSCOW).replace(tzinfo=None) if dt else None))
             db.add(MovePhotos(move_id=i, worker_id=1, before_key=str(i) * 32, after_key=str(i + 4) * 32))
             if dt:
                 db.add(AuditEvent(id=i, created=dt, action="staff.update", source="web", details={}))
