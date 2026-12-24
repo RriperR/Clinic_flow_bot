@@ -20,6 +20,7 @@ def test_login_requires_public_origin(origin):
 async def test_login_mode_redirects_even_old_buttons_and_only_binds_own_contact():
     dp = Dispatcher()
     reg = AsyncMock()
+    reg.get_by_chat_id.return_value = SimpleNamespace(phone="79000000011")
     settings = SimpleNamespace(bot=BotSettings(BOT_MODE="login", PASSKEY_ORIGIN=URL))
     commands = configure_routes(dp, SimpleNamespace(settings=settings, registration=reg))
     assert [cmd.command for cmd in commands] == ["start"]
@@ -52,6 +53,8 @@ async def test_login_mode_redirects_even_old_buttons_and_only_binds_own_contact(
     for command in ["/shift", "/report", "/admin", "/ask", "текст", "/start"]:
         assert (await send(text=command)).inline_keyboard[0][0].url == URL + "/"
     assert (await send(callback=True)).inline_keyboard[0][0].url == URL + "/"
+    reg.get_by_chat_id.return_value = SimpleNamespace(phone=None)
+    assert (await send(text="/start")).keyboard[0][0].request_contact
     reg.get_by_chat_id.return_value = None
     assert (await send(text="/start")).keyboard[0][0].request_contact
     contact = {"phone_number": "79000000011", "first_name": "Test"}

@@ -2,12 +2,13 @@ from datetime import date
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
-from sqlalchemy import delete, select, text
+from sqlalchemy import delete, select
 
 from app.application.registration.phone import normalize_phone
 from app.application.reports.actual import period_starts
 from app.domain.workers.roles import ASSISTANT_POSITIONS, MAIN_BRANCH, Position
 from app.infrastructure.db.audit import record
+from app.infrastructure.db.auth import lock_phone
 from app.infrastructure.db.models import (
     Account,
     Appointment,
@@ -217,8 +218,8 @@ async def save_worker(data: StaffData, employee=employee_dependency, worker_id: 
         raise HTTPException(422, "Служебное имя")
     if not data.name.strip() or len(data.speciality) > 255:
         raise HTTPException(422, "Проверьте имя, специальность и номер телефона")
-    if phone and db.get_bind().dialect.name == "postgresql":
-        await db.execute(text("SELECT pg_advisory_xact_lock(:phone)"), {"phone": int(phone)})
+    if phone:
+        await lock_phone(db, phone)
     target = await db.get(Worker, worker_id, with_for_update=True) if worker_id is not None else None
     if worker_id is not None and not target:
         raise HTTPException(404)

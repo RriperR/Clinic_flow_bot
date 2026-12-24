@@ -40,7 +40,8 @@ def create_register_router(registration: RegistrationService, *, app_url: str = 
     @router.message(CommandStart(), F.chat.type == "private")
     async def start(message: Message, state: FSMContext):
         await state.clear()
-        if await registration.get_by_chat_id(message.from_user.id):
+        worker = await registration.get_by_chat_id(message.from_user.id)
+        if worker and (worker.phone or "").strip():
             if app_url:
                 return await redirect(message, linked=True)
             await message.answer(
@@ -48,7 +49,9 @@ def create_register_router(registration: RegistrationService, *, app_url: str = 
             )
             return
         await message.answer(
-            "Для регистрации поделитесь своим номером из списка сотрудников клиники.",
+            "В вашей карточке нет телефона. Поделитесь своим номером, чтобы войти в Clinic Flow."
+            if worker
+            else "Для регистрации поделитесь своим номером из списка сотрудников клиники.",
             reply_markup=ReplyKeyboardMarkup(
                 keyboard=[[KeyboardButton(text="Поделиться номером", request_contact=True)]],
                 resize_keyboard=True,

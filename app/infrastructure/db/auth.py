@@ -1,7 +1,13 @@
-from sqlalchemy import select
+from sqlalchemy import select, text
 
 from app.application.registration.phone import normalize_phone
 from app.infrastructure.db.models import Account, LoginIdentity, Worker
+
+
+async def lock_phone(db, phone: str):
+    """Serialize claims from both staff editing and Telegram before locking worker rows."""
+    if db.get_bind().dialect.name == "postgresql":
+        await db.execute(text("SELECT pg_advisory_xact_lock(:phone)"), {"phone": int(phone)})
 
 
 async def unique_worker(db, phone, method="telegram"):

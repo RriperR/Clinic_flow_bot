@@ -3,6 +3,7 @@ from datetime import date, timedelta
 
 import httpx
 from app import web_auth
+from app.application.registration.use_case import RegistrationService
 from app.infrastructure.db import repositories
 from app.infrastructure.db.models import Account, AdminUser, Base, Shift, Worker
 from app.web import app
@@ -32,7 +33,11 @@ async def login_scenario(monkeypatch):
     monkeypatch.setattr(web_auth, "deliver", send)
     number = "79001234567"
     async with sessions.begin() as db:
-        db.add(Worker(id=1, full_name="Тест", phone="8 (900) 123-45-67", chat_id="42"))
+        db.add(Worker(id=1, full_name="Тест", phone=None, chat_id="42"))
+    registration = RegistrationService(repo)
+    assert await registration.register_phone(42, "8 (900) 123-45-67")
+    async with sessions() as db:
+        assert (await db.get(Worker, 1)).phone == number
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app), base_url="https://clinic.test/api/auth/"
     ) as client:
@@ -280,4 +285,33 @@ async def test_personal_assistant_plan():
         worker.full_name = "Новое имя"
         assert [r["id"] for r in await upcoming(db, worker, ["assistant"])] == [1, 3, 4]
         assert not await upcoming(db, await db.get(Worker, 3), ["assistant"])
+    await engine.dispose()
+
+
+async def test_existing_chat_cannot_claim_another_card_or_replace_a_number(monkeypatch):
+    engine = create_async_engine("sqlite+aiosqlite://")
+    sessions = async_sessionmaker(engine)
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+    monkeypatch.setattr(repositories, "async_session", sessions)
+    registration = RegistrationService(repositories.SqlAlchemyWorkerRepository())
+    async with sessions.begin() as db:
+        db.add_all([
+            Worker(id=1, chat_id="41", phone=" "),
+            Worker(id=2, chat_id="42", is_active=False),
+            Worker(id=3, chat_id="43"),
+            Worker(id=4, chat_id="43"),
+            Worker(id=5, phone="8 (900) 123-45-67"),
+            Worker(id=6, phone="79000000011", is_active=False),
+        ])
+    assert not await registration.register_phone(41, "+79001234567")
+    assert not await registration.register_phone(41, "79000000011")
+    assert not await registration.register_phone(42, "79000000022")
+    assert not await registration.register_phone(43, "79000000022")
+    assert await registration.register_phone(41, "79000000022")
+    assert not await registration.register_phone(41, "79000000033")
+    async with sessions() as db:
+        assert (await db.get(Worker, 1)).phone == "79000000022"
+        assert (await db.get(Worker, 5)).chat_id is None
+        assert (await db.get(Worker, 2)).phone is None
     await engine.dispose()

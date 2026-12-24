@@ -15,8 +15,8 @@ GRANT CONNECT ON DATABASE :"DBNAME" TO clinic_bot;
 GRANT USAGE ON SCHEMA public TO clinic_bot;
 GRANT SELECT ON cabinet_aliases, sterilization_rooms, sterilization_aliases, alembic_version, workers, branches, appointments, sheet_aliases,
     knowledge_sections, knowledge_manipulations, knowledge_items TO clinic_bot;
-GRANT UPDATE(chat_id, file_id) ON workers TO clinic_bot;
--- revoke_worker_login runs with the caller's permissions when chat_id changes.
+GRANT UPDATE(chat_id, file_id, phone) ON workers TO clinic_bot;
+-- revoke_worker_login runs with the caller's permissions when chat_id or phone changes.
 GRANT SELECT(id, worker_id) ON accounts TO clinic_bot;
 GRANT SELECT(worker_id), DELETE ON login_codes TO clinic_bot;
 GRANT SELECT(provider, account_id), DELETE ON login_identities TO clinic_bot;

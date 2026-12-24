@@ -7,6 +7,7 @@ const actions: Record<string, string> = {
   'staff.avatar_remove': 'Удаление фото профиля',
   'staff.reset_access': 'Завершение сеансов и сброс ключей доступа',
   'staff.create': 'Добавление сотрудника',
+  'staff.phone_link': 'Привязка телефона через Telegram',
   'staff.update': 'Изменение сотрудника',
   'staff.roles': 'Изменение должностей',
   'staff.activate': 'Восстановление сотрудника',

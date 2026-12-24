@@ -35,6 +35,7 @@ from app.domain.repositories import (
 from app.domain.shifts.value_objects import future_slot, ShiftImportRow
 from app.domain.workers.roles import MAIN_BRANCH
 from app.infrastructure.db.audit import record, record_telegram, telegram_actor
+from app.infrastructure.db.auth import lock_phone
 from app.infrastructure.db.mappers import (
     from_admin_entity,
     from_answer_entity,
@@ -240,9 +241,19 @@ class SqlAlchemyWorkerRepository(WorkerRepository):
     async def bind_phone(self, phone: str, chat_id: str) -> int | None:
         # Registration is infrequent. Serialize competing claims in a stable order.
         async with async_session.begin() as session:
+            await lock_phone(session, phone)
             rows = (await session.scalars(select(WorkerModel).order_by(WorkerModel.id).with_for_update())).all()
-            if any(row.chat_id == chat_id for row in rows):
-                return None
+            linked = [row for row in rows if row.chat_id == chat_id]
+            if linked:
+                # A known Telegram account may only fill its own empty card.
+                worker = linked[0]
+                if len(linked) != 1 or not worker.active_employee or (worker.phone or "").strip():
+                    return None
+                if any(normalize_phone(row.phone) == phone for row in rows):
+                    return None
+                worker.phone = phone
+                record(session, worker.id, "staff.phone_link", worker.id, source="telegram")
+                return worker.id
             matches = [row for row in rows if row.active_employee and normalize_phone(row.phone) == phone]
             if len(matches) != 1 or matches[0].chat_id:
                 return None
