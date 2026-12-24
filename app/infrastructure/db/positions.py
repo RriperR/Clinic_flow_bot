@@ -1,28 +1,16 @@
-from dataclasses import replace
-
-from pydantic import BaseModel, Field
 from sqlalchemy import delete, select, text
 
+from app.domain.shifts.matching import match_schedule
 from app.domain.shifts.value_objects import future_slot
-from app.domain.workers.roles import MAIN_BRANCH, Position
+from app.domain.workers.jobs import validated_jobs
+from app.domain.workers.roles import MAIN_BRANCH
 from app.infrastructure.db.models import Appointment, Cabinet, CabinetAlias, ScheduleIssue, SheetAlias, Worker
 from app.infrastructure.db.sterilization import schedule_rooms
 from app.text_utils import name_key as key
 
 
-class InvalidJobError(ValueError):
-    """The submitted positions or aliases are invalid."""
-
-
 class JobConflictError(Exception):
     """An appointment changed or another employee owns its alias."""
-
-
-class Job(BaseModel):
-    id: int | None = None
-    role: Position
-    speciality: str = Field(default="", max_length=255)
-    alias: str = Field(default="", max_length=80)
 
 
 async def positions(db, worker_id):
@@ -66,16 +54,8 @@ async def save_jobs(db, worker_id, roles, jobs):
         for role in roles - {a.role for a in current.values()}:
             db.add(Appointment(worker_id=worker_id, branch_id=MAIN_BRANCH, role=role, speciality=""))
         return
-    if {j.role for j in jobs} != roles:
-        raise InvalidJobError("Проверьте должности")
     aliases = {a.key: a for a in await db.scalars(select(SheetAlias))}
-    seen = set()
-    for j in jobs:
-        label = " ".join(j.alias.split())
-        spec = j.speciality.strip()
-        if (j.role, key(spec), key(label)) in seen or key(label) in {"n", "-----------"} or label.startswith("#"):
-            raise InvalidJobError("Повтор специальности или служебное имя")
-        seen.add((j.role, key(spec), key(label)))
+    for j, label, spec in validated_jobs(roles, jobs):
         if j.id is None:
             a = Appointment(worker_id=worker_id, branch_id=MAIN_BRANCH, role=j.role, speciality=spec)
             db.add(a)
@@ -112,60 +92,9 @@ async def resolve_schedule(db, records, now):
         return [], set()
     aliases = {alias.key: (a, w) for a, alias, w in await roster(db) if alias and w.is_active}
     await db.execute(delete(ScheduleIssue).where(ScheduleIssue.day.in_({r.date for r in eligible})))
-    resolved = []
-    rejected = set()
     room_ids = await schedule_rooms(db) if any(r.sterilization for r in eligible) else {}
     branches = dict((await db.execute(select(Cabinet.id, Cabinet.branch_id).where(Cabinet.is_active.is_(True)))).all())
     ordinary = {a.key: a for a in await db.scalars(select(CabinetAlias))}
-    for r in eligible:
-        if not r.sterilization and ordinary:
-            room = ordinary.get(key(r.cabinet))
-            if not room or room.cabinet_id not in branches:
-                rejected.add(r.date)
-                db.add(ScheduleIssue(day=r.date, message=f"Кабинет · {r.cabinet}"))
-                continue
-            r = replace(r, cabinet_id=room.cabinet_id, chair_no=room.chair_no, branch_id=branches[room.cabinet_id])
-        if r.sterilization:
-            cabinet_id = room_ids.get(key(r.cabinet))
-            if cabinet_id is None:
-                rejected.add(r.date)
-                db.add(ScheduleIssue(day=r.date, message=f"Стерилизационная · {r.cabinet or 'нет кабинета'}"))
-                continue
-            r = replace(
-                r,
-                cabinet_id=cabinet_id,
-                branch_id=branches[cabinet_id],
-                doctor_name="Стерилизационная",
-                speciality="Стерилизация",
-            )
-        if r.doctor_alias is None:
-            resolved.append(r)
-            continue
-        doctor, doc = aliases.get(key(r.doctor_alias), (None, None))
-        assistant, worker = aliases.get(key(r.assistant_alias), (None, None))
-        problem = None
-        if not r.sterilization and (not doctor or doctor.role != Position.DOCTOR):
-            problem = f"Врач · {r.doctor_alias or 'нет имени'}"
-        elif not r.assistant_alias and r.scheduled_assistant_name:
-            problem = "Пропущено имя ассистента"
-        elif r.assistant_alias and (
-            not assistant or assistant.role == Position.DOCTOR or (not r.sterilization and worker.id == doc.id)
-        ):
-            problem = f"Ассистент · {r.assistant_alias}"
-        if problem:
-            rejected.add(r.date)
-            db.add(ScheduleIssue(day=r.date, message=problem))
-            continue
-        resolved.append(
-            replace(
-                r,
-                doctor_alias=None,
-                assistant_alias=None,
-                doctor_position=None if r.sterilization else doctor.id,
-                assistant_position=assistant.id if assistant else None,
-                doctor_name="Стерилизационная" if r.sterilization else doc.full_name,
-                scheduled_assistant_name=worker.full_name if worker else None,
-                speciality=r.speciality or doctor.speciality,
-            )
-        )
-    return resolved, rejected
+    resolved, issues = match_schedule(eligible, aliases, room_ids, branches, ordinary)
+    db.add_all(ScheduleIssue(day=day, message=message) for day, message in issues)
+    return resolved, {day for day, _ in issues}

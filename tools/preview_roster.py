@@ -18,9 +18,10 @@ from app.infrastructure.db.models import (
     ShiftPlan,
     Worker,
 )
-from app.infrastructure.db.positions import Job, roster
+from app.infrastructure.db.positions import roster
 from app.infrastructure.db.sterilization import schedule_rooms
 from app.infrastructure.sheets.gateway import SheetsGateway
+from app.presentation.jobs import Job
 from app.staff import replace_roles
 from app.text_utils import name_key as key
 from sqlalchemy import select, text

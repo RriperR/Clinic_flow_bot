@@ -6,9 +6,9 @@ from pydantic import BaseModel
 from app.application import directory as use_cases
 from app.application.errors import ApplicationError
 from app.domain.workers.roles import Position
-from app.infrastructure.db.positions import Job
 from app.infrastructure.db.staff_store import SqlStaffStore
 from app.presentation.errors import as_http
+from app.presentation.jobs import Job
 from app.web_access import (
     admin_dependency,
     employee_dependency,

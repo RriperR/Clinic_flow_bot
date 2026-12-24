@@ -3,7 +3,8 @@ from app.application.shifts.booking import BookingService
 from app.domain.shifts.booking import Actor, ConfirmationRequiredError, ConflictError, Selection
 from app.infrastructure.db.booking import SqlBookingStore
 from app.infrastructure.db.models import Base, Worker
-from app.infrastructure.db.positions import Job, roster
+from app.infrastructure.db.positions import roster
+from app.presentation.jobs import Job
 from app.staff import replace_roles
 from fastapi import HTTPException
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine

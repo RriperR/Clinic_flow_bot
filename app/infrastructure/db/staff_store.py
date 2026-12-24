@@ -1,6 +1,7 @@
 from sqlalchemy import delete, select
 
 from app.application import errors
+from app.domain.workers.jobs import InvalidJobError
 from app.domain.workers.roles import MAIN_BRANCH
 from app.infrastructure.db.access import access, is_admin
 from app.infrastructure.db.auth import lock_phone
@@ -15,7 +16,7 @@ from app.infrastructure.db.models import (
     WebSession,
     Worker,
 )
-from app.infrastructure.db.positions import InvalidJobError, JobConflictError, positions, roster, save_jobs
+from app.infrastructure.db.positions import JobConflictError, positions, roster, save_jobs
 from app.infrastructure.db.reports import report_details, reports_for_staff
 from app.infrastructure.db.sterilization import rooms
 from app.infrastructure.db.store import SqlStore
@@ -94,7 +95,7 @@ class SqlStaffStore(SqlStore):
         except InvalidJobError as exc:
             raise errors.InvalidInputError(str(exc)) from exc
         except JobConflictError as exc:
-            raise errors.ConflictError(str(exc) or None) from exc
+            raise errors.ConflictError(str(exc)) from exc
 
     async def plan(self, worker_id, today, assigned_only):
         stmt = select(Shift).where(Shift.date >= today).order_by(Shift.date, Shift.type.desc(), Shift.id)
