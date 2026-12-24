@@ -274,6 +274,7 @@ class KnowledgeItem(Base):
 
 class Account(Base):
     __tablename__ = "accounts"
+    key_offer_seen: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     worker_id: Mapped[int] = mapped_column(ForeignKey("workers.id", ondelete="CASCADE"), unique=True)
     blocked: Mapped[bool] = mapped_column(default=False)
@@ -314,6 +315,7 @@ class OutgoingCall(Base):
 
 class Passkey(Base):
     __tablename__ = "passkeys"
+    label: Mapped[str | None] = mapped_column(String(100))
     credential: Mapped[str] = mapped_column(String(1400), primary_key=True)
     identity_id: Mapped[int] = mapped_column(ForeignKey("login_identities.id", ondelete="CASCADE"))
     public_key: Mapped[str] = mapped_column(Text)
@@ -329,6 +331,8 @@ class PasskeyChallenge(Base):
 
 class WebSession(Base):
     __tablename__ = "web_sessions"
+    device: Mapped[str | None] = mapped_column(String(100))
+    passkey_id: Mapped[str | None] = mapped_column(ForeignKey("passkeys.credential", ondelete="CASCADE"))
     digest: Mapped[str] = mapped_column(String(64), primary_key=True)
     identity_id: Mapped[int] = mapped_column(ForeignKey("login_identities.id", ondelete="CASCADE"))
     expires: Mapped[int] = mapped_column(BigInteger)

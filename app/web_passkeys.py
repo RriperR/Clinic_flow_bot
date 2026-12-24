@@ -39,6 +39,10 @@ class Proof(BaseModel):
     credential: dict
 
 
+class Registration(Proof):
+    label: str = Field(default="", max_length=100)
+
+
 def enabled():
     config = auth_config()
     if "passkey" not in config.methods:
@@ -54,6 +58,9 @@ async def owner(db, request, *, fresh=True):
     source = await db.get(LoginIdentity, session.identity_id)
     worker = await auth.valid_worker(db, source)
     if not worker or not await login_worker(db, worker.id, source.provider):
+        raise HTTPException(401)
+    # A reset may have completed while waiting for the worker lock.
+    if not await db.scalar(select(WebSession.digest).where(WebSession.digest == digest).with_for_update()):
         raise HTTPException(401)
     recent = source.provider in PHONE and session.expires > time.time() + auth.LIFETIME - 600
     if fresh and not recent:
@@ -96,8 +103,43 @@ async def consume(challenge, digest=None):
 async def info(request: Request):
     enabled()
     async with auth.async_session() as db:
-        _, _, _, identity, recent = await owner(db, request, fresh=False)
-        return {"count": len(await credentials(db, identity)), "recent": recent}
+        _, source, _, identity, recent = await owner(db, request, fresh=False)
+        account = await db.get(Account, source.account_id)
+        keys = []
+        if identity:
+            for key in await db.scalars(
+                select(Passkey).where(Passkey.identity_id == identity.id).order_by(Passkey.credential)
+            ):
+                handle = auth.session_hash("key:" + key.credential)
+                keys.append(dict(id=handle, label=key.label or "Ключ", suffix=handle[:6]))
+        return dict(count=len(keys), keys=keys, recent=recent, offer=recent and not keys and not account.key_offer_seen)
+
+
+@router.post("/dismiss")
+async def dismiss(request: Request):
+    enabled()
+    async with auth.async_session.begin() as db:
+        _, source, _, _, _ = await owner(db, request, fresh=False)
+        (await db.get(Account, source.account_id)).key_offer_seen = True
+    return {"ok": True}
+
+
+@router.post("/{handle}/revoke")
+async def revoke(handle: str, request: Request):
+    enabled()
+    async with auth.async_session.begin() as db:
+        _, _, _, identity, _ = await owner(db, request)
+        credential = next(
+            (key for key in await credentials(db, identity) if auth.session_hash("key:" + key) == handle), None
+        )
+        if not credential:
+            raise HTTPException(404)
+        # Older sessions have no credential link and cannot safely be attributed to another key.
+        await db.execute(
+            delete(WebSession).where(WebSession.identity_id == identity.id, WebSession.passkey_id.is_(None))
+        )
+        await db.execute(delete(Passkey).where(Passkey.credential == credential, Passkey.identity_id == identity.id))
+    return {"ok": True}
 
 
 @router.post("/reset")
@@ -152,7 +194,7 @@ def expected(config, data):
 
 
 @router.post("/register")
-async def register(data: Proof, request: Request):
+async def register(data: Registration, request: Request):
     config = enabled()
     await consume(data.challenge, auth.session_hash(request.cookies.get(auth.COOKIE, "")))
     try:
@@ -161,11 +203,13 @@ async def register(data: Proof, request: Request):
         raise HTTPException(401) from None
     try:
         async with auth.async_session.begin() as db:
-            _, _, _, identity, _ = await owner(db, request)
+            _, source, _, identity, _ = await owner(db, request)
             if not identity or len(await credentials(db, identity)) >= 10 or len(proof.credential_id) > 1023:
                 raise HTTPException(409)
+            (await db.get(Account, source.account_id)).key_offer_seen = True
             db.add(
                 Passkey(
+                    label=data.label.strip() or auth.device_label(request),
                     credential=bytes_to_base64url(proof.credential_id),
                     identity_id=identity.id,
                     public_key=bytes_to_base64url(proof.credential_public_key),
@@ -221,5 +265,5 @@ async def login(data: Proof, request: Request, response: Response):
         except (WebAuthnException, ValueError, TypeError, KeyError, AttributeError, IndexError):
             raise HTTPException(401) from None
         key.counter = proof.new_sign_count
-        auth.issue_session(db, response, identity)
+        auth.issue_session(db, response, identity, request, passkey_id=key.credential)
     return {"ok": True}

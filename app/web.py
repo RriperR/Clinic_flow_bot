@@ -18,6 +18,7 @@ from app import (
     web_knowledge,
     web_passkeys,
     web_quizzes,
+    web_sessions,
     web_shifts,
 )
 from app.auth_config import auth_config
@@ -30,6 +31,7 @@ app = FastAPI(title="Clinic Flow", openapi_url=None if os.getenv("APP_ENV") == "
 auth_config()
 app.include_router(router)
 app.include_router(web_passkeys.router)
+app.include_router(web_sessions.router)
 app.include_router(staff.router)
 app.include_router(web_avatars.router)
 app.include_router(web_admin.router)

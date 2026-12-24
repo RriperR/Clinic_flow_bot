@@ -137,6 +137,7 @@ class Authenticator:
     def __init__(self):
         self.private = ec.generate_private_key(ec.SECP256R1())
         self.cid = secrets.token_bytes(32)
+        self.counter = 0
         self.rp = hashlib.sha256(b"clinic.test").digest()
 
     def proof(self, opts, *, origin=ORIGIN, uv=True):
@@ -147,7 +148,9 @@ class Authenticator:
         ).encode()
         response = {"clientDataJSON": encode(client)}
         flags = (5 if uv else 1) | (64 if create else 0)
-        data = self.rp + bytes([flags]) + (0 if create else 1).to_bytes(4, "big")
+        if not create:
+            self.counter += 1
+        data = self.rp + bytes([flags]) + self.counter.to_bytes(4, "big")
         if create:
             self.handle = opts["user"]["id"]
             point = self.private.public_key().public_numbers()
@@ -202,3 +205,95 @@ async def test_outgoing_unknown_phone(client):
     assert (await client.post("call-status", json=data)).json()["status"] == "pending"
     assert (await client.post("call-status", json=data)).status_code == 401
     assert not client.cookies
+
+
+async def register_device(client, label):
+    device = Authenticator()
+    opts = (await client.post("passkeys/register/options")).json()
+    assert (await client.post("passkeys/register", json={**device.proof(opts), "label": label})).status_code == 200
+    return device
+
+
+async def use_device(client, device):
+    opts = (await client.post("passkeys/login/options")).json()
+    return await client.post("passkeys/login", json=device.proof(opts))
+
+
+def switch_cookie(client, token):
+    client.cookies.clear()
+    client.cookies.set(web_auth.COOKIE, token, domain="clinic.test", path="/")
+
+
+async def test_device_controls(client):
+    await signin(client)
+    original = client.cookies[web_auth.COOKIE]
+    assert (await client.get("passkeys")).json()["offer"]
+    assert (await client.post("passkeys/dismiss")).status_code == 200
+    assert not (await client.get("passkeys")).json()["offer"]
+    first = await register_device(client, "Личный")
+    second = await register_device(client, "Рабочий")
+    info = (await client.get("passkeys")).json()
+    assert info["count"] == 2
+    handle = next(k["id"] for k in info["keys"] if k["label"] == "Личный")
+    assert encode(first.cid) not in str(info)
+    for device in [first, second]:
+        client.cookies.clear()
+        assert (await use_device(client, device)).status_code == 200
+    other = client.cookies[web_auth.COOKIE]
+    assert (await client.post(f"passkeys/{handle}/revoke")).status_code == 403
+    switch_cookie(client, original)
+    assert (await client.post(f"passkeys/{handle}/revoke")).status_code == 200
+    assert (await client.get("passkeys")).json()["count"] == 1
+    assert (await use_device(client, first)).status_code == 401
+    sessions = (await client.get("sessions")).json()
+    assert len(sessions) == 2 and sessions[0]["current"] and sessions[1]["method"] == "passkey"
+    assert original not in str(sessions) and web_auth.session_hash(original) not in str(sessions)
+    assert (await client.post("sessions/" + sessions[0]["id"] + "/revoke")).status_code == 409
+    assert (await client.post("sessions/" + sessions[1]["id"] + "/revoke")).status_code == 200
+    switch_cookie(client, other)
+    assert (await client.get("me")).status_code == 401
+    switch_cookie(client, original)
+    assert (await client.post("sessions/all/revoke")).status_code == 200
+    assert (await client.get("me")).status_code == 401
+    assert (await use_device(client, second)).status_code == 200
+
+
+async def test_manager_lost_phone(client):
+    from app.infrastructure.db.models import Appointment, AuditEvent, Branch, LoginIdentity, Passkey
+    from app.web_sessions import handle
+
+    await signin(client)
+    device = await register_device(client, "Телефон")
+    original = client.cookies[web_auth.COOKIE]
+    async with web_auth.async_session.begin() as db:
+        db.add(Worker(id=2, phone="79000000012", full_name="Nurse"))
+        await db.flush()
+        db.add(Account(id=2, worker_id=2))
+        await db.flush()
+        db.add(LoginIdentity(id=3, account_id=2, provider="flash_call", phone="79000000012", subject="79000000012"))
+        await db.flush()
+        db.add(
+            WebSession(digest=web_auth.session_hash("other"), identity_id=3, expires=int(web_auth.time.time()) + 600)
+        )
+    assert (await client.post(f"sessions/{handle(web_auth.session_hash('other'))}/revoke")).status_code == 404
+    switch_cookie(client, "other")
+    url = ORIGIN + "/api/staff/directory/1/reset-access"
+    assert (await client.post(url)).status_code == 403
+    async with web_auth.async_session.begin() as db:
+        db.add(Branch(id=1, name="Филиал"))
+        await db.flush()
+        db.add_all([Appointment(worker_id=i, branch_id=1, role="head_nurse") for i in (1, 2)])
+    assert (await client.post(url)).status_code == 403
+    assert (await client.post(url.replace("/1/", "/2/"))).status_code == 403
+    async with web_auth.async_session.begin() as db:
+        (await db.scalar(select(Appointment).where(Appointment.worker_id == 1))).role = "assistant"
+    assert (await client.post(url)).status_code == 200
+    assert (await client.get("me")).status_code == 200
+    switch_cookie(client, original)
+    assert (await client.get("me")).status_code == 401
+    assert (await use_device(client, device)).status_code == 401
+    async with web_auth.async_session() as db:
+        assert not await db.scalar(select(Passkey))
+        assert not await db.get(LoginCode, 1)
+        assert (await db.get(Worker, 1)).is_active
+        assert (await db.scalar(select(AuditEvent).where(AuditEvent.action == "staff.reset_access"))).actor_id == 2

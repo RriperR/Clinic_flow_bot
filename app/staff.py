@@ -2,13 +2,23 @@ from datetime import date
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
-from sqlalchemy import select, text
+from sqlalchemy import delete, select, text
 
 from app.application.registration.phone import normalize_phone
 from app.application.reports.actual import period_starts
 from app.domain.workers.roles import ASSISTANT_POSITIONS, MAIN_BRANCH, Position
 from app.infrastructure.db.audit import record
-from app.infrastructure.db.models import Appointment, ScheduleIssue, Shift, Worker
+from app.infrastructure.db.models import (
+    Account,
+    Appointment,
+    LoginCode,
+    LoginIdentity,
+    PasskeyChallenge,
+    ScheduleIssue,
+    Shift,
+    WebSession,
+    Worker,
+)
 from app.infrastructure.db.positions import InvalidJobError, Job, JobConflictError, roster, save_jobs
 from app.infrastructure.db.reports import report_details, reports_for_staff
 from app.infrastructure.db.sterilization import rooms
@@ -253,6 +263,29 @@ async def save_worker(data: StaffData, employee=employee_dependency, worker_id: 
         roles=sorted(roles),
         changes=changes,
     )
+    await db.commit()
+    return {"ok": True}
+
+
+@router.post("/directory/{worker_id}/reset-access")
+async def reset_access(worker_id: int, employee=manager_dependency):
+    db, actor = employee
+    target = await db.get(Worker, worker_id, with_for_update=True)
+    if not target or not target.active_employee:
+        raise HTTPException(404)
+    await editable(db, actor, target, set())
+    await db.execute(delete(LoginCode).where(LoginCode.worker_id == target.id))
+    account = await db.scalar(select(Account).where(Account.worker_id == worker_id))
+    if account:
+        account.key_offer_seen = False
+        linked = select(LoginIdentity.id).where(LoginIdentity.account_id == account.id)
+        sessions = select(WebSession.digest).where(WebSession.identity_id.in_(linked))
+        await db.execute(delete(PasskeyChallenge).where(PasskeyChallenge.session_digest.in_(sessions)))
+        await db.execute(delete(WebSession).where(WebSession.identity_id.in_(linked)))
+        await db.execute(
+            delete(LoginIdentity).where(LoginIdentity.account_id == account.id, LoginIdentity.provider == "passkey")
+        )
+    record(db, actor.id, "staff.reset_access", worker_id)
     await db.commit()
     return {"ok": True}
 

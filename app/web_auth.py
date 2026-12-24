@@ -115,9 +115,41 @@ async def methods():
     return {"methods": auth_config().methods}
 
 
-def issue_session(db, response, identity):
+def device_label(request):
+    ua = request.headers.get("user-agent", "").lower()
+    platform = next(
+        (name for name in ("iPhone", "iPad", "Android", "Windows", "Macintosh", "Linux") if name.lower() in ua),
+        "Устройство",
+    )
+    browser = next(
+        (
+            name
+            for part, name in (
+                ("edg/", "Edge"),
+                ("crios/", "Chrome"),
+                ("chrome/", "Chrome"),
+                ("fxios/", "Firefox"),
+                ("firefox/", "Firefox"),
+                ("safari/", "Safari"),
+            )
+            if part in ua
+        ),
+        "Браузер",
+    )
+    return f"{platform} · {browser}"
+
+
+def issue_session(db, response, identity, request, *, passkey_id=None):
     token = secrets.token_urlsafe(32)
-    db.add(WebSession(digest=session_hash(token), identity_id=identity.id, expires=int(time.time()) + LIFETIME))
+    db.add(
+        WebSession(
+            digest=session_hash(token),
+            identity_id=identity.id,
+            expires=int(time.time()) + LIFETIME,
+            device=device_label(request),
+            passkey_id=passkey_id,
+        )
+    )
     response.set_cookie(COOKIE, token, max_age=LIFETIME, secure=True, httponly=True, samesite="strict")
 
 
@@ -231,7 +263,7 @@ async def request_code(data: Phone, tasks: BackgroundTasks, request: Request):
     return reply
 
 
-async def complete(challenge, response, *, code=None, confirmed=False):
+async def complete(challenge, response, request, *, code=None, confirmed=False):
     now = int(time.time())
     async with async_session.begin() as db:
         row = (
@@ -258,7 +290,7 @@ async def complete(challenge, response, *, code=None, confirmed=False):
             if not identity:
                 raise HTTPException(401)
             record.attempts = 0
-            issue_session(db, response, identity)
+            issue_session(db, response, identity, request)
             return {"name": worker.full_name}
     raise HTTPException(401)
 
@@ -266,7 +298,7 @@ async def complete(challenge, response, *, code=None, confirmed=False):
 @router.post("/verify")
 async def verify(data: Verification, response: Response, request: Request):
     await check_rate(request, "verify", 60)
-    return await complete(data.challenge, response, code=data.code)
+    return await complete(data.challenge, response, request, code=data.code)
 
 
 @router.post("/call-status")
@@ -299,7 +331,7 @@ async def call_status(data: Challenge, response: Response, request: Request):
     if status == "expired":
         raise HTTPException(401)
     if status == "confirmed":
-        await complete(data.challenge, response, confirmed=True)
+        await complete(data.challenge, response, request, confirmed=True)
     return {"status": status}
 
 
