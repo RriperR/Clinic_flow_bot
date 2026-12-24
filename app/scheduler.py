@@ -12,8 +12,10 @@ from apscheduler.triggers.combining import OrTrigger
 from apscheduler.triggers.cron import CronTrigger
 
 from app.application.admin.sync_use_case import AdminSyncService, parse_schedule
+from app.application.feedback import auto_assign
 from app.config import SheetsSettings
 from app.domain.shifts.value_objects import SHIFT_HOURS
+from app.infrastructure.db.feedback_store import SqlFeedbackStore
 from app.infrastructure.db.models import async_session
 from app.infrastructure.db.repositories import (
     SqlAlchemyPairRepository,
@@ -21,7 +23,6 @@ from app.infrastructure.db.repositories import (
     SqlAlchemySurveyRepository,
     SqlAlchemyWorkerRepository,
 )
-from app.infrastructure.db.review_assignments import auto_assign
 from app.infrastructure.sheets.gateway import SheetsGateway
 from app.operations import heartbeat, monitored, purge_expired
 
@@ -33,7 +34,7 @@ async def issue_feedback():
         kind: int(value) for kind in ("doctor", "assistant") if (value := os.getenv(f"FEEDBACK_FOR_{kind.upper()}_ID"))
     }
     async with async_session.begin() as db:
-        count, skipped = await auto_assign(db, datetime.now(), ids)
+        count, skipped = await auto_assign(SqlFeedbackStore(db), datetime.now(), ids)
     log.info("Feedback assignments: %s, skipped shifts: %s", count, skipped)
 
 

@@ -42,6 +42,15 @@ async def assignments(
     ]
 
 
+def _new_template(store: FeedbackStore, existing, title, texts, ratings):
+    # The legacy sheet owns nonnegative IDs. Keep local templates immutable.
+    survey = store.template(min([-9999, *(s.id for s in existing)]) - 1, title)
+    for i, (question, rating) in enumerate(zip(texts, ratings, strict=True), 1):
+        setattr(survey, f"question{i}", question.strip())
+        setattr(survey, f"question{i}_type", "int" if rating else "str")
+    return survey
+
+
 async def create_template(store: FeedbackStore, actor, data):
     if not data.title.strip() or any(not q.strip() or len(q) > 500 for q in data.questions):
         raise errors.InvalidInputError()
@@ -50,11 +59,7 @@ async def create_template(store: FeedbackStore, actor, data):
     existing = await store.surveys()
     if any(name_key(s.speciality) == name_key(title) for s in existing):
         raise errors.ConflictError()
-    # The legacy sheet owns nonnegative IDs. Keep local templates immutable.
-    survey = store.template(min([-9999, *(s.id for s in existing)]) - 1, title)
-    for i, (question, rating) in enumerate(zip(data.questions, data.ratings, strict=True), 1):
-        setattr(survey, f"question{i}", question.strip())
-        setattr(survey, f"question{i}_type", "int" if rating else "str")
+    survey = _new_template(store, existing, title, data.questions, data.ratings)
     store.audit(actor.id, "feedback.template", survey.id)
     await store.commit()
     return {"ok": True}
@@ -142,3 +147,44 @@ async def submit(store: FeedbackStore, actor, pair_id, data, flow):
     if not await flow.save_answers(pair, survey, answers):
         raise errors.ConflictError()
     return {"ok": True}
+
+
+DEFAULTS = {
+    "doctor": (
+        "Работа с врачом",
+        "Насколько понятными были просьбы врача?",
+        "Как вы оцените взаимодействие во время приёма?",
+    ),
+    "assistant": (
+        "Работа с ассистентом",
+        "Как был подготовлен кабинет?",
+        "Как вы оцените помощь ассистента на приёме?",
+    ),
+}
+
+
+async def auto_assign(store: FeedbackStore, now, template_ids):
+    await store.lock()
+    pairs, skipped = await store.candidates(now)
+    if not pairs:
+        return 0, skipped
+    available = await store.templates()
+    chosen = {}
+    for kind, (title, first, second) in DEFAULTS.items():
+        template_id = template_ids.get(kind)
+        if template_id is not None:
+            if template_id not in available:
+                raise ValueError(f"Unknown feedback template for {kind}: {template_id}")
+            chosen[kind] = available[template_id]
+            continue
+        title = "PWA · " + title + " · авто"
+        survey = next((s for s in available.values() if s.speciality == title), None)
+        if not survey:
+            existing = await store.surveys()
+            if any(s.speciality == title for s in existing):
+                raise ValueError(f"Invalid feedback template for {kind}")
+            texts = (first, second, "Насколько слаженно прошла смена?", "Что особенно помогло?", "Что можно улучшить?")
+            survey = _new_template(store, existing, title, texts, (True, True, True, False, False))
+            await store.flush()
+        chosen[kind] = survey
+    return store.create_pairs(pairs, chosen), skipped

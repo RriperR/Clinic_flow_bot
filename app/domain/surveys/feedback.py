@@ -1,4 +1,4 @@
-from collections import defaultdict
+from collections import Counter, defaultdict
 from datetime import timedelta
 
 from app.domain.shifts.value_objects import finished_slot
@@ -109,3 +109,28 @@ def eligible_pairs(shifts, active, roles, known, now):
                 )
             )
     return result, skipped
+
+
+def valid_templates(surveys):
+    counts = Counter(s.speciality for s in surveys)
+    return {
+        s.id: s for s in surveys if s.speciality and counts[s.speciality] == 1 and all(q["text"] for q in questions(s))
+    }
+
+
+def pair_values(pairs, surveys):
+    for pair in pairs:
+        for kind in pair["targets"]:
+            other = "assistant" if kind == "doctor" else "doctor"
+            survey = surveys[kind]
+            yield dict(
+                subject_id=pair[other + "_id"],
+                object_id=pair[kind + "_id"],
+                subject=pair[other],
+                object=pair[kind],
+                date=pair["day"],
+                survey=survey.speciality,
+                survey_id=survey.id,
+                status="web",
+                weekday=pair["day"].strftime("%A"),
+            )

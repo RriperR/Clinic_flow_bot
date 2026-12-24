@@ -365,8 +365,9 @@ async def test_archived_employee_retained_but_excluded_from_reports(client):
 async def test_auto_reviews_after_shift(client):
     from datetime import datetime
 
+    from app.application.feedback import auto_assign
+    from app.infrastructure.db.feedback_store import SqlFeedbackStore
     from app.infrastructure.db.models import Shift
-    from app.infrastructure.db.review_assignments import auto_assign
 
     today = date.today()
     now = datetime.now().replace(hour=14, minute=0)
@@ -383,9 +384,9 @@ async def test_auto_reviews_after_shift(client):
                 Shift(date=today, type="evening", assistant_id=1, legacy_doctor_id=3, doctor_name="В"),
             ]
         )
-        assert await auto_assign(db, now.replace(hour=13), {}) == (0, 0)
-        assert await auto_assign(db, now, {}) == (4, 0)
-        assert await auto_assign(db, now.replace(hour=21), {}) == (0, 0)
+        assert await auto_assign(SqlFeedbackStore(db), now.replace(hour=13), {}) == (0, 0)
+        assert await auto_assign(SqlFeedbackStore(db), now, {}) == (4, 0)
+        assert await auto_assign(SqlFeedbackStore(db), now.replace(hour=21), {}) == (0, 0)
         pairs = list(await db.scalars(select(Pair).where(Pair.status == "web")))
         assert {(p.subject, p.object) for p in pairs} == {("А", "В"), ("В", "А"), ("Г", "В"), ("В", "Г")}
         assert len({p.survey for p in pairs}) == 2

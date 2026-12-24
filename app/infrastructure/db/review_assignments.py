@@ -1,9 +1,9 @@
-from collections import Counter, defaultdict
+from collections import defaultdict
 from datetime import timedelta
 
 from sqlalchemy import select, text
 
-from app.domain.surveys.feedback import eligible_pairs, questions
+from app.domain.surveys.feedback import eligible_pairs, pair_values, valid_templates
 from app.domain.workers.roles import MAIN_BRANCH
 from app.infrastructure.db.models import Appointment, Pair, Shift, Survey, Worker
 
@@ -49,84 +49,10 @@ async def candidates(db, now):
 
 async def templates(db):
     surveys = list(await db.scalars(select(Survey).order_by(Survey.speciality)))
-    counts = Counter(s.speciality for s in surveys)
-    return {
-        s.id: s for s in surveys if s.speciality and counts[s.speciality] == 1 and all(q["text"] for q in questions(s))
-    }
+    return valid_templates(surveys)
 
 
 def create_pairs(db, pairs, surveys):
-    count = 0
-    for pair in pairs:
-        for kind in pair["targets"]:
-            other = "assistant" if kind == "doctor" else "doctor"
-            survey = surveys[kind]
-            db.add(
-                Pair(
-                    subject_id=pair[other + "_id"],
-                    object_id=pair[kind + "_id"],
-                    subject=pair[other],
-                    object=pair[kind],
-                    date=pair["day"],
-                    survey=survey.speciality,
-                    survey_id=survey.id,
-                    status="web",
-                    weekday=pair["day"].strftime("%A"),
-                )
-            )
-            count += 1
-    return count
-
-
-DEFAULTS = {
-    "doctor": (
-        "Работа с врачом",
-        "Насколько понятными были просьбы врача?",
-        "Как вы оцените взаимодействие во время приёма?",
-    ),
-    "assistant": (
-        "Работа с ассистентом",
-        "Как был подготовлен кабинет?",
-        "Как вы оцените помощь ассистента на приёме?",
-    ),
-}
-
-
-async def auto_assign(db, now, template_ids):
-    await lock_assignments(db)
-    pairs, skipped = await candidates(db, now)
-    if not pairs:
-        return 0, skipped
-    available = await templates(db)
-    chosen = {}
-    for kind, (title, first, second) in DEFAULTS.items():
-        template_id = template_ids.get(kind)
-        if template_id is not None:
-            if template_id not in available:
-                raise ValueError(f"Unknown feedback template for {kind}: {template_id}")
-            chosen[kind] = available[template_id]
-            continue
-        title = "PWA · " + title + " · авто"
-        survey = next((s for s in available.values() if s.speciality == title), None)
-        if not survey:
-            if await db.scalar(select(Survey.id).where(Survey.speciality == title)) is not None:
-                raise ValueError(f"Invalid feedback template for {kind}")
-            smallest = await db.scalar(select(Survey.id).order_by(Survey.id).limit(1))
-            survey = Survey(
-                id=min(-9999, smallest or 0) - 1,
-                speciality=title,
-                question1=first,
-                question1_type="int",
-                question2=second,
-                question2_type="int",
-                question3="Насколько слаженно прошла смена?",
-                question3_type="int",
-                question4="Что особенно помогло?",
-                question4_type="str",
-                question5="Что можно улучшить?",
-                question5_type="str",
-            )
-            db.add(survey)
-            await db.flush()
-        chosen[kind] = survey
-    return create_pairs(db, pairs, chosen), skipped
+    records = [Pair(**values) for values in pair_values(pairs, surveys)]
+    db.add_all(records)
+    return len(records)
