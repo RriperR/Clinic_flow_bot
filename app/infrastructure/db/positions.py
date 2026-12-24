@@ -25,6 +25,16 @@ class Job(BaseModel):
     alias: str = Field(default="", max_length=80)
 
 
+async def positions(db, worker_id):
+    return sorted(
+        await db.scalars(
+            select(Appointment.role)
+            .distinct()
+            .where(Appointment.active, Appointment.worker_id == worker_id, Appointment.branch_id == MAIN_BRANCH)
+        )
+    )
+
+
 async def roster(db):
     return (
         await db.execute(

@@ -78,11 +78,18 @@ migrate 'alembic downgrade base && alembic upgrade head && alembic check'
 deploy/clinic run --rm --no-deps -T -e DB_NAME="$target" migrate python - <<'PY'
 import asyncio
 from datetime import date
-from fastapi import HTTPException
+from app.application.shifts.booking import BookingService
+from app.domain.shifts.booking import Actor, ConfirmationRequiredError, Selection
 from sqlalchemy import select
 from app.infrastructure.db.models import Appointment, Shift, Worker, async_session
 from app.infrastructure.db.sterilization import rooms
-from app.web_shifts import Selection, choose
+from app.infrastructure.db.booking import SqlBookingStore
+
+async def choose(db, worker, data, day, slot):
+    service = BookingService()
+    service.guess_shift_type_from_now = lambda: (slot, day)
+    source = "web" if worker.id == 1 else "telegram"
+    await service.change(SqlBookingStore(db, source), Actor(worker.id, worker.full_name, True), data)
 
 async def check():
     async with async_session.begin() as db:
@@ -101,8 +108,8 @@ async def check():
             try:
                 await choose(db, worker, data, day, "morning")
                 return 200
-            except HTTPException as error:
-                return error.status_code
+            except ConfirmationRequiredError:
+                return 412
 
     results = await asyncio.wait_for(asyncio.gather(signup(1), signup(2)), timeout=15)
     assert sorted(results) == [200, 412], results

@@ -1,4 +1,7 @@
 import pytest
+from app.application.shifts.booking import BookingService
+from app.domain.shifts.booking import Actor, ConfirmationRequiredError, ConflictError, Selection
+from app.infrastructure.db.booking import SqlBookingStore
 from app.infrastructure.db.models import Base, Worker
 from app.infrastructure.db.positions import Job, roster
 from app.staff import replace_roles
@@ -82,11 +85,16 @@ def test_sheet_headers():
     assert len(SheetsGateway.read_shifts(gateway)[0]) == 7
 
 
+async def choose(db, worker, data, day, slot):
+    service = BookingService()
+    service.guess_shift_type_from_now = lambda: (slot, day)
+    await service.change(SqlBookingStore(db), Actor(worker.id, worker.full_name, True, True), data)
+
+
 async def test_manual_positions(db):
     from datetime import date
 
     from app.infrastructure.db.models import Shift
-    from app.web_shifts import choose, Selection
     from sqlalchemy import select
 
     day = date.today()
@@ -99,16 +107,15 @@ async def test_manual_positions(db):
     row = (await db.scalars(select(Shift))).one()
     assert row.plan.doctor_position == target and row.speciality == "Б"
     assert row.assistant_id == 2 and not row.manual
-    with pytest.raises(HTTPException) as exc:
+    with pytest.raises(ConfirmationRequiredError):
         await choose(db, await db.get(Worker, 3), data, day, "morning")
-    assert exc.value.status_code == 412
     data.extra_confirmed = True
     await choose(db, await db.get(Worker, 3), data, day, "morning")
     assert set(await db.scalars(select(Shift.assistant_id))) == {2, 3}
 
 
 def test_doctor_choice_labels():
-    from app.web_shifts import choice_labels
+    from app.presentation.booking import choice_labels
 
     single = (1, "Иванов Иван", "Хирургия", "Иван")
     assert choice_labels([single]) == {1: "Иванов Иван"}
@@ -223,7 +230,6 @@ async def test_manual_shift_requires_branch_for_doctor(db):
     from datetime import date
 
     from app.infrastructure.db.models import Branch, Shift
-    from app.web_shifts import choose, Selection
     from sqlalchemy import select
 
     db.add_all([Branch(id=1, name="А"), Branch(id=2, name="Б")])
@@ -231,9 +237,8 @@ async def test_manual_shift_requires_branch_for_doctor(db):
     position = (await roster(db))[0][0].id
     data = Selection(day=day, slot="morning", action="manual", target=position, position_id=position)
     worker = await db.get(Worker, 2)
-    with pytest.raises(HTTPException) as exc:
+    with pytest.raises(ConflictError):
         await choose(db, worker, data, day, "morning")
-    assert exc.value.status_code == 409
     data.branch_id = 2
     await choose(db, worker, data, day, "morning")
     assert await db.scalar(select(Shift.branch_id)) == 2

@@ -102,14 +102,12 @@ async def test_review(client):
 async def test_take_with_one_connection(client, monkeypatch):
     from app import web_shifts
     from app.infrastructure.db.models import Shift
-    from app.infrastructure.db.unit_of_work import SqlAlchemyUnitOfWork
 
     today = date.today()
     async with repositories.async_session.begin() as db:
         db.add(Appointment(worker_id=1, branch_id=1, role="assistant"))
         db.add(Shift(id=1, date=today, type="morning", doctor_name="Врач"))
     monkeypatch.setattr(web_shifts.service, "guess_shift_type_from_now", lambda: ("morning", today))
-    monkeypatch.setattr(web_shifts.service, "_uow_factory", lambda: SqlAlchemyUnitOfWork(repositories.async_session))
     data = dict(day=today.isoformat(), slot="morning", action="take", target=1)
     assert (await client.post("shifts", json=data)).status_code == 200
     assert (await client.post("shifts", json=data)).status_code == 409

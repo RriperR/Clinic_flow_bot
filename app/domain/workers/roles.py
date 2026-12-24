@@ -10,3 +10,7 @@ class Position(StrEnum):
 
 
 ASSISTANT_POSITIONS = (Position.ASSISTANT, Position.HEAD_NURSE)
+
+
+def can_take_shifts(roles) -> bool:
+    return any(role in roles for role in ASSISTANT_POSITIONS)

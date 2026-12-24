@@ -9,6 +9,7 @@ import pytest
 @pytest.mark.parametrize(
     ("entrypoint", "unneeded"),
     [
+        ("app.application.shifts.booking", {"sqlalchemy", "fastapi", "aiogram", "app.infrastructure"}),
         ("app.scheduler", {"aiogram", "fastapi", "uvicorn"}),
         ("app.web", {"aiogram", "apscheduler", "gspread"}),
         ("app.bot", {"fastapi", "uvicorn", "apscheduler"}),

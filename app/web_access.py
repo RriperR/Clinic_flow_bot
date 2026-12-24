@@ -4,21 +4,12 @@ from fastapi import Depends, HTTPException
 from sqlalchemy import select
 
 from app.config import BotSettings
-from app.domain.workers.roles import ASSISTANT_POSITIONS, MAIN_BRANCH, Position
-from app.infrastructure.db.models import AdminUser, Appointment
+from app.domain.workers.roles import can_take_shifts, Position
+from app.infrastructure.db.models import AdminUser
+from app.infrastructure.db.positions import positions as positions
 from app.web_auth import current_employee
 
 employee_dependency = Depends(current_employee)
-
-
-async def positions(db, worker_id):
-    return sorted(
-        await db.scalars(
-            select(Appointment.role)
-            .distinct()
-            .where(Appointment.active, Appointment.worker_id == worker_id, Appointment.branch_id == MAIN_BRANCH)
-        )
-    )
 
 
 def admin_filter(worker):
@@ -39,7 +30,7 @@ async def access(db, worker):
     roles = await positions(db, worker.id)
     return {
         "roles": roles,
-        "can_take_shifts": any(role in roles for role in ASSISTANT_POSITIONS),
+        "can_take_shifts": can_take_shifts(roles),
         "can_manage_roles": admin,
         "can_view_team": admin or Position.HEAD_NURSE in roles,
     }
