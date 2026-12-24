@@ -141,6 +141,13 @@ SELECT count(*) AS historical_shifts_marked_for_import FROM shifts WHERE date < 
 SELECT count(*) AS active_workers, count(*) FILTER (WHERE phone IS NULL OR btrim(phone)='') AS missing_phone,
        count(*) FILTER (WHERE chat_id IS NULL OR btrim(chat_id)='') AS missing_chat
 FROM workers WHERE is_active;
+WITH cards AS (
+    SELECT is_active, phone, chat_id, count(*) OVER (PARTITION BY chat_id) AS links
+    FROM workers
+)
+SELECT count(*) FILTER (WHERE chat_id ~ '^[1-9][0-9]*$' AND links=1) AS can_share_own_contact,
+       count(*) FILTER (WHERE (chat_id ~ '^[1-9][0-9]*$' AND links=1) IS NOT TRUE) AS needs_phone_review
+FROM cards WHERE is_active AND nullif(btrim(phone),'') IS NULL;
 SELECT count(*) AS positions_after_upgrade FROM appointments;
 SQL
 # Run the real phone matching rules, without delivering codes or creating sessions.
