@@ -5,8 +5,7 @@ from dataclasses import dataclass, field
 from functools import lru_cache
 from urllib.parse import urlsplit
 
-CALLS = {"flash_call", "call_check"}
-PHONE = CALLS | {"telegram"}
+from app.domain.login import CALLS, PHONE
 
 
 @dataclass(frozen=True)

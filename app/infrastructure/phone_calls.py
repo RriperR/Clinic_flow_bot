@@ -4,9 +4,7 @@ import re
 
 import httpx
 
-
-class CallUnavailableError(Exception):
-    pass
+from app.application.registration.ports_identity import CallUnavailableError as CallUnavailableError
 
 
 class SmsRu:
