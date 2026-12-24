@@ -89,3 +89,8 @@ def future_slot(day: date, slot: str, now: datetime) -> bool:
 def finished_slot(day: date, slot: str | None, now: datetime) -> bool:
     hours = SHIFT_HOURS.get(slot)
     return hours is not None and datetime.combine(day, hours.end) <= now
+
+
+def no_assistant_required(label: str | None) -> bool:
+    """The clinic uses N/A in the planned assistant field even when an alias remains."""
+    return (label or "").strip().casefold() in {"#n/a", "n/a", "#н/д", "н/д"}

@@ -11,7 +11,7 @@ from app.domain.repositories import (
     SurveyRepository,
     WorkerRepository,
 )
-from app.domain.shifts.value_objects import format_shift_date, parse_shift_date, ShiftImportRow
+from app.domain.shifts.value_objects import format_shift_date, no_assistant_required, parse_shift_date, ShiftImportRow
 
 logger = logging.getLogger("bot")
 
@@ -24,6 +24,10 @@ def parse_schedule(rows: list[list[str]], skipped: list[date | None] | None = No
         fields = [cell.strip() for cell in row[1:7]]
         if not any(fields):
             continue
+        aliases = [cell.strip() for cell in row[7:9]]
+        if len(fields) > 3 and no_assistant_required(fields[3]):
+            fields[3] = ""
+            aliases = aliases[:1]
         code, day, doctor, planned, speciality, cabinet = (fields + [""] * 6)[:6]
         slot = {"1": "morning", "2": "evening"}.get(code)
         try:
@@ -31,9 +35,10 @@ def parse_schedule(rows: list[list[str]], skipped: list[date | None] | None = No
         except ValueError:
             skipped.append(None)
             continue
-        aliases = [cell.strip().casefold() for cell in row[7:9]]
+        doctor_alias = aliases[0] if aliases else None
+        assistant_alias = aliases[1] if len(aliases) > 1 and aliases[1].casefold() not in ("", "n") else None
         missing_alias = aliases and (
-            aliases[0] in ("", "n") or (planned.strip("-") and (len(aliases) < 2 or aliases[1] in ("", "n")))
+            doctor_alias.casefold() in ("", "n") or (planned.strip("-") and not assistant_alias)
         )
         if not slot or not doctor or missing_alias or any(cell.startswith("#") for cell in fields + aliases):
             skipped.append(shift_date)
@@ -46,8 +51,8 @@ def parse_schedule(rows: list[list[str]], skipped: list[date | None] | None = No
                 scheduled_assistant_name=None if planned == "-----------" else planned or None,
                 speciality=speciality,
                 cabinet=cabinet,
-                doctor_alias=row[7].strip() if len(row) > 7 else None,
-                assistant_alias=row[8].strip() if len(row) > 8 and row[8].strip().casefold() != "n" else None,
+                doctor_alias=doctor_alias,
+                assistant_alias=assistant_alias,
             )
         )
     if not schedule:

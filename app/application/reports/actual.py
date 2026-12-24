@@ -1,5 +1,6 @@
 from datetime import date, timedelta
 
+from app.domain.shifts.value_objects import no_assistant_required
 from app.text_utils import name_key
 
 METRICS = ("shifts", "manual", "given", "replacement")
@@ -23,7 +24,11 @@ def contributions(workers, shifts, start, end):
         if planned is None and not getattr(shift, "plan", None):
             # A spreadsheet lookup error provides no evidence of a replacement.
             label = name_key(shift.scheduled_assistant_name)
-            changed = label not in {"", "#n/a", "#н/д"} and label != name_key(getattr(shift, "assistant_name", None))
+            changed = (
+                bool(label)
+                and not no_assistant_required(label)
+                and label != name_key(getattr(shift, "assistant_name", None))
+            )
         if changed:
             metrics.append("replacement")
             if planned is not None:

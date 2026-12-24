@@ -114,10 +114,22 @@ async def test_partial_day():
     from datetime import date
 
     bad = ROW.copy()
-    bad[4] = "#N/A"
+    bad[4] = "#REF!"
     source, repo = Mock(), AsyncMock()
     source.read_shifts.return_value = schedule_rows([HEADER, bad, ROW, ROW[:7] + ["#REF!", "Асс"]])
     await AdminSyncService(source, Mock(), Mock(), Mock(), repo).sync_shifts()
     call = repo.sync_schedule.await_args
     assert len(call.args[0]) == 1
     assert call.kwargs["protected_dates"] == {date(2030, 12, 20)}
+
+
+@pytest.mark.parametrize("marker", ["#N/A", " N/A ", "#Н/Д"])
+def test_no_assistant_overrides_stale_alias(marker):
+    row = ROW.copy()
+    row[4] = marker
+    skipped = []
+    [shift] = parse_schedule(schedule_rows([HEADER, row]), skipped)
+    assert not skipped
+    assert shift.doctor_alias == "Док" and shift.cabinet == "2"
+    assert shift.assistant_alias is None and shift.scheduled_assistant_name is None
+    assert parse_schedule([row[:7]])[0].scheduled_assistant_name is None
