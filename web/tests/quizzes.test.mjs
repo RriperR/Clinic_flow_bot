@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { changeAnswer, mergeAttempts, groupResults } from '../src/quizzes/model.ts'
+import { changeAnswer, mergeAttempts, pickGroup } from '../src/quizzes/model.ts'
 
 const attempt = {
   id: 1,
@@ -28,10 +28,14 @@ test('new assignments keep unsaved answers only for matching versions', () => {
     assert.deepEqual(mergeAttempts([draft], [updated]), [updated])
   }
 })
-test('results use quiz identities and keep server order', () => {
-  const rows = [{ quiz: 2 }, { quiz: 1 }, { quiz: 2 }]
-  assert.deepEqual(groupResults(rows), [
-    [2, [rows[0], rows[2]]],
-    [1, [rows[1]]],
-  ])
+test('groups include head nurses as assistants and combined roles once', () => {
+  const staff = [
+    { id: 1, roles: ['doctor'] },
+    { id: 2, roles: ['head_nurse'] },
+    { id: 3, roles: ['doctor', 'assistant'] },
+    { id: 4, roles: [] },
+  ]
+  assert.deepEqual(pickGroup(staff, 'doctor'), [1, 3])
+  assert.deepEqual(pickGroup(staff, 'assistant'), [2, 3])
+  assert.deepEqual(pickGroup(staff, 'all'), [1, 2, 3, 4])
 })

@@ -1090,3 +1090,35 @@ img.avatar:not(header img, .person img, li > img) {
   padding: 8px 0;
   color: var(--teal);
 }
+
+.quiz-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: 10px 0;
+}
+.quizzes .quiz-actions .link,
+.quiz-row .link {
+  margin: 0;
+  padding: 8px 0;
+  font-size: 14px;
+}
+.quizzes small {
+  display: block;
+  color: var(--muted);
+  margin: 4px 0;
+}
+.quiz-row {
+  border-top: 1px solid var(--line);
+  padding: 12px 0;
+  overflow-wrap: anywhere;
+}
+.quiz-row ol {
+  padding-left: 20px;
+}
+.quiz-row li {
+  padding: 8px 0;
+}
+.quiz-row p {
+  margin: 4px 0;
+}

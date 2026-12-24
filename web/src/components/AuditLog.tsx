@@ -27,6 +27,9 @@ const actions: Record<string, string> = {
   'feedback.template': 'Создание анкеты',
   'feedback.assign': 'Назначение анкет',
   'quiz.create': 'Создание теста',
+  'quiz.cancel': 'Отмена назначения теста',
+  'quiz.archive': 'Архивация теста',
+  'quiz.restore': 'Восстановление теста',
   'quiz.assign': 'Назначение теста',
 }
 const catalog: Record<string, string> = {

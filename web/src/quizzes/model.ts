@@ -9,6 +9,7 @@ export type Attempt = {
   score: number | null
 }
 export type Result = {
+  started: boolean
   id: number
   worker: number
   quiz: number
@@ -44,12 +45,17 @@ export function mergeAttempts(previous: Attempt[], incoming: Attempt[]) {
   })
 }
 
-export function groupResults(results: Result[]) {
-  const groups = new Map<number, Result[]>()
-  for (const row of results) {
-    const group = groups.get(row.quiz)
-    if (group) group.push(row)
-    else groups.set(row.quiz, [row])
-  }
-  return [...groups]
+export type Template = {
+  title: string
+  questions: { text: string; options: string[]; correct: number[] }[]
+}
+
+export type Group = 'all' | 'doctor' | 'assistant'
+export function pickGroup(staff: { id: number; roles: string[] }[], group: Group) {
+  return staff
+    .filter(
+      ({ roles }) =>
+        group === 'all' || roles.includes(group) || (group === 'assistant' && roles.includes('head_nurse')),
+    )
+    .map(s => s.id)
 }

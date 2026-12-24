@@ -4,12 +4,15 @@ import { api, ApiError, request, type Employee } from '../api'
 import { QuizAttempt } from '../quizzes/QuizAttempt'
 import { QuizEditor } from '../quizzes/QuizEditor'
 import { QuizResults } from '../quizzes/QuizResults'
-import { type Attempt, mergeAttempts } from '../quizzes/model'
+import { type Attempt, type Template, mergeAttempts } from '../quizzes/model'
 
 export function Quizzes({ manager }: { manager: boolean }) {
   const [mine, setMine] = useState<Attempt[]>([])
   const [resultsRevision, refreshResults] = useState(0)
   const [staff, setStaff] = useState<Employee[]>([])
+  const [template, setTemplate] = useState<Template>()
+  const [saving, setSaving] = useState<number>()
+  const [unsaved, setUnsaved] = useState<number>()
   const [creating, setCreating] = useState(false)
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
@@ -19,6 +22,12 @@ export function Quizzes({ manager }: { manager: boolean }) {
     try {
       await action()
     } catch (e) {
+      if (e instanceof ApiError && [404, 409].includes(e.status)) {
+        setMessage('Состояние теста изменилось. Проверьте обновлённые данные.')
+        refreshResults(n => n + 1)
+        await load().catch(() => setMessage('Обновите страницу для загрузки тестов.'))
+        return
+      }
       setMessage(
         e instanceof ApiError && e.status === 422
           ? 'Проверьте вопросы, варианты ответов и выбор сотрудников.'
@@ -38,19 +47,46 @@ export function Quizzes({ manager }: { manager: boolean }) {
   }, [manager])
   function save(a: Attempt, finish: boolean) {
     if (finish && !window.confirm('Сдать тест? Изменить ответы после сдачи нельзя.')) return
+    setSaving(a.id)
+    setMine(old => old.map(t => (t.id === a.id ? a : t)))
     void run(async () => {
-      const result = await request<{ score: number | null }>('quizzes/' + a.id, {
-        answers: a.answers,
-        version: a.version,
-        finish,
-      })
-      setMine(old =>
-        old.map(t =>
-          t.id === a.id ? { ...t, done: finish, score: result.score, version: a.version + 1 } : t,
-        ),
-      )
-      setMessage(finish ? 'Тест сдан' : 'Черновик сохранён')
-      if (finish) refreshResults(n => n + 1)
+      try {
+        const result = await request<{ score: number | null }>('quizzes/' + a.id, {
+          answers: a.answers,
+          version: a.version,
+          finish,
+        })
+        setMine(old =>
+          old.map(t =>
+            t.id === a.id ? { ...a, done: finish, score: result.score, version: a.version + 1 } : t,
+          ),
+        )
+        setUnsaved(undefined)
+        if (finish) setMessage('Тест сдан')
+        if (finish || !a.version) refreshResults(n => n + 1)
+      } catch (e) {
+        if (e instanceof ApiError && [404, 409].includes(e.status)) {
+          setUnsaved(undefined)
+          throw e
+        }
+        setUnsaved(a.id)
+      } finally {
+        setSaving(undefined)
+      }
+    })
+  }
+  function editor(id?: number) {
+    void run(async () => {
+      if (!creating) {
+        const [people, source] = await Promise.all([
+          api.staff(),
+          id ? request<Template>('quizzes/' + id + '/template') : undefined,
+        ])
+        setStaff(people)
+        setTemplate(source)
+      }
+      setCreating(!creating)
+      window.scrollTo(0, 0)
     })
   }
   return (
@@ -60,21 +96,13 @@ export function Quizzes({ manager }: { manager: boolean }) {
       </a>
       <h1>Тестирование</h1>
       {manager && (
-        <button
-          className="choice"
-          disabled={busy}
-          onClick={() =>
-            void run(async () => {
-              if (!creating) setStaff(await api.staff())
-              setCreating(!creating)
-            })
-          }
-        >
+        <button className="choice" disabled={busy || unsaved !== undefined} onClick={() => editor()}>
           {creating ? 'Отменить создание' : '+ Создать тест'}
         </button>
       )}
       {manager && creating && (
         <QuizEditor
+          template={template}
           staff={staff}
           busy={busy}
           submit={data =>
@@ -96,16 +124,18 @@ export function Quizzes({ manager }: { manager: boolean }) {
             <QuizAttempt
               key={a.id}
               attempt={a}
-              busy={busy}
+              busy={busy || (unsaved !== undefined && unsaved !== a.id)}
+              saving={saving === a.id}
+              failed={unsaved === a.id}
               save={save}
-              onChange={next => setMine(old => old.map(item => (item.id === next.id ? next : item)))}
             />
           ))}
           {manager && (
             <QuizResults
+              copy={editor}
               key={resultsRevision}
               run={run}
-              busy={busy}
+              busy={busy || unsaved !== undefined}
               setMessage={setMessage}
               refreshAttempts={load}
             />

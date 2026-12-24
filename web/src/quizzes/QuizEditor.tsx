@@ -1,18 +1,21 @@
 import { useState } from 'react'
 import type { Employee } from '../api'
-import { toggle } from './model'
+import { Recipients } from './Recipients'
+import { toggle, type Template } from './model'
 const blank = () => ({ text: '', options: ['', ''], correct: [] as number[] })
 
 export function QuizEditor({
   staff,
+  template,
   submit,
   busy,
 }: {
   staff: Employee[]
+  template?: Template
   submit: (data: object) => void
   busy: boolean
 }) {
-  const [questions, setQuestions] = useState([blank()])
+  const [questions, setQuestions] = useState(template?.questions ?? [blank()])
   function change(index: number, patch: Partial<ReturnType<typeof blank>>) {
     setQuestions(questions.map((q, i) => (i === index ? { ...q, ...patch } : q)))
   }
@@ -22,12 +25,19 @@ export function QuizEditor({
       onSubmit={event => {
         event.preventDefault()
         const form = new FormData(event.currentTarget)
-        submit({ questions, title: form.get('title'), workers: form.getAll('worker').map(Number) })
+        const workers = form.getAll('worker').map(Number)
+        if (!workers.length) return
+        submit({ questions, title: form.get('title'), workers })
       }}
     >
       <label>
         Название
-        <input name="title" required maxLength={150} />
+        <input
+          name="title"
+          defaultValue={template && ('Копия · ' + template.title).slice(0, 150)}
+          required
+          maxLength={150}
+        />
       </label>
       {questions.map((q, i) => (
         <fieldset key={i}>
@@ -95,18 +105,11 @@ export function QuizEditor({
           + Вопрос
         </button>
       )}
-      <fieldset>
-        <legend>Кому назначить</legend>
-        {staff.map(s => (
-          <label key={s.id}>
-            <input type="checkbox" name="worker" value={s.id} />
-            {s.name}
-          </label>
-        ))}
-      </fieldset>
-      <button className="primary" disabled={busy || questions.some(q => !q.correct.length)}>
-        Назначить тест
-      </button>
+      <Recipients
+        staff={staff}
+        busy={busy || questions.some(q => !q.correct.length)}
+        label="Назначить тест"
+      />
     </form>
   )
 }
