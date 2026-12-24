@@ -115,7 +115,7 @@ class LoginService:
         method = data.method
         if method not in self.config.methods:
             raise errors.DeniedError()
-        await self.check_rate("request", 20)
+        await self.check_rate("request", 100)
         if method == "telegram" and not self.token:
             raise errors.UnavailableError()
         challenge = secrets.token_urlsafe(24)

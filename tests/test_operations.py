@@ -50,11 +50,11 @@ async def test_login_limits(sessions, monkeypatch):
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app), base_url="https://test/api/auth/", headers={"X-Clinic-Flow": "1"}
     ) as c:
-        for i in range(21):
+        for i in range(101):
             response = await c.post(
                 "request", json={"phone": "79000000000"}, headers={"X-Forwarded-For": f"192.0.2.{i}"}
             )
-            assert response.status_code == (200 if i < 20 else 429)
+            assert response.status_code == (200 if i < 100 else 429)
         assert response.headers["retry-after"] == "59"
         assert (await c.post("verify", json={"challenge": "a" * 32, "code": "111111"})).status_code == 401
         monkeypatch.setattr(time, "time", lambda: 1860)

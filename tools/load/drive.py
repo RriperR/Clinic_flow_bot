@@ -117,9 +117,9 @@ async def main():
         "shared-ip",
         [
             clients[1].post("auth/request", json={"phone": "70000009999"}, headers={"X-Forwarded-For": "192.0.2.200"})
-            for _ in range(50)
+            for _ in range(101)
         ],
-        {200: 20, 429: 30},
+        {200: 100, 429: 1},
     )
     paths = ("auth/me", "shifts", "staff/report", "instruments", "knowledge")
     start = time.monotonic()
