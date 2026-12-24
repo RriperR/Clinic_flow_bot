@@ -226,7 +226,7 @@ async def save_worker(data: StaffData, employee=employee_dependency, worker_id: 
         if target.full_name != data.name.strip():
             changes["name"] = [target.full_name, data.name.strip()]
         if normalize_phone(target.phone) != phone:
-            changes["phone"] = [f"•••{n[-4:]}" if n else None for n in (normalize_phone(target.phone), phone)]
+            changes["phone"] = [normalize_phone(target.phone), phone]
         if (target.speciality or "") != data.speciality.strip():
             changes["speciality"] = [target.speciality, data.speciality.strip()]
     else:

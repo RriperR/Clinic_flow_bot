@@ -714,7 +714,7 @@ async def test_staff_audit_and_active_directory(client):
     assert all(w["self"] for w in (await client.get(path)).json())
     deleted, updated, created = (await client.get("admin/audit")).json()["items"]
     assert deleted["action"] == "staff.deactivate" and deleted["actor_id"] == 1
-    assert updated["details"]["changes"] == {"name": ["АБ", "АВ"], "phone": ["•••0011", "•••0022"]}
+    assert updated["details"]["changes"] == {"name": ["АБ", "АВ"], "phone": ["79000000011", "79000000022"]}
     assert updated["details"]["previous"] == ["doctor"] and updated["details"]["roles"] == ["assistant"]
     assert created["target_id"] == updated["target_id"] == deleted["target_id"] == worker["id"]
 
