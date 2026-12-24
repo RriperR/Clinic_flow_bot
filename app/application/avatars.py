@@ -36,6 +36,6 @@ async def change_photo(store: AvatarsStore, actor, data, media):
     if old:
         try:
             await media.storage.delete(old)
-        except media.cleanup_errors:
+        except (OSError, errors.ApplicationError):
             logging.getLogger(__name__).warning("Could not remove obsolete avatar")
     return {"ok": True}

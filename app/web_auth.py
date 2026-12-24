@@ -4,6 +4,7 @@ from typing import Literal
 from fastapi import APIRouter, BackgroundTasks, Request, Response
 from pydantic import BaseModel, Field
 
+from app.application.errors import UnauthorizedError
 from app.application.registration.login import LIFETIME, LoginService, session_hash
 from app.auth_config import auth_config
 from app.config import BotSettings
@@ -109,6 +110,8 @@ async def call_status(data: Challenge, response: Response, request: Request):
 
 
 async def current_employee(request: Request):
+    if not request.cookies.get(COOKIE):
+        raise UnauthorizedError
     async with async_session() as db:
         worker = await login_service(request).authenticated(SqlIdentityStore(db))
         yield db, worker

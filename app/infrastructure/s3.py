@@ -11,9 +11,8 @@ import anyio
 import boto3
 from botocore.config import Config
 from botocore.exceptions import BotoCoreError, ClientError
-from fastapi import HTTPException
-from fastapi.responses import RedirectResponse
 
+from app.application import errors
 from app.media_config import S3Settings
 
 
@@ -74,15 +73,13 @@ class S3Storage:
     async def exists(self, key):
         try:
             await self._call(self.client.head_object, **self.params(key))
-        except HTTPException as exc:
-            if exc.status_code == 404:
-                return False
-            raise
+        except errors.MissingError:
+            return False
         return True
 
     async def download(self, key, mime, name=None):
         if not await self.exists(key):
-            raise HTTPException(404)
+            raise errors.MissingError
         disposition = "attachment" if mime == "application/pdf" else "inline"
         if name:
             disposition += "; filename*=UTF-8''" + quote(name, safe="")
@@ -96,7 +93,7 @@ class S3Storage:
             },
             ExpiresIn=self.ttl,
         )
-        return RedirectResponse(url, headers={"Cache-Control": "private, no-store", "Referrer-Policy": "no-referrer"})
+        return url
 
     @staticmethod
     async def _call(operation, **kwargs):
@@ -104,7 +101,7 @@ class S3Storage:
             return await anyio.to_thread.run_sync(partial(operation, **kwargs))
         except ClientError as exc:
             if exc.response["Error"]["Code"] in ("404", "NoSuchKey", "NotFound"):
-                raise HTTPException(404) from None
-            raise HTTPException(503, "Хранилище временно недоступно") from None
+                raise errors.MissingError from None
+            raise errors.UnavailableError("Хранилище временно недоступно") from None
         except BotoCoreError:
-            raise HTTPException(503, "Хранилище временно недоступно") from None
+            raise errors.UnavailableError("Хранилище временно недоступно") from None

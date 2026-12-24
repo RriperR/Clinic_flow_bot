@@ -3,8 +3,8 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
 from app.infrastructure.db.models import AssistantTurn, KnowledgeGap, KnowledgeManipulation
+from app.infrastructure.db.search import active_articles, search
 from app.infrastructure.db.store import SqlStore
-from app.knowledge_search import active_articles, search
 
 
 def recent(worker_id):

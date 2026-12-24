@@ -10,9 +10,8 @@ from typing import Protocol
 from uuid import uuid4
 
 import anyio
-from fastapi import HTTPException, Response
-from fastapi.responses import FileResponse
 
+from app.application import errors
 from app.media_config import media_settings
 
 
@@ -24,7 +23,7 @@ class AttachmentStorage(Protocol):
     def local_file(self, key: str) -> AbstractAsyncContextManager[Path]: ...
     async def delete(self, key: str) -> None: ...
     async def exists(self, key: str) -> bool: ...
-    async def download(self, key: str, mime: str, name: str | None = None) -> Response: ...
+    async def download(self, key: str, mime: str, name: str | None = None) -> Path | str: ...
 
 
 class LocalStorage:
@@ -59,19 +58,13 @@ class LocalStorage:
     @asynccontextmanager
     async def local_file(self, key: str):
         if not await self.exists(key):
-            raise HTTPException(404)
+            raise errors.MissingError
         yield self._path(key)
 
-    async def download(self, key: str, mime: str, name: str | None = None) -> Response:
+    async def download(self, key: str, mime: str, name: str | None = None) -> Path:
         if not await self.exists(key):
-            raise HTTPException(404)
-        return FileResponse(
-            self._path(key),
-            media_type=mime,
-            filename=name,
-            content_disposition_type="attachment" if mime == "application/pdf" else "inline",
-            headers={"X-Content-Type-Options": "nosniff", "Cache-Control": "private, no-store"},
-        )
+            raise errors.MissingError
+        return self._path(key)
 
 
 def create_storage() -> AttachmentStorage:
@@ -107,10 +100,7 @@ def jpeg(value):
     try:
         raw = b64decode(value, validate=True)
     except (ValueError, Error) as exc:
-        raise HTTPException(422) from exc
+        raise errors.InvalidInputError from exc
     if not raw.startswith(b"\xff\xd8\xff") or not raw.endswith(b"\xff\xd9"):
-        raise HTTPException(422)
+        raise errors.InvalidInputError
     return raw
-
-
-cleanup_errors = (OSError, HTTPException)

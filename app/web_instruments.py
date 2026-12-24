@@ -12,6 +12,7 @@ from app.infrastructure.db.repositories import (
     SqlAlchemyInstrumentMoveRepository,
     SqlAlchemyInstrumentRepository,
 )
+from app.presentation.downloads import download as download_response
 from app.web_access import employee_dependency
 
 router = APIRouter(prefix="/api/instruments")
@@ -49,4 +50,4 @@ async def transfer(data: Transfer, employee=employee_dependency):
 async def photo(move_id: int, side: Literal["before", "after"], employee=employee_dependency):
     db, actor = employee
     key = await use_cases.photo(SqlInstrumentsStore(db), actor, move_id, side)
-    return await attachments.storage.download(key, "image/jpeg")
+    return await download_response(attachments.storage, key, "image/jpeg")

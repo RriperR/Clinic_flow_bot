@@ -4,8 +4,10 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from app import attachments
+from app.application.errors import MissingError
 from app.media_archive import export_files, import_files
 from app.media_config import media_settings
+from app.presentation.downloads import download
 from fastapi import HTTPException
 from moto import mock_aws
 
@@ -33,7 +35,7 @@ async def test_s3_signed_download_and_cleanup(s3):
     async with s3.local_file(key) as path:
         assert path.read_bytes() == b"%PDF-1"
     assert not path.exists()
-    response = await s3.download(key, "application/pdf", "Файл.pdf")
+    response = await download(s3, key, "application/pdf", "Файл.pdf")
     url = urlsplit(response.headers["location"])
     assert url.path == f"/clinic-test/private/test/{key}"
     args = parse_qs(url.query)
@@ -42,9 +44,8 @@ async def test_s3_signed_download_and_cleanup(s3):
     assert args["response-content-disposition"][0].startswith("attachment")
     assert "no-store" in response.headers["cache-control"]
     await s3.delete(key)
-    with pytest.raises(HTTPException) as missing:
+    with pytest.raises(MissingError):
         await s3.download(key, "image/jpeg")
-    assert missing.value.status_code == 404
 
     with pytest.raises(RuntimeError):
         async with attachments.staged(attachments.single_chunk(b"photo")) as other:

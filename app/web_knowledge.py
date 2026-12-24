@@ -4,6 +4,7 @@ from pydantic import BaseModel, Field
 from app import attachments, pdf_reader
 from app.application import articles as use_cases
 from app.infrastructure.db.knowledge_store import SqlKnowledgeStore
+from app.presentation.downloads import download as download_response
 from app.web_access import employee_dependency, manager_dependency
 
 router = APIRouter(prefix="/api/knowledge")
@@ -79,7 +80,7 @@ async def upload(article_id: int, name: str, request: Request, employee=manager_
 async def download(key: str, employee=employee_dependency):
     db, actor = employee
     mime, name = await use_cases.download(SqlKnowledgeStore(db), actor, key)
-    return await attachments.storage.download(key, mime, name)
+    return await download_response(attachments.storage, key, mime, name)
 
 
 @router.get("/archive")
