@@ -1,3 +1,4 @@
+from contextlib import AbstractAsyncContextManager
 from typing import Protocol
 
 from app.application.store import Transaction
@@ -41,3 +42,14 @@ class IdentityStore(Transaction, Protocol):
 
 class CallUnavailableError(Exception):
     pass
+
+
+class Transactions(Protocol):
+    def __call__(self, *, write: bool = False) -> AbstractAsyncContextManager[IdentityStore]: ...
+
+
+class PasskeyGateway(Protocol):
+    def registration_options(self, config, subject, name, known): ...
+    def authentication_options(self, config): ...
+    def registration(self, config, data): ...
+    def authenticate(self, config, data, subject, key): ...

@@ -1,3 +1,4 @@
+import logging
 from collections import Counter, defaultdict
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
@@ -9,7 +10,6 @@ from app.domain.repositories import (
     SurveyRepository,
     WorkerRepository,
 )
-from app.logger import setup_logger
 
 
 class ReportsService:
@@ -26,7 +26,7 @@ class ReportsService:
         self.answers = answers
         self.shifts = shifts
         self.renderer = renderer
-        self.logger = setup_logger("reports", "reports.log")
+        self.logger = logging.getLogger("reports")
 
     async def send_monthly_reports(self, sender: MessageSender) -> None:
         self.logger.info("Starting monthly reports generation")

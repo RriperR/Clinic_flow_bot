@@ -3,11 +3,12 @@ import time
 
 from app.application import errors
 from app.application.registration.login import LIFETIME, LoginService, session_hash
+from app.application.registration.ports_identity import PasskeyGateway
 from app.domain.login import PHONE
 
 
 class PasskeyService:
-    def __init__(self, auth: LoginService, gateway):
+    def __init__(self, auth: LoginService, gateway: PasskeyGateway):
         self.auth = auth
         self.gateway = gateway
 

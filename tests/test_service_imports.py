@@ -30,3 +30,28 @@ print(*sorted(set(sys.argv[2:]).intersection(sys.modules)))
         check=True,
     )
     assert not result.stdout.strip(), f"{entrypoint} loaded {result.stdout.strip()}"
+
+
+def test_business_modules_load_without_adapters():
+    script = """
+import importlib, sys
+from pathlib import Path
+import app
+
+root = Path(app.__file__).parent
+for layer in ("domain", "application"):
+    for path in (root / layer).rglob("*.py"):
+        module = ".".join(path.relative_to(root.parent).with_suffix("").parts)
+        importlib.import_module(module.removesuffix(".__init__"))
+forbidden = {"sqlalchemy", "fastapi", "aiogram", "app.infrastructure", "app.logger", "app.config",
+             "gspread", "webauthn", "boto3", "apscheduler", "httpx", "pydantic"}
+print(*sorted(forbidden.intersection(sys.modules)))
+"""
+    result = subprocess.run(  # noqa: S603 - fixed imports in a clean Python interpreter
+        [sys.executable, "-c", script],
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=True,
+    )
+    assert not result.stdout.strip(), result.stdout

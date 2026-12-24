@@ -6,7 +6,7 @@ import time
 
 from app.application import errors
 from app.application.registration.phone import normalize_phone
-from app.application.registration.ports_identity import CallUnavailableError, IdentityStore
+from app.application.registration.ports_identity import CallUnavailableError, IdentityStore, Transactions
 from app.domain.login import CALLS
 
 LIFETIME = 30 * 86400
@@ -17,7 +17,7 @@ def session_hash(token):
 
 
 class LoginService:
-    def __init__(self, transactions, config, token, calls, deliver, *, ip, device, digest):
+    def __init__(self, transactions: Transactions, config, token, calls, deliver, *, ip, device, digest):
         self.transactions = transactions
         self.config = config
         self.token = token

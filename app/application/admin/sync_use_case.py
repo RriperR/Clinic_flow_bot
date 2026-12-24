@@ -1,4 +1,5 @@
 import asyncio
+import logging
 from datetime import date, datetime, timedelta
 
 from app.application.admin.ports import AdminSyncGateway
@@ -11,9 +12,8 @@ from app.domain.repositories import (
     WorkerRepository,
 )
 from app.domain.shifts.value_objects import format_shift_date, parse_shift_date, ShiftImportRow
-from app.logger import setup_logger
 
-logger = setup_logger("bot", "bot.log")
+logger = logging.getLogger("bot")
 
 
 def parse_schedule(rows: list[list[str]], skipped: list[date | None] | None = None) -> list[ShiftImportRow]:

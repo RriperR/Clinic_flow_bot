@@ -23,10 +23,12 @@ from app import (
 )
 from app.application.errors import ApplicationError
 from app.auth_config import auth_config
+from app.logger import setup_logger
 from app.operations import health_status
 from app.presentation.errors import application_error
 from app.web_auth import router
 
+setup_logger("agent", "agent.log")
 app = FastAPI(title="Clinic Flow", openapi_url=None if os.getenv("APP_ENV") == "production" else "/openapi.json")
 
 

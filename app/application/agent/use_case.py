@@ -1,3 +1,4 @@
+import logging
 from collections.abc import Sequence
 from dataclasses import dataclass
 from time import perf_counter
@@ -6,9 +7,8 @@ from app.application.agent.privacy import SanitizedAgentMessage, ShiftTargetCand
 from app.application.agent.tools import AgentPendingAction, AgentToolContext, ToolRegistry
 from app.application.llm.ports import LlmClient, LlmMessage, LlmRole
 from app.application.shifts.use_case import ShiftService
-from app.logger import setup_logger
 
-logger = setup_logger("agent", "agent.log")
+logger = logging.getLogger("agent")
 
 
 @dataclass(frozen=True)

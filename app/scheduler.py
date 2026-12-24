@@ -24,6 +24,7 @@ from app.infrastructure.db.repositories import (
     SqlAlchemyWorkerRepository,
 )
 from app.infrastructure.sheets.gateway import SheetsGateway
+from app.logger import setup_logger
 from app.operations import heartbeat, monitored, purge_expired
 
 log = logging.getLogger(__name__)
@@ -98,6 +99,7 @@ async def run():
 
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO)
+    setup_logger("bot", "bot.log")
     parser = argparse.ArgumentParser()
     parser.add_argument("--check-schedule", action="store_true")
     if parser.parse_args().check_schedule:

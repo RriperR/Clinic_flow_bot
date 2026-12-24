@@ -4,26 +4,15 @@ import re
 from base64 import b64decode
 from binascii import Error
 from collections.abc import AsyncGenerator, AsyncIterator
-from contextlib import AbstractAsyncContextManager, asynccontextmanager
+from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Protocol
 from uuid import uuid4
 
 import anyio
 
 from app.application import errors
+from app.application.media import AttachmentStorage
 from app.media_config import media_settings
-
-
-class AttachmentStorage(Protocol):
-    async def put(self, key: str, chunks: AsyncIterator[bytes]) -> None:
-        """Create a new object, cleaning up partial writes on failure."""
-        ...
-
-    def local_file(self, key: str) -> AbstractAsyncContextManager[Path]: ...
-    async def delete(self, key: str) -> None: ...
-    async def exists(self, key: str) -> bool: ...
-    async def download(self, key: str, mime: str, name: str | None = None) -> Path | str: ...
 
 
 class LocalStorage:

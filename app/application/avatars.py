@@ -2,6 +2,7 @@ import logging
 from typing import Protocol
 
 from app.application import errors
+from app.application.media import PhotoUploads
 from app.application.store import Transaction
 
 
@@ -16,7 +17,7 @@ async def photo(store: AvatarsStore, actor, key):
     return key
 
 
-async def change_photo(store: AvatarsStore, actor, data, media):
+async def change_photo(store: AvatarsStore, actor, data, media: PhotoUploads):
     raw = media.jpeg(data.image) if data.image is not None else None
     worker = await store.lock_worker(actor.id)
     if worker is None:

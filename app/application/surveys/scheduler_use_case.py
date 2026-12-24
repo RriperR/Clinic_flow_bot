@@ -1,16 +1,16 @@
+import logging
 from collections import defaultdict
 from datetime import datetime
 
 from app.application.surveys.flow_use_case import SurveyFlowService
 from app.application.surveys.ports import SurveyDelivery
 from app.domain.entities import Pair
-from app.logger import setup_logger
 
 
 class SurveyScheduler:
     def __init__(self, survey_flow: SurveyFlowService):
         self.survey_flow = survey_flow
-        self.logger = setup_logger("surveys", "surveys.log")
+        self.logger = logging.getLogger("surveys")
 
     async def send_surveys(self, delivery: SurveyDelivery) -> None:
         self.logger.info("📤 Запуск рассылки опросов")

@@ -78,6 +78,8 @@ async def main():
     settings = container.settings
 
     logger = setup_logger("bot", "bot.log")
+    setup_logger("reports", "reports.log")
+    setup_logger("surveys", "surveys.log")
     logger.addHandler(logging.StreamHandler())
 
     bot = Bot(token=settings.bot.token)

@@ -1,6 +1,7 @@
 from typing import Protocol
 
 from app.application import errors
+from app.application.media import PhotoUploads
 from app.application.store import Transaction
 from app.domain.instruments.entities import MovePhotoKeys
 
@@ -52,7 +53,7 @@ async def inventory(
     return {"items": items, "history": history}
 
 
-async def transfer(store: InstrumentsStore, actor, data, media, service):
+async def transfer(store: InstrumentsStore, actor, data, media: PhotoUploads, service):
     worker_id, chat_id = actor.id, actor.chat_id or ""
     # Release the authentication read before file I/O and the service's own transaction.
     await store.release()
