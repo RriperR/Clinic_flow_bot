@@ -116,7 +116,7 @@ export type Article = {
   section_id: number
   version?: string
   items: { id?: number; title?: string; text?: string; extra?: string; item_number?: string }[]
-  files: { id: string; name: string; mime: string }[]
+  files: { id: string; name: string; mime: string; indexed?: boolean | null }[]
 }
 
 export const knowledge = {

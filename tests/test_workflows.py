@@ -745,3 +745,104 @@ async def test_profile_avatar_lifecycle(client, tmp_path):
     async with repositories.async_session() as db:
         worker = await db.get(Worker, 1)
         assert not worker.avatar_key and worker.file_id == "legacy"
+
+
+def sample_pdf():
+    from io import BytesIO
+
+    from pypdf import PdfWriter
+    from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
+
+    writer = PdfWriter()
+    page = writer.add_blank_page(width=400, height=400)
+    font = DictionaryObject(
+        {
+            NameObject("/Type"): NameObject("/Font"),
+            NameObject("/Subtype"): NameObject("/Type1"),
+            NameObject("/BaseFont"): NameObject("/Helvetica"),
+        }
+    )
+    page[NameObject("/Resources")] = DictionaryObject(
+        {NameObject("/Font"): DictionaryObject({NameObject("/F1"): font})}
+    )
+    stream = DecodedStreamObject()
+    stream.set_data(b"BT /F1 14 Tf 10 200 Td (UniquePDFMarker) Tj ET")
+    page[NameObject("/Contents")] = writer._add_object(stream)
+    buf = BytesIO()
+    writer.write(buf)
+    return buf.getvalue()
+
+
+async def test_pdf_search_and_private_followup(client, monkeypatch):
+    from app.infrastructure.db.models import AssistantTurn
+
+    async with repositories.async_session.begin() as db:
+        db.add(Appointment(worker_id=1, branch_id=1, role="head_nurse"))
+        db.add(Worker(id=2, full_name="Б"))
+        db.add(
+            AssistantTurn(
+                worker_id=2, question="Другой чат", answer="Чужой ответ", sources=[{"id": 1, "title": "Журнал"}]
+            )
+        )
+    path = "knowledge/articles/1"
+    result = await client.post(
+        path + "/files?name=guide.pdf", content=sample_pdf(), headers={"Content-Type": "application/pdf"}
+    )
+    assert result.status_code == 200
+    article = (await client.get(path)).json()
+    assert article["files"][0]["indexed"] is True
+    monkeypatch.setattr(web_assistant.settings, "api_key", "")
+    body = {"text": "UniquePDFMarker"}
+    assert "UniquePDFMarker" in (await client.post("assistant", json=body)).json()["sources"][0]["excerpt"]
+    for field in ("api_key", "model", "base_url"):
+        monkeypatch.setattr(web_assistant.settings, field, "test")
+    seen = []
+
+    async def complete(self, messages, *, system, tools):
+        if messages[-1].role == "tool":
+            assert "UniquePDFMarker" in messages[-1].content
+            return LlmCompletion(text="Из PDF")
+        seen.append([m.content for m in messages])
+        return LlmCompletion(tool_calls=(ToolCall("1", "get_manipulation_content", {"manipulation_id": 1}),))
+
+    monkeypatch.setattr(web_assistant.OpenAICompatibleLlmClient, "complete", complete)
+    assert (await client.post("assistant", json=body)).json()["answer"] == "Из PDF"
+    assert (await client.post("assistant", json={"text": "Подробнее?"})).json()["answer"] == "Из PDF"
+    assert seen == [["UniquePDFMarker"], ["UniquePDFMarker", "Из PDF", "Подробнее?"]]
+    history = (await client.get("assistant/history")).json()
+    assert len(history) == 2 and history[1]["sources"] == [{"id": 1, "title": "Журнал"}]
+    assert (
+        await client.post(path + "/visibility", json=dict(active=False, version=article["version"]))
+    ).status_code == 200
+    assert (await client.get("assistant/history")).json() == []
+    assert (await client.post("assistant/clear", json={})).status_code == 200
+    assert (await client.get("assistant/history")).json() == []
+    async with repositories.async_session() as db:
+        assert (await db.scalar(select(AssistantTurn))).worker_id == 2
+    monkeypatch.setattr(web_assistant.settings, "api_key", "")
+    assert not (await client.post("assistant", json=body)).json()["sources"]
+
+
+async def test_anonymous_gaps_are_not_outages(client, monkeypatch):
+    for field in ("api_key", "model", "base_url"):
+        monkeypatch.setattr(web_assistant.settings, field, "test")
+
+    async def complete(self, messages, *, system, tools):
+        if messages[-1].content == "Сбой":
+            raise TimeoutError
+        return LlmCompletion(text="NO_ANSWER")
+
+    monkeypatch.setattr(web_assistant.OpenAICompatibleLlmClient, "complete", complete)
+    await client.post("assistant", json={"text": "Сбой"})
+    for _ in range(2):
+        result = await client.post("assistant", json={"text": "Где материалы?"})
+        assert result.json()["unanswered"]
+    assert (await client.get("assistant/gaps")).status_code == 403
+    assert (await client.post("assistant/gaps/1/resolve", json={})).status_code == 403
+    assert (await client.get("assistant/history")).json() == []
+    async with repositories.async_session.begin() as db:
+        db.add(Appointment(worker_id=1, branch_id=1, role="head_nurse"))
+    (gap,) = (await client.get("assistant/gaps")).json()
+    assert gap == {"id": gap["id"], "question": "Где материалы?", "count": 2}
+    assert (await client.post(f"assistant/gaps/{gap['id']}/resolve", json={})).status_code == 200
+    assert not (await client.get("assistant/gaps")).json()

@@ -1,8 +1,10 @@
 """S3 adapter. Only processes using cloud media import the provider SDK."""
 
 import re
+from contextlib import asynccontextmanager
 from functools import partial
-from tempfile import TemporaryFile
+from pathlib import Path
+from tempfile import NamedTemporaryFile, TemporaryFile
 from urllib.parse import quote
 
 import anyio
@@ -50,6 +52,21 @@ class S3Storage:
                 await file.write(chunk)
             await file.seek(0)
             await self._call(self.client.put_object, Body=raw, IfNoneMatch="*", **self.params(key))
+
+    @asynccontextmanager
+    async def local_file(self, key):
+        def copy(file):
+            body = self.client.get_object(**self.params(key))["Body"]
+            try:
+                for chunk in body.iter_chunks(chunk_size=256 * 1024):
+                    file.write(chunk)
+                file.flush()
+            finally:
+                body.close()
+
+        with NamedTemporaryFile() as raw:
+            await self._call(copy, file=raw)
+            yield Path(raw.name)
 
     async def delete(self, key):
         await self._call(self.client.delete_object, **self.params(key))

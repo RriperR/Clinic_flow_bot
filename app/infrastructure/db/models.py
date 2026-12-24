@@ -340,7 +340,26 @@ class Branch(Base):
     name: Mapped[str] = mapped_column(Text)
 
 
+class AssistantTurn(Base):
+    __tablename__ = "assistant_turns"
+    __table_args__ = (Index("ix_assistant_worker_turn", "worker_id", "id"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    worker_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("workers.id", ondelete="CASCADE"))
+    question: Mapped[str] = mapped_column(Text)
+    answer: Mapped[str] = mapped_column(Text)
+    sources: Mapped[list] = mapped_column(JSON)
+
+
+class KnowledgeGap(Base):
+    __tablename__ = "knowledge_gaps"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    fingerprint: Mapped[str] = mapped_column(String(64), unique=True)
+    question: Mapped[str] = mapped_column(Text)
+    count: Mapped[int] = mapped_column(default=1)
+
+
 class ArticleFile(Base):
+    pdf_text: Mapped[str | None] = mapped_column(Text, deferred=True)
     __tablename__ = "article_files"
     id: Mapped[str] = mapped_column(String(32), primary_key=True)
     article_id: Mapped[int] = mapped_column(ForeignKey("knowledge_manipulations.id", ondelete="CASCADE"))

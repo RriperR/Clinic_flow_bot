@@ -4,7 +4,7 @@ import re
 from base64 import b64decode
 from binascii import Error
 from collections.abc import AsyncGenerator, AsyncIterator
-from contextlib import asynccontextmanager
+from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from pathlib import Path
 from typing import Protocol
 from uuid import uuid4
@@ -21,6 +21,7 @@ class AttachmentStorage(Protocol):
         """Create a new object, cleaning up partial writes on failure."""
         ...
 
+    def local_file(self, key: str) -> AbstractAsyncContextManager[Path]: ...
     async def delete(self, key: str) -> None: ...
     async def exists(self, key: str) -> bool: ...
     async def download(self, key: str, mime: str, name: str | None = None) -> Response: ...
@@ -54,6 +55,12 @@ class LocalStorage:
     async def exists(self, key: str) -> bool:
         path = anyio.Path(self._path(key))
         return not await path.is_symlink() and await path.is_file()
+
+    @asynccontextmanager
+    async def local_file(self, key: str):
+        if not await self.exists(key):
+            raise HTTPException(404)
+        yield self._path(key)
 
     async def download(self, key: str, mime: str, name: str | None = None) -> Response:
         if not await self.exists(key):

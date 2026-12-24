@@ -30,6 +30,9 @@ def s3(monkeypatch):
 async def test_s3_signed_download_and_cleanup(s3):
     async with attachments.staged(attachments.single_chunk(b"%PDF-1")) as key:
         assert await s3.exists(key)
+    async with s3.local_file(key) as path:
+        assert path.read_bytes() == b"%PDF-1"
+    assert not path.exists()
     response = await s3.download(key, "application/pdf", "Файл.pdf")
     url = urlsplit(response.headers["location"])
     assert url.path == f"/clinic-test/private/test/{key}"

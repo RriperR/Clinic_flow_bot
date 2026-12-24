@@ -1065,3 +1065,28 @@ img.avatar:not(header img, .person img, li > img) {
   margin: 0;
   padding: 4px 0;
 }
+
+.dialogue {
+  max-height: 48dvh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  margin-bottom: 12px;
+}
+.dialogue p {
+  white-space: pre-wrap;
+  margin: 12px 0;
+  line-height: 1.5;
+}
+.dialogue .question {
+  margin-left: auto;
+  max-width: 90%;
+  width: fit-content;
+  background: var(--mint);
+  border-radius: 16px 16px 4px 16px;
+  padding: 10px 14px;
+}
+.dialogue .choice {
+  font-size: 15px;
+  padding: 8px 0;
+  color: var(--teal);
+}

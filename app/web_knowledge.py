@@ -5,7 +5,7 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 
-from app import attachments
+from app import attachments, pdf_reader
 from app.infrastructure.db.audit import record
 from app.infrastructure.db.models import ArticleFile, KnowledgeItem, KnowledgeManipulation, KnowledgeSection
 from app.web_access import employee_dependency, manager_dependency
@@ -100,14 +100,16 @@ async def read_article(article_id: int, employee=employee_dependency):
     db, _ = employee
     article = await get_article(db, article_id)
     _, blocks, version = await contents(db, article)
-    files = await db.scalars(select(ArticleFile).where(ArticleFile.article_id == article.id))
+    files = await db.execute(
+        select(ArticleFile, ArticleFile.pdf_text != "").where(ArticleFile.article_id == article.id)
+    )
     return {
         "id": article.id,
         "section_id": article.section_id,
         "title": article.title,
         "items": blocks,
         "version": version,
-        "files": [{"id": f.id, "mime": f.mime, "name": f.name} for f in files],
+        "files": [{"id": f.id, "mime": f.mime, "name": f.name, "indexed": indexed} for f, indexed in files],
     }
 
 
@@ -165,9 +167,10 @@ async def upload(article_id: int, name: str, request: Request, employee=manager_
     actor_id = employee[1].id
     await db.rollback()
     async with attachments.staged(checked_chunks(request, formats[mime])) as key:
+        pdf_text = await pdf_reader.index(key) if mime == "application/pdf" else None
         await get_article(db, article_id, lock=True)
         record(db, actor_id, "article.upload", article_id)
-        db.add(ArticleFile(id=key, article_id=article_id, name=name, mime=mime))
+        db.add(ArticleFile(id=key, article_id=article_id, name=name, mime=mime, pdf_text=pdf_text))
         await db.commit()
     return {"ok": True}
 

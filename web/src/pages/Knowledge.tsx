@@ -1,4 +1,4 @@
-import { Assistant } from '../components/Assistant'
+import { Assistant, KnowledgeGaps } from '../components/Assistant'
 import { useEffect, useState } from 'react'
 import { ApiError, knowledge, request, type Article, type Section } from '../api'
 
@@ -30,6 +30,9 @@ function Reading({ article }: { article: Article }) {
         return (
           <a key={file.id} href={url}>
             {file.name} ↓
+            {file.mime === 'application/pdf' && (
+              <small>{file.indexed ? ' · Текст доступен помощнику' : ' · Без поиска по тексту'}</small>
+            )}
           </a>
         )
       })}
@@ -83,6 +86,7 @@ export function Knowledge({ edit }: { edit: boolean }) {
       <h1>База знаний</h1>
       <a href="#tests">Тестирование →</a>
       <Assistant open={id => void run(() => open(id))} />
+      {edit && !article && <KnowledgeGaps />}
       {!article ? (
         <>
           <input
