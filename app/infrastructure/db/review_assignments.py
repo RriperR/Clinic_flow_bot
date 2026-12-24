@@ -3,21 +3,14 @@ from datetime import timedelta
 
 from sqlalchemy import select, text
 
-from app.domain.shifts.value_objects import finished_slot
-from app.domain.workers.roles import ASSISTANT_POSITIONS, MAIN_BRANCH, Position
+from app.domain.surveys.feedback import eligible_pairs, questions
+from app.domain.workers.roles import MAIN_BRANCH
 from app.infrastructure.db.models import Appointment, Pair, Shift, Survey, Worker
 
 
 async def lock_assignments(db):
     if db.get_bind().dialect.name == "postgresql":
         await db.execute(text("SELECT pg_advisory_xact_lock(4819022)"))
-
-
-def questions(survey):
-    return [
-        {"text": getattr(survey, f"question{i}"), "rating": getattr(survey, f"question{i}_type") == "int"}
-        for i in range(1, 6)
-    ]
 
 
 def pending_query(worker, today):
@@ -46,49 +39,12 @@ async def candidates(db, now):
         (p.date, p.subject_id, p.object_id)
         for p in await db.scalars(select(Pair).where(Pair.date.between(yesterday, today)))
     }
-    result = []
-    skipped = 0
     shifts = await db.scalars(
         select(Shift)
         .where(Shift.date.between(yesterday, today), Shift.assistant_id.is_not(None))
         .order_by(Shift.date.desc(), Shift.id)
     )
-    for shift in shifts:
-        if not finished_slot(shift.date, shift.type, now):
-            continue
-        doctor = active.get(shift.doctor_id)
-        assistant = active.get(shift.assistant_id)
-        if (
-            not doctor
-            or not assistant
-            or shift.doctor_id == shift.assistant_id
-            or Position.DOCTOR not in roles[shift.doctor_id]
-            or not roles[shift.assistant_id].intersection(ASSISTANT_POSITIONS)
-        ):
-            skipped += 1
-            continue
-        targets = []
-        for subject, target, kind in [
-            (shift.assistant_id, shift.doctor_id, "doctor"),
-            (shift.doctor_id, shift.assistant_id, "assistant"),
-        ]:
-            key = (shift.date, subject, target)
-            if key not in known:
-                known.add(key)
-                targets.append(kind)
-        if targets:
-            result.append(
-                dict(
-                    id=shift.id,
-                    day=shift.date,
-                    doctor=doctor,
-                    assistant=assistant,
-                    doctor_id=shift.doctor_id,
-                    assistant_id=shift.assistant_id,
-                    targets=targets,
-                )
-            )
-    return result, skipped
+    return eligible_pairs(shifts, active, roles, known, now)
 
 
 async def templates(db):
