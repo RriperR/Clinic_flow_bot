@@ -1,3 +1,4 @@
+import { Passkeys } from './components/Passkeys'
 import { Avatar } from './components/Avatar'
 import { Admin } from './pages/Admin'
 import { DemoPicker, switchProfile, useDemo } from './components/Demo'
@@ -66,6 +67,7 @@ export function App() {
       </header>
       <DemoPicker demo={demo} />
       {notice}
+      {!demo?.preview && tab === 'home' && <Passkeys offer />}
       {tab === 'admin' && <Admin />}
       {tab === 'directory' && <Directory admin={profile.can_manage_roles} />}
       {tab === 'home' && <Home data={profile} />}

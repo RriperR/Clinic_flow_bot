@@ -19,12 +19,20 @@ export const auth = {
   verify: (challenge: string, code: string) => request('auth/verify', { challenge, code }),
   status: (challenge: string) =>
     request<{ status: 'pending' | 'confirmed' }>('auth/call-status', { challenge }),
-  info: () => request<{ count: number; recent: boolean }>(keys),
+  info: () =>
+    request<{
+      count: number
+      recent: boolean
+      offer: boolean
+      keys: { id: string; label: string; suffix: string }[]
+    }>(keys),
   reset: () => request(keys + '/reset', {}),
-  async register() {
+  revoke: (id: string) => request(keys + '/' + id + '/revoke', {}),
+  dismiss: () => request(keys + '/dismiss', {}),
+  async register(label: string) {
     const optionsJSON = await request<PublicKeyCredentialCreationOptionsJSON>(keys + '/register/options', {})
     const credential = await startRegistration({ optionsJSON })
-    await request(keys + '/register', { challenge: optionsJSON.challenge, credential })
+    await request(keys + '/register', { challenge: optionsJSON.challenge, credential, label })
   },
   async login() {
     const optionsJSON = await request<PublicKeyCredentialRequestOptionsJSON>(keys + '/login/options', {})

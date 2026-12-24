@@ -1,3 +1,4 @@
+import { Sessions } from '../components/Sessions'
 import { Avatar } from '../components/Avatar'
 import { compress } from '../image'
 import { Passkeys } from '../components/Passkeys'
@@ -11,7 +12,7 @@ type Props = {
   preview?: boolean
   user: Profile
   installation: ReturnType<typeof useInstall>
-  logout: () => Promise<void>
+  logout: (all?: boolean) => Promise<void>
 }
 
 export function ProfilePage({ refresh, user, installation, logout, preview }: Props) {
@@ -34,11 +35,11 @@ export function ProfilePage({ refresh, user, installation, logout, preview }: Pr
     }
   }
 
-  async function signOut() {
+  async function signOut(all = false) {
     setPending(true)
     setError(false)
     try {
-      await logout()
+      await logout(all)
     } catch {
       setPending(false)
       setError(true)
@@ -95,6 +96,7 @@ export function ProfilePage({ refresh, user, installation, logout, preview }: Pr
         </a>
       )}
       {!preview && <Passkeys />}
+      {!preview && <Sessions pending={pending} logoutAll={() => void signOut(true)} />}
       {installation.installed ? (
         <p>Приложение установлено</p>
       ) : installation.install ? (
@@ -117,7 +119,7 @@ export function ProfilePage({ refresh, user, installation, logout, preview }: Pr
           </p>
         </details>
       )}
-      <button className="logout" disabled={pending} onClick={signOut}>
+      <button className="logout" disabled={pending} onClick={() => void signOut()}>
         <LogOut size={20} />
         Выйти из аккаунта
       </button>

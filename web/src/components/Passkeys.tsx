@@ -3,46 +3,91 @@ import { ChevronDown, Fingerprint } from 'lucide-react'
 import { auth, supportsKeys } from '../auth'
 import { ApiError } from '../api'
 
-export function Passkeys() {
+export function Passkeys({ offer = false }: { offer?: boolean }) {
   const [info, setInfo] = useState<Awaited<ReturnType<typeof auth.info>>>()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
+  const [label, setLabel] = useState('')
   useEffect(() => {
+    if (offer && !supportsKeys) return
     auth
       .methods()
       .then(async ({ methods }) => {
         if (methods.includes('passkey')) setInfo(await auth.info())
       })
-      .catch(() => {})
-  }, [])
-  if (!info) return null
-  async function change(reset: boolean) {
-    if (reset && !confirm('Отозвать все ключи доступа? Сеансы, открытые с их помощью, завершатся.')) return
+      .catch(() => {
+        if (!offer) setError('Не удалось загрузить ключи доступа.')
+      })
+  }, [offer])
+  if (!info) return error ? <p role="alert">{error}</p> : null
+  async function change(action: 'register' | 'dismiss' | 'reset' | 'revoke', id?: string) {
     setBusy(true)
     setError('')
     setNotice('')
     try {
-      if (reset) await auth.reset()
-      else await auth.register()
+      if (action === 'dismiss') await auth.dismiss()
+      else if (action === 'register') await auth.register(label.trim())
+      else if (action === 'reset') await auth.reset()
+      else if (id) await auth.revoke(id)
       setInfo(await auth.info())
-      setNotice(
-        reset
-          ? 'Все ключи отозваны. Удалите старые ключи из менеджера паролей.'
-          : 'Ключ добавлен. Теперь можно входить без звонка и кода.',
-      )
+      setLabel('')
+      if (action !== 'dismiss')
+        setNotice(
+          action === 'register'
+            ? 'Ключ добавлен. Теперь можно входить без кода.'
+            : 'Доступ отозван. Удалите отозванные ключи из менеджера паролей.',
+        )
     } catch (e) {
       setError(
         e instanceof ApiError && e.status === 403
           ? 'Войдите заново по номеру телефона.'
-          : reset
-            ? 'Не удалось отозвать ключи.'
-            : 'Ключ не добавлен. Проверьте настройки устройства или выберите другой ключ.',
+          : action === 'register'
+            ? 'Ключ не добавлен. Проверьте настройки устройства или попробуйте позже.'
+            : 'Не удалось обновить ключи. Попробуйте ещё раз.',
       )
     } finally {
       setBusy(false)
     }
   }
+  const add = supportsKeys && info.recent && info.count < 10 && (
+    <>
+      <input
+        className="phone"
+        aria-label="Название ключа"
+        maxLength={100}
+        placeholder="Название ключа (необязательно)"
+        value={label}
+        onChange={e => setLabel(e.target.value)}
+      />
+      <button className="link" disabled={busy} onClick={() => void change('register')}>
+        Добавить ключ доступа
+      </button>
+    </>
+  )
+  const feedback = (
+    <>
+      {notice && <p role="status">{notice}</p>}
+      {error && <p role="alert">{error}</p>}
+    </>
+  )
+  if (offer)
+    return info.offer ? (
+      <article className="summary key-settings">
+        <strong>Вход без кода из Telegram</strong>
+        <p>
+          Настройте вход с помощью Face ID, отпечатка пальца или PIN устройства. Позже это можно сделать в
+          профиле.
+        </p>
+        {add}
+        <button className="link" disabled={busy} onClick={() => void change('dismiss')}>
+          Пропустить
+        </button>
+        {feedback}
+      </article>
+    ) : (
+      feedback
+    )
   return (
     <details className="key-settings">
       <summary>
@@ -54,28 +99,56 @@ export function Passkeys() {
         Подтверждайте вход через Face ID, отпечаток пальца или PIN устройства. Биометрические данные остаются
         на устройстве.
       </p>
+      {info.keys.map(key => (
+        <div className="access-row" key={key.id}>
+          <strong>
+            {key.label} · {key.suffix}
+          </strong>
+          {info.recent && (
+            <button
+              className="link"
+              disabled={busy}
+              onClick={() => {
+                if (
+                  confirm(
+                    'Отозвать ключ «' +
+                      key.label +
+                      '»? Связанные с ним сеансы и старые сеансы без привязки к ключу завершатся.',
+                  )
+                )
+                  void change('revoke', key.id)
+              }}
+            >
+              Отозвать ключ
+            </button>
+          )}
+        </div>
+      ))}
       {!info.recent ? (
         <p>
           Чтобы изменить ключи, выйдите и войдите по номеру телефона. Откройте этот раздел в течение 10 минут.
         </p>
       ) : (
         <>
-          {supportsKeys ? (
-            <button className="link" disabled={busy || info.count >= 10} onClick={() => change(false)}>
-              Добавить ключ доступа
-            </button>
-          ) : (
+          {add}
+          {!supportsKeys && (
             <p>Для добавления ключа откройте приложение в браузере с поддержкой Passkey по HTTPS.</p>
           )}
           {info.count > 0 && (
-            <button className="link" disabled={busy} onClick={() => change(true)}>
+            <button
+              className="link"
+              disabled={busy}
+              onClick={() => {
+                if (confirm('Отозвать все ключи доступа? Сеансы, открытые с их помощью, завершатся.'))
+                  void change('reset')
+              }}
+            >
               Отозвать все ключи
             </button>
           )}
         </>
       )}
-      {notice && <p role="status">{notice}</p>}
-      {error && <p role="alert">{error}</p>}
+      {feedback}
     </details>
   )
 }

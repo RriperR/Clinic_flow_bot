@@ -106,7 +106,7 @@ export const api = {
       throw error
     }
   },
-  logout: () => request('auth/logout', {}),
+  logout: (all = false) => request(all ? 'auth/sessions/all/revoke' : 'auth/logout', {}),
 }
 
 export type Section = { id: number; title: string; articles: { id: number; title: string }[] }

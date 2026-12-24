@@ -246,6 +246,24 @@ export function Directory({ admin }: { admin: boolean }) {
               </button>
             </form>
           )}
+          {original?.active && (
+            <button
+              className="logout"
+              disabled={busy}
+              onClick={() => {
+                if (
+                  confirm(
+                    'Сбросить доступ для «' +
+                      original.name +
+                      '»? Все сеансы приложения завершатся, ключи доступа и текущий код будут отозваны. Войти заново можно по номеру телефона. Сеансы самого Telegram сохранятся.',
+                  )
+                )
+                  void load(() => request('staff/directory/' + original.id + '/reset-access', {}))
+              }}
+            >
+              Сбросить доступ при потере телефона
+            </button>
+          )}
           {original && (
             <button
               className="logout"

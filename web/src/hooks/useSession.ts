@@ -43,8 +43,8 @@ export function useSession() {
     }
   }, [refresh])
 
-  async function logout() {
-    await api.logout()
+  async function logout(all = false) {
+    await api.logout(all)
     version.current++
     setProfile(null)
     setFailed(false)

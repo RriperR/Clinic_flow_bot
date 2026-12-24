@@ -1122,3 +1122,18 @@ img.avatar:not(header img, .person img, li > img) {
 .quiz-row p {
   margin: 4px 0;
 }
+
+.access-row {
+  border-top: 1px solid var(--line);
+  padding: 12px 0;
+  overflow-wrap: anywhere;
+}
+.access-row small {
+  display: block;
+  margin-top: 4px;
+  color: var(--muted);
+}
+.key-settings .link {
+  margin: 4px 0;
+  padding: 8px 0;
+}
