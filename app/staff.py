@@ -166,7 +166,7 @@ async def directory(employee=manager_dependency):
         jobs.setdefault(a.worker_id, []).append(
             dict(id=a.id, role=a.role, speciality=a.speciality, alias=alias.label if alias else "")
         )
-    workers = await db.scalars(select(Worker).order_by(Worker.full_name))
+    workers = await db.scalars(select(Worker).where(Worker.active_employee).order_by(Worker.full_name))
     by_worker = {}
     for item in await db.execute(
         select(Appointment.worker_id, Appointment.role)
@@ -212,10 +212,22 @@ async def save_worker(data: StaffData, employee=employee_dependency, worker_id: 
         for other_id, other_phone in await db.execute(select(Worker.id, Worker.phone)):
             if other_id != worker_id and normalize_phone(other_phone) == phone:
                 raise HTTPException(409, "Номер уже есть в справочнике")
-    if not target:
+    changes = {}
+    if target:
+        previous = await positions(db, target.id)
+        if target.full_name != data.name.strip():
+            changes["name"] = [target.full_name, data.name.strip()]
+        if normalize_phone(target.phone) != phone:
+            changes["phone"] = [f"•••{n[-4:]}" if n else None for n in (normalize_phone(target.phone), phone)]
+        if (target.speciality or "") != data.speciality.strip():
+            changes["speciality"] = [target.speciality, data.speciality.strip()]
+    else:
+        if not data.roles:
+            raise HTTPException(422, "Выберите должность")
+        previous = []
         target = Worker(is_active=True)
         db.add(target)
-    elif not target.active_employee:
+    if not target.active_employee:
         raise HTTPException(409, "Сначала восстановите сотрудника")
     if normalize_phone(target.phone) != phone:
         target.chat_id = None
@@ -224,7 +236,15 @@ async def save_worker(data: StaffData, employee=employee_dependency, worker_id: 
     target.speciality = data.speciality.strip() or None
     await db.flush()
     roles = await replace_roles(db, target.id, data.roles, data.jobs)
-    record(db, actor.id, "staff.create" if worker_id is None else "staff.update", target.id, roles=sorted(roles))
+    record(
+        db,
+        actor.id,
+        "staff.create" if worker_id is None else "staff.update",
+        target.id,
+        previous=previous,
+        roles=sorted(roles),
+        changes=changes,
+    )
     await db.commit()
     return {"ok": True}
 

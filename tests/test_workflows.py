@@ -694,3 +694,26 @@ def test_feedback_accumulates_separate_question_batches_across_months():
     assert [c["value"] for c in newest["comments"]] == ["1", "2", "3"]
     assert older == {"period": "02.2027", "comments": later["comments"]}
     assert all(set(c) == {"title", "question", "value"} for c in older["comments"])
+
+
+async def test_staff_audit_and_active_directory(client):
+    from app.infrastructure.db.models import AdminUser
+
+    async with repositories.async_session.begin() as db:
+        db.add(AdminUser(worker_id=1))
+    body = dict(phone="79000000011", name="АБ", roles=[])
+    path = "staff/directory"
+    assert (await client.post(path, json=body)).status_code == 422
+    body["roles"] = ["doctor"]
+    assert (await client.post(path, json=body)).status_code == 200
+    worker = next(w for w in (await client.get(path)).json() if not w["self"])
+    url = f"{path}/{worker['id']}"
+    body.update(phone="79000000022", name="АВ", roles=["assistant"])
+    assert (await client.post(url, json=body)).status_code == 200
+    assert (await client.post(url + "/toggle?active=false")).status_code == 200
+    assert all(w["self"] for w in (await client.get(path)).json())
+    deleted, updated, created = (await client.get("admin/audit")).json()["items"]
+    assert deleted["action"] == "staff.deactivate" and deleted["actor_id"] == 1
+    assert updated["details"]["changes"] == {"name": ["АБ", "АВ"], "phone": ["•••0011", "•••0022"]}
+    assert updated["details"]["previous"] == ["doctor"] and updated["details"]["roles"] == ["assistant"]
+    assert created["target_id"] == updated["target_id"] == deleted["target_id"] == worker["id"]

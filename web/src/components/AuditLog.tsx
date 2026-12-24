@@ -1,6 +1,6 @@
 import { shiftLabel } from '../shifts'
 import { useState } from 'react'
-import { request } from '../api'
+import { request, positions, type Position } from '../api'
 
 const actions: Record<string, string> = {
   'staff.create': 'Добавление сотрудника',
@@ -41,6 +41,10 @@ function label(action: string) {
     return catalog[verb] + (kind === 'room' ? ' кабинета' : ' инструмента')
   return actions[action] ?? action
 }
+const fields: Record<string, string> = { name: 'ФИО', phone: 'Телефон', speciality: 'Описание профиля' }
+function roles(values: Position[]) {
+  return values.map(v => positions[v]).join(', ') || '—'
+}
 type Entry = {
   id: number
   created: string
@@ -50,7 +54,15 @@ type Entry = {
   actor_id: number | null
   target: string | null
   target_id: number | null
-  details: { day?: string; slot?: string; admin_chat_id?: number; target_chat_id?: string }
+  details: {
+    changes?: Record<string, [string | null, string | null]>
+    previous?: Position[]
+    roles?: Position[]
+    day?: string
+    slot?: string
+    admin_chat_id?: number
+    target_chat_id?: string
+  }
 }
 export function AuditLog() {
   const [items, setItems] = useState<Entry[]>([])
@@ -99,6 +111,17 @@ export function AuditLog() {
           <p>
             {label(e.action)} {e.target} {e.target_id != null ? '№' + e.target_id : e.details.target_chat_id}
           </p>
+          {Object.entries(e.details.changes ?? {}).map(([field, [before, after]]) => (
+            <p key={field}>
+              {fields[field] ?? field} · {before || '—'} → {after || '—'}
+            </p>
+          ))}
+          {e.details.roles && roles(e.details.previous ?? []) !== roles(e.details.roles) && (
+            <p>
+              Должности · {e.details.previous && roles(e.details.previous) + ' → '}
+              {roles(e.details.roles)}
+            </p>
+          )}
           {e.details.day && (
             <small>
               {e.details.day} · {shiftLabel(e.details.slot)}

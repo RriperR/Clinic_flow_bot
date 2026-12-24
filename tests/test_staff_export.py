@@ -23,3 +23,16 @@ def test_export_replaces_old_rows_without_clearing_sheet():
     SheetsGateway.export_workers(gateway, ["Имя"], [["=пример"]])
     sheet.update.assert_called_once_with(values=[["Имя"], ["=пример"], [""]], range_name="A1", raw=True)
     sheet.clear.assert_not_called()
+
+
+def test_keep_staff_layout_and_blank_telegram_column():
+    gateway = Mock()
+    sheet = gateway.spreadsheet.worksheet.return_value
+    sheet.row_count = 100
+    headers = ["ID", "ФИО", "Специальность", "Телефон", "Активен"]
+    row = ["1", "А", "Врач", "", "Да"]
+    for layout in (headers, ["ID", "ФИО", "chat_id", *headers[2:]]):
+        sheet.get_all_values.return_value = [layout]
+        SheetsGateway.export_workers(gateway, headers, [row])
+        expected = row if layout == headers else [*row[:2], "", *row[2:]]
+        assert sheet.update.call_args.kwargs["values"] == [layout, expected]

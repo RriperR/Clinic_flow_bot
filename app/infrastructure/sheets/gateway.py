@@ -88,8 +88,19 @@ class SheetsGateway:
         try:
             sheet = self.spreadsheet.worksheet(name)
         except gspread.WorksheetNotFound:
-            sheet = self.spreadsheet.add_worksheet(title=name, rows=max(100, len(rows) + 1), cols=len(headers))
+            sheet = self.spreadsheet.add_worksheet(title=name, rows=max(100, len(rows) + 1), cols=max(6, len(headers)))
         previous = sheet.get_all_values()
+        # Respect the existing export layout. Telegram IDs never leave the database.
+        if headers == ["ID", "ФИО", "Специальность", "Телефон", "Активен"]:
+            layout = previous[0] if previous else [*headers, "Telegram ID"]
+            for i, column in enumerate(layout):
+                if (
+                    column.strip().lower().replace("_", " ") in {"chat id", "telegram id"}
+                    and layout[:i] + layout[i + 1 :] == headers
+                ):
+                    headers = layout
+                    rows = [row[:i] + [""] + row[i:] for row in rows]
+                    break
         if previous and previous[0] != headers:
             raise ValueError("Unexpected columns on staff export sheet")
         values = [headers, *rows]

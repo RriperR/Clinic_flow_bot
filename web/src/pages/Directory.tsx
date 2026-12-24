@@ -239,7 +239,8 @@ export function Directory({ admin }: { admin: boolean }) {
                     </fieldset>
                   )
                 })}
-              <button className="primary" disabled={busy}>
+              {!original && !person.roles.length && <small>Выберите хотя бы одну должность.</small>}
+              <button className="primary" disabled={busy || (!original && !person.roles.length)}>
                 Сохранить
               </button>
             </form>
