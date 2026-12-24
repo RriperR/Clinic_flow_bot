@@ -6,11 +6,13 @@ from aiogram.enums import ChatType
 from aiogram.exceptions import TelegramNetworkError
 from aiogram.types import BotCommand
 
+from app.application.shifts.booking import BookingService
 from app.container import build_container
 from app.error_handlers import GlobalErrorHandler
 from app.handlers.admin_handlers import create_admin_router
 from app.handlers.admin_panel_handlers import create_admin_panel_router
 from app.handlers.agent_handlers import create_agent_router
+from app.handlers.booking import create_booking_router
 from app.handlers.instrument_transfer_handlers import create_instrument_transfer_router
 from app.handlers.knowledge_handlers import create_knowledge_router
 from app.handlers.moves_handlers import create_moves_router
@@ -19,15 +21,32 @@ from app.handlers.report_handlers import create_report_router
 from app.handlers.shift_admin_handlers import create_shift_admin_router
 from app.handlers.shift_handlers import create_shift_router
 from app.handlers.survey_handlers import create_survey_router
+from app.infrastructure.db.telegram_booking import telegram_booking
 from app.logger import setup_logger, setup_telegram_logging, shutdown_telegram_logging
 from app.logging_middleware import UserActionLoggingMiddleware
 
 
 def configure_routes(dp, container):
     settings = container.settings
-    if settings.bot.mode == "login":
-        dp.include_router(create_register_router(container.registration, app_url=settings.bot.application_url()))
-        return [BotCommand(command="start", description="Войти в Clinic Flow")]
+    if settings.bot.mode in {"login", "transition"}:
+        commands = [BotCommand(command="start", description="Войти в Clinic Flow")]
+        if settings.bot.mode == "transition":
+            dp.include_router(create_booking_router(BookingService(), telegram_booking))
+            dp.include_router(create_report_router(container.worker_report))
+            commands.extend(
+                [
+                    BotCommand(command="shift", description="Записаться на смену"),
+                    BotCommand(command="report", description="Личная статистика"),
+                ]
+            )
+        dp.include_router(
+            create_register_router(
+                container.registration,
+                app_url=settings.bot.application_url(),
+                transition=settings.bot.mode == "transition",
+            )
+        )
+        return commands
 
     if settings.sheets.main_table:
         dp.include_router(create_admin_router(container.admin_sync, container.admin_access))
@@ -66,9 +85,7 @@ async def main():
 
     dp = Dispatcher()
     dp.message.filter(lambda message: message.chat.type == ChatType.PRIVATE)
-    dp.callback_query.filter(
-        lambda callback: callback.message and callback.message.chat.type == ChatType.PRIVATE
-    )
+    dp.callback_query.filter(lambda callback: callback.message and callback.message.chat.type == ChatType.PRIVATE)
     action_logging = UserActionLoggingMiddleware(container.worker_repo)
     dp.message.outer_middleware(action_logging)
     dp.callback_query.outer_middleware(action_logging)

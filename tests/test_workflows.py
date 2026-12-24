@@ -887,3 +887,79 @@ async def test_quiz_management_preserves_started_and_completed_attempts(client):
     async with repositories.async_session() as db:
         assert (await db.get(Quiz, 1)).questions == [question]
         assert (await db.get(Attempt, attempt["id"])).score == 0
+
+
+async def test_transition_booking_shared_with_web(client, monkeypatch):
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    from aiogram import Bot, Dispatcher
+    from aiogram.types import Update
+    from app.application.shifts.booking import BookingService
+    from app.bot import configure_routes
+    from app.config import BotSettings
+    from app.infrastructure.db import telegram_booking
+    from app.infrastructure.db.models import AuditEvent, Branch, Shift
+
+    today = date.today()
+    monkeypatch.setattr(BookingService, "guess_shift_type_from_now", lambda self: ("morning", today))
+    monkeypatch.setattr(telegram_booking, "async_session", repositories.async_session)
+    async with repositories.async_session.begin() as db:
+        (await db.get(Worker, 1)).chat_id = "42"
+        db.add_all(
+            [
+                Branch(id=1, name="Шамиля"),
+                Branch(id=2, name="Гамидова"),
+                Appointment(worker_id=1, branch_id=1, role="head_nurse"),
+                Worker(id=2, full_name="Врач"),
+                Appointment(id=12, worker_id=2, branch_id=1, role="doctor"),
+                Shift(id=55, date=today, type="morning", doctor_name="Врач"),
+            ]
+        )
+    dp = Dispatcher()
+    url = "https://clinic.test"
+    settings = SimpleNamespace(bot=BotSettings(BOT_MODE="transition", PASSKEY_ORIGIN=url))
+    commands = configure_routes(
+        dp, SimpleNamespace(settings=settings, registration=AsyncMock(), worker_report=AsyncMock())
+    )
+    assert [c.command for c in commands] == ["start", "shift", "report"]
+    bot = Bot("123:offline")
+    bot.session = AsyncMock()
+    user = {"id": 42, "first_name": "Test", "is_bot": False}
+
+    async def send(value):
+        bot.session.reset_mock()
+        message = {"message_id": 1, "date": 123, "chat": {"type": "private", "id": 42}, "from": user}
+        if value.startswith("/"):
+            data = {"message": {**message, "text": value}}
+        else:
+            data = {
+                "callback_query": {"id": "a", "from": user, "chat_instance": "a", "message": message, "data": value}
+            }
+        await dp.feed_update(bot, Update.model_validate({"update_id": 1, **data}))
+        return bot.session.await_args_list[-1].args[1]
+
+    async def click(value, index=0):
+        response = await send(value)
+        return response.reply_markup.inline_keyboard[index][0].callback_data
+
+    assert (await send("/move_instrument")).reply_markup.inline_keyboard[0][0].url == url + "/"
+    assert (await send("cancel_shift:morning")).reply_markup.inline_keyboard[0][0].url == url + "/"
+    assert "Вы записаны" in (await send(await click("/shift"))).text
+    assert (await client.get("shifts")).json()["current"]["id"] == 55
+    cancel = await click("/shift")
+    body = {"day": today.isoformat(), "slot": "morning", "action": "cancel", "target": 55}
+    assert (await client.post("shifts", json=body)).status_code == 200
+    branches = await click("/shift", -1)
+    doctors = await click(branches, 1)
+    assert "Вы записаны" in (await send(await click(doctors))).text
+    assert (await send(cancel)).show_alert
+    async with repositories.async_session() as db:
+        assert (await db.scalar(select(Shift).where(Shift.assistant_id == 1))).branch_id == 2
+        assert list(await db.scalars(select(AuditEvent.source).order_by(AuditEvent.id))) == [
+            "telegram",
+            "web",
+            "telegram",
+        ]
+    assert "отменена" in (await send(await click("/shift"))).text
+    assert not (await client.get("shifts")).json()["current"]

@@ -17,7 +17,7 @@ _BASE_CONFIG = SettingsConfigDict(env_file=_ENV_FILE, env_file_encoding="utf-8",
 class BotSettings(BaseSettings):
     model_config = _BASE_CONFIG
 
-    mode: Literal["login", "full"] = Field("full", validation_alias="BOT_MODE")
+    mode: Literal["login", "transition", "full"] = Field("full", validation_alias="BOT_MODE")
     origin: str = Field("", validation_alias="PASSKEY_ORIGIN")
 
     def application_url(self) -> str:

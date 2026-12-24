@@ -21,7 +21,7 @@ def validate(settings, *, remote_bot=False):
     if os.getenv("APP_ENV") != "production" or os.getenv("LOCAL_DEMO", "0") != "0":
         errors.append("APP_ENV / LOCAL_DEMO")
     needs_bot = remote_bot or os.getenv("PWA_ONLY") != "1"
-    if needs_bot and settings.bot.mode == "login":
+    if needs_bot and settings.bot.mode in {"login", "transition"}:
         try:
             settings.bot.application_url()
         except ValueError:

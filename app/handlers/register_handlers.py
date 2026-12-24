@@ -22,12 +22,17 @@ class RegistrationState(StatesGroup):
     waiting_photo = State()
 
 
-def create_register_router(registration: RegistrationService, *, app_url: str = "") -> Router:
+def create_register_router(registration: RegistrationService, *, app_url: str = "", transition: bool = False) -> Router:
     router = Router()
 
     async def redirect(message: Message, *, linked: bool = False):
+        intro = (
+            "Здесь доступны /shift для записи на смену и /report для личной статистики. Остальное в Clinic Flow."
+            if transition
+            else "Смены, отчёты и база знаний теперь в Clinic Flow."
+        )
         await message.answer(
-            "Смены, отчёты и база знаний теперь в Clinic Flow.\n"
+            f"{intro}\n"
             f"Откройте {app_url} в Safari или Chrome и добавьте приложение на главный экран.\n"
             "Для входа введите номер телефона в приложении. Код придёт сюда."
             + ("" if linked else " Если номер ещё не привязан, нажмите /start."),
