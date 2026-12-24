@@ -23,6 +23,37 @@ from app.logger import setup_logger, setup_telegram_logging, shutdown_telegram_l
 from app.logging_middleware import UserActionLoggingMiddleware
 
 
+def configure_routes(dp, container):
+    settings = container.settings
+    if settings.bot.mode == "login":
+        dp.include_router(create_register_router(container.registration, app_url=settings.bot.application_url()))
+        return [BotCommand(command="start", description="Войти в Clinic Flow")]
+
+    if settings.sheets.main_table:
+        dp.include_router(create_admin_router(container.admin_sync, container.admin_access))
+    dp.include_router(create_register_router(container.registration))
+    dp.include_router(create_survey_router(container.survey_flow))
+    dp.include_router(create_shift_router(container.shift_service, container.worker_report))
+    dp.include_router(create_report_router(container.worker_report))
+    dp.include_router(create_shift_admin_router(container.shift_admin, container.admin_access))
+    dp.include_router(create_moves_router(container.instrument_admin))
+    dp.include_router(create_instrument_transfer_router(container.instrument_transfer))
+    dp.include_router(create_admin_panel_router(container.instrument_admin, container.admin_access))
+    dp.include_router(create_knowledge_router(container.knowledge_base))
+    dp.include_router(create_agent_router(container.agent, container.shift_service))
+
+    return [
+        BotCommand(command="start", description="зарегистрироваться"),
+        BotCommand(command="base", description="открыть базу знаний"),
+        BotCommand(command="shift", description="выбрать смену"),
+        BotCommand(command="report", description="посмотреть отчёт"),
+        BotCommand(command="move_instrument", description="перенести инструмент"),
+        BotCommand(command="moves", description="история перемещений"),
+        BotCommand(command="ask", description="спросить ии-агента"),
+        BotCommand(command="stop", description="выключить ии-агента"),
+    ]
+
+
 async def main():
     container = build_container()
     settings = container.settings
@@ -43,16 +74,7 @@ async def main():
     dp.callback_query.outer_middleware(action_logging)
     dp.errors.register(GlobalErrorHandler(container.worker_repo))
 
-    commands = [
-        BotCommand(command="start", description="зарегистрироваться"),
-        BotCommand(command="base", description="открыть базу знаний"),
-        BotCommand(command="shift", description="выбрать смену"),
-        BotCommand(command="report", description="посмотреть отчёт"),
-        BotCommand(command="move_instrument", description="перенести инструмент"),
-        BotCommand(command="moves", description="история перемещений"),
-        BotCommand(command="ask", description="спросить ии-агента"),
-        BotCommand(command="stop", description="выключить ии-агента"),
-    ]
+    commands = configure_routes(dp, container)
     while True:
         try:
             await bot.set_my_commands(commands)
@@ -60,19 +82,6 @@ async def main():
         except TelegramNetworkError:
             logger.warning("Telegram unavailable. Retrying connection in 15 seconds.")
             await asyncio.sleep(15)
-
-    if settings.sheets.main_table:
-        dp.include_router(create_admin_router(container.admin_sync, container.admin_access))
-    dp.include_router(create_register_router(container.registration))
-    dp.include_router(create_survey_router(container.survey_flow))
-    dp.include_router(create_shift_router(container.shift_service, container.worker_report))
-    dp.include_router(create_report_router(container.worker_report))
-    dp.include_router(create_shift_admin_router(container.shift_admin, container.admin_access))
-    dp.include_router(create_moves_router(container.instrument_admin))
-    dp.include_router(create_instrument_transfer_router(container.instrument_transfer))
-    dp.include_router(create_admin_panel_router(container.instrument_admin, container.admin_access))
-    dp.include_router(create_knowledge_router(container.knowledge_base))
-    dp.include_router(create_agent_router(container.agent, container.shift_service))
 
     logger.info(
         "Bot started",

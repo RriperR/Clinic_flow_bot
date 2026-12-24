@@ -16,6 +16,8 @@ services:
       DB_PASSWORD: ${BOT_DB_PASSWORD:?Set a separate password for clinic_bot}
       BOT_TOKEN: ${BOT_TOKEN:?Set BOT_TOKEN}
       ADMIN_CHAT_IDS: ${ADMIN_CHAT_IDS:-}
+      BOT_MODE: ${BOT_MODE:-login}
+      PASSKEY_ORIGIN: ${PASSKEY_ORIGIN:-}
       REPORT_CHAT_ID: ${REPORT_CHAT_ID:-}
       LLM_BASE_URL: ${LLM_BASE_URL:-}
       LLM_MODEL: ${LLM_MODEL:-}

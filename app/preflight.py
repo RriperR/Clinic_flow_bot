@@ -21,6 +21,11 @@ def validate(settings, *, remote_bot=False):
     if os.getenv("APP_ENV") != "production" or os.getenv("LOCAL_DEMO", "0") != "0":
         errors.append("APP_ENV / LOCAL_DEMO")
     needs_bot = remote_bot or os.getenv("PWA_ONLY") != "1"
+    if needs_bot and settings.bot.mode == "login":
+        try:
+            settings.bot.application_url()
+        except ValueError:
+            errors.append("PASSKEY_ORIGIN")
     if not remote_bot:
         try:
             methods = auth_config().methods

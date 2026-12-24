@@ -2,7 +2,15 @@ from aiogram import F, Router
 from aiogram.filters import CommandStart, StateFilter
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
-from aiogram.types import KeyboardButton, Message, ReplyKeyboardMarkup, ReplyKeyboardRemove
+from aiogram.types import (
+    CallbackQuery,
+    InlineKeyboardButton,
+    InlineKeyboardMarkup,
+    KeyboardButton,
+    Message,
+    ReplyKeyboardMarkup,
+    ReplyKeyboardRemove,
+)
 
 from app.application.registration.use_case import RegistrationService
 from app.logger import setup_logger
@@ -14,13 +22,27 @@ class RegistrationState(StatesGroup):
     waiting_photo = State()
 
 
-def create_register_router(registration: RegistrationService) -> Router:
+def create_register_router(registration: RegistrationService, *, app_url: str = "") -> Router:
     router = Router()
+
+    async def redirect(message: Message, *, linked: bool = False):
+        await message.answer(
+            "Смены, отчёты и база знаний теперь в Clinic Flow.\n"
+            f"Откройте {app_url} в Safari или Chrome и добавьте приложение на главный экран.\n"
+            "Для входа введите номер телефона в приложении. Код придёт сюда."
+            + ("" if linked else " Если номер ещё не привязан, нажмите /start."),
+            disable_web_page_preview=True,
+            reply_markup=InlineKeyboardMarkup(
+                inline_keyboard=[[InlineKeyboardButton(text="Открыть Clinic Flow", url=app_url)]]
+            ),
+        )
 
     @router.message(CommandStart(), F.chat.type == "private")
     async def start(message: Message, state: FSMContext):
         await state.clear()
         if await registration.get_by_chat_id(message.from_user.id):
+            if app_url:
+                return await redirect(message, linked=True)
             await message.answer(
                 "Вы уже зарегистрированы. Запросите код в Clinic Flow.", reply_markup=ReplyKeyboardRemove()
             )
@@ -43,11 +65,25 @@ def create_register_router(registration: RegistrationService) -> Router:
         if not await registration.register_phone(message.from_user.id, contact.phone_number):
             await message.answer("Не удалось привязать номер. Проверьте данные у администратора клиники.")
             return
+        if app_url:
+            await state.clear()
+            await message.answer("Номер привязан.", reply_markup=ReplyKeyboardRemove())
+            return await redirect(message, linked=True)
         await message.answer(
             "Готово! Можно запросить код в Clinic Flow. Если хотите, отправьте фото для профиля.",
             reply_markup=ReplyKeyboardRemove(),
         )
         await state.set_state(RegistrationState.waiting_photo)
+
+    if app_url:
+        router.message.register(redirect, F.chat.type == "private")
+
+        @router.callback_query(F.message.chat.type == "private")
+        async def old_button(callback: CallbackQuery):
+            await callback.answer()
+            await redirect(callback.message)
+
+        return router
 
     @router.message(StateFilter(RegistrationState.waiting_photo), F.photo)
     async def handle_worker_photo(message: Message, state: FSMContext):

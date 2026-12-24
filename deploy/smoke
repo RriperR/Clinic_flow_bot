@@ -2,7 +2,7 @@
 # Isolated databases, no bot polling and no external integrations.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-export CLINIC_ENV=.env.production.example MEDIA_BACKEND=local AUTH_METHODS=telegram
+export CLINIC_ENV=.env.production.example MEDIA_BACKEND=local AUTH_METHODS=telegram PASSKEY_ORIGIN=https://clinic.test
 export CLINIC_IMAGE="clinic-flow:$(git rev-parse --short=12 HEAD)"
 export DB_NAME=smoke DB_USER=smoke DB_PASSWORD='fake@%:/only'
 export BOT_TOKEN="111111111:xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx" FORWARDED_ALLOW_IPS=127.0.0.1 WEB_PORT=18149

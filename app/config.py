@@ -1,4 +1,6 @@
 from pathlib import Path
+from typing import Literal
+from urllib.parse import urlsplit
 
 from pydantic import AliasChoices, Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -14,6 +16,25 @@ _BASE_CONFIG = SettingsConfigDict(env_file=_ENV_FILE, env_file_encoding="utf-8",
 
 class BotSettings(BaseSettings):
     model_config = _BASE_CONFIG
+
+    mode: Literal["login", "full"] = Field("full", validation_alias="BOT_MODE")
+    origin: str = Field("", validation_alias="PASSKEY_ORIGIN")
+
+    def application_url(self) -> str:
+        url = urlsplit(self.origin)
+        if (
+            url.scheme != "https"
+            or not url.hostname
+            or url.username is not None
+            or url.port == 0
+            or url.path not in ("", "/")
+            or url.query
+            or url.fragment
+            or "\\" in self.origin
+            or any(c.isspace() for c in self.origin)
+        ):
+            raise ValueError("Set PASSKEY_ORIGIN to the HTTPS address of Clinic Flow")
+        return self.origin.rstrip("/") + "/"
 
     token: str = Field("", validation_alias="BOT_TOKEN")
     report_chat_id: str | None = Field(None, validation_alias="REPORT_CHAT_ID")

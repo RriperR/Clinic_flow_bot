@@ -90,6 +90,7 @@ services:
         condition: service_healthy
     environment:
       <<: [*client, *google, *feedback, *media, *auth]
+      BOT_MODE: ${BOT_MODE:-login}
       FORWARDED_ALLOW_IPS: ${FORWARDED_ALLOW_IPS:?Set trusted proxy IP}
     volumes:
       - ./secrets:/run/secrets:ro
@@ -132,6 +133,8 @@ services:
     <<: *service
     environment:
       <<: [*client, *google]
+      BOT_MODE: ${BOT_MODE:-login}
+      PASSKEY_ORIGIN: ${PASSKEY_ORIGIN:-}
       REPORT_CHAT_ID: ${REPORT_CHAT_ID:-}
     volumes:
       - ./secrets:/run/secrets:ro
