@@ -11,16 +11,19 @@ if [[ "$mode" != local ]]; then
   [[ "$domain" =~ ^([a-z0-9][a-z0-9-]*\.)+[a-z]{2,63}$ ]] || { echo "Expected a DNS name" >&2; exit 2; }
 fi
 proxy() {
-  sed "s/127.0.0.1:8148/127.0.0.1:$port/" deploy/nginx.conf.example
+  local logging='access_log off;'
+  if [[ "$mode" == https ]]; then logging='# The enclosing server controls access logging.'; fi
+  sed -e "s/127.0.0.1:8148/127.0.0.1:$port/" -e "s/access_log off;/$logging/" deploy/nginx.conf.example
 }
 render() {
   case "$mode" in
     local)
-      echo 'server { listen 127.0.0.1:8080; server_name localhost;'
+      echo 'server { listen 127.0.0.1:8080; server_name localhost; access_log off;'
       proxy
       echo '}'
       ;;
     challenge|https)
+      if [[ "$mode" == https ]]; then cat deploy/nginx-access.conf; fi
       echo "server { listen 80; server_name $domain;"
       echo 'access_log off; location ^~ /.well-known/acme-challenge/ { root /var/www/clinic-acme; try_files $uri =404; }'
       if [[ "$mode" == challenge ]]; then
@@ -30,7 +33,8 @@ render() {
       echo "location / { return 308 https://$domain\$request_uri; } }"
       cat <<CONFIG
 server {
-    listen 443 ssl;
+    listen 443 ssl http2;
+    access_log /var/log/nginx/clinic-access.log clinic_json;
     server_name $domain;
     if (\$host != "$domain") { return 404; }
     ssl_certificate /etc/letsencrypt/live/$domain/fullchain.pem;
