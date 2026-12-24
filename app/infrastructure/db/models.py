@@ -43,6 +43,7 @@ class Worker(Base):
     __tablename__ = "workers"
     id: Mapped[int] = mapped_column(BigInteger().with_variant(Integer, "sqlite"), primary_key=True, autoincrement=True)
     full_name: Mapped[str | None] = mapped_column(Text)
+    avatar_key: Mapped[str | None] = mapped_column(String(32))
     file_id: Mapped[str | None] = mapped_column(String(255))
     chat_id: Mapped[str | None] = mapped_column(String(31))
     speciality: Mapped[str | None] = mapped_column(String(255))

@@ -1044,3 +1044,24 @@ details.demo-picker {
   height: 18px;
   accent-color: var(--teal);
 }
+
+img.avatar {
+  object-fit: cover;
+}
+img.avatar:not(header img, .person img, li > img) {
+  display: inline-block;
+  vertical-align: middle;
+  width: 32px;
+  height: 32px;
+  margin-right: 7px;
+}
+.photo-actions {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin: 8px 0;
+}
+.photo-actions .link {
+  margin: 0;
+  padding: 4px 0;
+}

@@ -72,7 +72,7 @@ async def client(monkeypatch, tmp_path):
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app), base_url="https://test/api/", headers={"X-Clinic-Flow": "1"}
     ) as http:
-        for path in ("feedback", "instruments", "instruments/1/before"):
+        for path in ("feedback", "instruments", "instruments/1/before", "avatars/unknown"):
             assert (await http.get(path)).status_code == 401
         assert (await http.post("assistant", json={"text": "вопрос"})).status_code == 401
         monkeypatch.setitem(app.dependency_overrides, current_employee, employee)
@@ -717,3 +717,31 @@ async def test_staff_audit_and_active_directory(client):
     assert updated["details"]["changes"] == {"name": ["АБ", "АВ"], "phone": ["•••0011", "•••0022"]}
     assert updated["details"]["previous"] == ["doctor"] and updated["details"]["roles"] == ["assistant"]
     assert created["target_id"] == updated["target_id"] == deleted["target_id"] == worker["id"]
+
+
+async def test_profile_avatar_lifecycle(client, tmp_path):
+    from app.infrastructure.db.models import Shift
+
+    path = "avatars"
+    raw = b"\xff\xd8\xffimage\xff\xd9"
+    body = {"image": b64encode(raw).decode()}
+    async with repositories.async_session.begin() as db:
+        (await db.get(Worker, 1)).file_id = "legacy"
+        db.add(Appointment(worker_id=1, branch_id=1, role="head_nurse"))
+        db.add(Shift(date=date.today(), type="morning", assistant_id=1, legacy_doctor_id=2, doctor_name="Б"))
+        db.add(Worker(id=2, full_name="Б", avatar_key="a" * 32))
+    assert (await client.post(path, json={"image": "not a jpeg"})).status_code == 422
+    assert (await client.post(path, json=body)).status_code == 200
+    profile = (await client.get("auth/me")).json()
+    key = profile["avatar"]
+    assert profile["shifts"][0]["avatar"] == "a" * 32
+    assert (await client.get("staff/directory")).json()[0]["avatar"] == key
+    assert (await client.get(f"avatars/{key}")).content == raw
+    assert (await client.post(path, json=body)).status_code == 200
+    assert (await client.get(f"avatars/{key}")).status_code == 404
+    assert not (tmp_path / key).exists()
+    assert (await client.post(path, json={"image": None})).status_code == 200
+    assert not list(tmp_path.iterdir())
+    async with repositories.async_session() as db:
+        worker = await db.get(Worker, 1)
+        assert not worker.avatar_key and worker.file_id == "legacy"

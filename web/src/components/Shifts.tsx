@@ -1,3 +1,4 @@
+import { Avatar } from './Avatar'
 import { roomLabel, shiftLabel } from '../shifts'
 import { CalendarDays, Clock3, DoorOpen, Moon, Stethoscope, Sun } from 'lucide-react'
 import type { Shift } from '../api'
@@ -29,8 +30,14 @@ const statuses = {
 function Team({ team }: { team: NonNullable<Shift['team']> }) {
   return (
     <>
-      <strong>{team.actual ? 'Записан ассистент · ' + team.actual : 'Пока никто не записался'}</strong>
-      <span className="planned">По графику · {team.planned || 'Ассистент не назначен'}</span>
+      <strong>
+        <Avatar photo={team.actual_avatar} />
+        {team.actual ? 'Записан ассистент · ' + team.actual : 'Пока никто не записался'}
+      </strong>
+      <span className="planned">
+        <Avatar photo={team.planned_avatar !== team.actual_avatar ? team.planned_avatar : undefined} />
+        По графику · {team.planned || 'Ассистент не назначен'}
+      </span>
     </>
   )
 }
@@ -53,7 +60,7 @@ export function NextShift({ shift }: { shift?: Shift }) {
               <Team team={shift.team} />
             ) : (
               <strong>
-                <Stethoscope />
+                {shift.avatar ? <Avatar photo={shift.avatar} /> : <Stethoscope />}
                 {shift.doctor || 'Врач не указан'}
               </strong>
             )}
@@ -83,7 +90,14 @@ export function ShiftList({ shifts }: { shifts: Shift[] }) {
             <small>{new Date(item.day + 'T12:00').toLocaleDateString('ru', { weekday: 'short' })}</small>
           </time>
           <div className="doctor">
-            {item.team ? <Team team={item.team} /> : <strong>{item.doctor || 'Врач не указан'}</strong>}
+            {item.team ? (
+              <Team team={item.team} />
+            ) : (
+              <strong>
+                <Avatar photo={item.avatar} />
+                {item.doctor || 'Врач не указан'}
+              </strong>
+            )}
             {item.speciality && <small>{item.speciality}</small>}
             {item.status && <small className="shift-status">{statuses[item.status]}</small>}
             <small>{roomLabel(item.room)}</small>

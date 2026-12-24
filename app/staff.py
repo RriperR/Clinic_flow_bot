@@ -45,6 +45,7 @@ async def list_staff(employee=manager_dependency):
         {
             "id": worker.id,
             "name": worker.full_name,
+            "avatar": worker.avatar_key,
             "roles": sorted(by_worker.get(worker.id, [])),
             "report": reports[worker.id],
         }
@@ -89,7 +90,9 @@ async def upcoming(db, worker, roles):
     if not set(roles).intersection((*ASSISTANT_POSITIONS, Position.DOCTOR)):
         stmt = stmt.where(Shift.assistant_id == worker.id).limit(10)
     result = []
-    names = dict((await db.execute(select(Worker.id, Worker.full_name))).all())
+    people = (await db.execute(select(Worker.id, Worker.full_name, Worker.avatar_key, Worker.is_active))).all()
+    names = {w.id: w.full_name for w in people}
+    avatars = {w.id: w.avatar_key for w in people if w.is_active and w.avatar_key}
     cabinets = await rooms(db, active=False)
     for shift in await db.scalars(stmt):
         assistant = names.get(shift.assistant_id)
@@ -100,6 +103,7 @@ async def upcoming(db, worker, roles):
         item = dict(
             id=shift.id,
             doctor=cabinets.get(shift.cabinet_id) or names.get(shift.doctor_id) or shift.doctor_name,
+            avatar=avatars.get(shift.doctor_id),
             speciality=shift.speciality,
             room=shift.room_label,
             day=shift.date,
@@ -107,6 +111,8 @@ async def upcoming(db, worker, roles):
         )
         if as_doctor:
             item["team"] = {
+                **({"planned_avatar": avatars[shift.planned_id]} if shift.planned_id in avatars else {}),
+                **({"actual_avatar": avatars[shift.assistant_id]} if shift.assistant_id in avatars else {}),
                 "planned": names.get(shift.planned_id) or shift.scheduled_assistant_name,
                 "actual": (assistant or shift.assistant_name or "Имя не указано")
                 if shift.assistant_id is not None
@@ -129,6 +135,7 @@ async def me(employee=employee_dependency):
     report = (await reports_for_staff(db))[worker.id]
     return {
         **permissions,
+        "avatar": worker.avatar_key,
         "report": report,
         "name": worker.full_name,
         "role": worker.speciality,
@@ -179,6 +186,7 @@ async def directory(employee=manager_dependency):
             "id": w.id,
             "jobs": jobs.get(w.id, []),
             "name": w.full_name,
+            "avatar": w.avatar_key,
             "speciality": w.speciality,
             "phone": w.phone,
             "active": w.is_active,

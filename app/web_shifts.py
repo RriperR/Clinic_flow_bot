@@ -198,6 +198,7 @@ async def options(employee=employee_dependency):
                 cabinets[room_id] = f"{name} ({branches[MAIN_BRANCH]})"
     current = next((r for r in rows if r.assistant_id == worker.id), None)
 
+    avatars = {w.id: w.avatar_key for _, w, _ in people.values() if w.avatar_key}
     names = {w.id: w.full_name for _, w, _ in people.values()}
 
     def slot_labels(items):
@@ -234,15 +235,22 @@ async def options(employee=employee_dependency):
         for row in available:
             preferred = row.planned_id == worker.id
             free.append(
-                dict(shift_id=row.id, cabinet_id=row.cabinet_id, label=("⭐ " if preferred else "") + labels[row.id])
+                dict(
+                    shift_id=row.id,
+                    avatar=avatars.get(row.doctor_id),
+                    cabinet_id=row.cabinet_id,
+                    label=("⭐ " if preferred else "") + labels[row.id],
+                )
             )
     return {
         **result,
         "branches": [dict(id=i, name=n) for i, n in branches.items()],
-        "current": dict(id=current.id, name=slot_labels([current])[current.id]) if current else None,
+        "current": dict(id=current.id, avatar=avatars.get(current.doctor_id), name=slot_labels([current])[current.id])
+        if current
+        else None,
         "free": sorted(free, key=lambda f: not f["label"].startswith("⭐")),
         "rooms": [dict(id=i, name=name) for i, name in cabinets.items()],
-        "doctors": [dict(id=i, name=name) for i, name in manual.items()],
+        "doctors": [dict(id=i, name=name, avatar=people[i][1].avatar_key) for i, name in manual.items()],
         "slots": [dict(id=r.id, name=management[r.id], occupied=r.assistant_id is not None) for r in rows]
         if manager
         else [],

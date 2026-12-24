@@ -1,3 +1,4 @@
+import { Avatar } from './components/Avatar'
 import { Admin } from './pages/Admin'
 import { DemoPicker, switchProfile, useDemo } from './components/Demo'
 import { Instruments } from './pages/Instruments'
@@ -14,7 +15,7 @@ import { Directory } from './pages/Directory'
 import { Home } from './pages/Home'
 import { Knowledge } from './pages/Knowledge'
 import { Login } from './pages/Login'
-import { ProfilePage, initials } from './pages/ProfilePage'
+import { ProfilePage } from './pages/ProfilePage'
 
 const tabs = [
   { id: 'home', title: 'Главная', icon: House },
@@ -59,8 +60,8 @@ export function App() {
         <a href="#home">
           <Brand />
         </a>
-        <a href="#profile" aria-label="Открыть профиль" className="avatar">
-          {initials(profile.name)}
+        <a href="#profile" aria-label="Открыть профиль">
+          <Avatar photo={profile.avatar} name={profile.name || 'Я'} />
         </a>
       </header>
       <DemoPicker demo={demo} />
@@ -76,6 +77,7 @@ export function App() {
       {tab === 'reports' && <Reports profile={profile} refresh={refresh} />}
       {tab === 'profile' && (
         <ProfilePage
+          refresh={refresh}
           preview={demo?.preview}
           user={profile}
           logout={demo?.preview ? () => switchProfile(0) : logout}

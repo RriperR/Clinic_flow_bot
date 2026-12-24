@@ -3,6 +3,8 @@ import { useState } from 'react'
 import { request, positions, type Position } from '../api'
 
 const actions: Record<string, string> = {
+  'staff.avatar': 'Изменение фото профиля',
+  'staff.avatar_remove': 'Удаление фото профиля',
   'staff.create': 'Добавление сотрудника',
   'staff.update': 'Изменение сотрудника',
   'staff.roles': 'Изменение должностей',

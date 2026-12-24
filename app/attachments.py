@@ -1,6 +1,8 @@
 """Private PWA attachments. The database only knows opaque object keys."""
 
 import re
+from base64 import b64decode
+from binascii import Error
 from collections.abc import AsyncGenerator, AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -92,3 +94,13 @@ async def staged(chunks: AsyncIterator[bytes]) -> AsyncGenerator[str]:
         with anyio.CancelScope(shield=True):
             await storage.delete(key)
         raise
+
+
+def jpeg(value):
+    try:
+        raw = b64decode(value, validate=True)
+    except (ValueError, Error) as exc:
+        raise HTTPException(422) from exc
+    if not raw.startswith(b"\xff\xd8\xff") or not raw.endswith(b"\xff\xd9"):
+        raise HTTPException(422)
+    return raw

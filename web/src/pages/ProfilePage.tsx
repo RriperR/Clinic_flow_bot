@@ -1,19 +1,38 @@
+import { Avatar } from '../components/Avatar'
+import { compress } from '../image'
 import { Passkeys } from '../components/Passkeys'
-import { useState } from 'react'
+import { useState, useRef } from 'react'
 import { ChevronDown, Download, LogOut, Smartphone } from 'lucide-react'
-import type { Profile } from '../api'
+import { request, type Profile } from '../api'
 import type { useInstall } from '../hooks/useInstall'
 
 type Props = {
+  refresh: () => Promise<unknown>
   preview?: boolean
   user: Profile
   installation: ReturnType<typeof useInstall>
   logout: () => Promise<void>
 }
 
-export function ProfilePage({ user, installation, logout, preview }: Props) {
+export function ProfilePage({ refresh, user, installation, logout, preview }: Props) {
   const [pending, setPending] = useState(false)
   const [error, setError] = useState(false)
+
+  const picker = useRef<HTMLInputElement>(null)
+  const [photoError, setPhotoError] = useState(false)
+  const [uploading, setUploading] = useState(false)
+  async function changePhoto(file: File | null) {
+    setUploading(true)
+    setPhotoError(false)
+    try {
+      await request('avatars', { image: file ? await compress(file, 384) : null })
+      await refresh()
+    } catch {
+      setPhotoError(true)
+    } finally {
+      setUploading(false)
+    }
+  }
 
   async function signOut() {
     setPending(true)
@@ -30,10 +49,39 @@ export function ProfilePage({ user, installation, logout, preview }: Props) {
     <>
       <h1>Профиль</h1>
       <article className="person">
-        <span className="avatar">{initials(user.name)}</span>
+        <Avatar photo={user.avatar} name={user.name || 'Я'} />
         <div>
           <h2>{user.name || 'Сотрудник'}</h2>
           <p>{user.role}</p>
+          <input
+            ref={picker}
+            type="file"
+            accept="image/*"
+            hidden
+            onChange={e => {
+              const file = e.target.files?.[0]
+              e.target.value = ''
+              if (file) void changePhoto(file)
+            }}
+          />
+          <div className="photo-actions">
+            <button className="link" disabled={uploading} onClick={() => picker.current?.click()}>
+              {uploading ? 'Сохраняю…' : user.avatar ? 'Заменить фото' : 'Добавить фото'}
+            </button>
+            {user.avatar && (
+              <button
+                className="link"
+                disabled={uploading}
+                onClick={() => {
+                  if (confirm('Удалить фото профиля?')) void changePhoto(null)
+                }}
+              >
+                Удалить фото
+              </button>
+            )}
+          </div>
+          <small>Фото увидят коллеги в сменах и справочнике.</small>
+          {photoError && <p role="alert">Не удалось обновить фото. Проверьте файл и соединение.</p>}
         </div>
       </article>
       {user.can_view_team && (
@@ -75,17 +123,5 @@ export function ProfilePage({ user, installation, logout, preview }: Props) {
       </button>
       {error && <p role="alert">Не удалось выйти. Проверьте подключение и повторите.</p>}
     </>
-  )
-}
-
-export function initials(name: string | null) {
-  return (
-    name
-      ?.trim()
-      .split(/\s+/)
-      .slice(0, 2)
-      .map(part => part[0])
-      .join('')
-      .toUpperCase() || 'Я'
   )
 }

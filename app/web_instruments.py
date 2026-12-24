@@ -1,5 +1,3 @@
-from base64 import b64decode
-from binascii import Error
 from typing import Literal
 
 from fastapi import APIRouter, HTTPException
@@ -30,16 +28,6 @@ class Transfer(BaseModel):
     target: int
     before: str = Field(max_length=4000000)
     after: str = Field(max_length=4000000)
-
-
-def jpeg(value):
-    try:
-        raw = b64decode(value, validate=True)
-    except (ValueError, Error) as exc:
-        raise HTTPException(422) from exc
-    if not raw.startswith(b"\xff\xd8\xff") or not raw.endswith(b"\xff\xd9"):
-        raise HTTPException(422)
-    return raw
 
 
 @router.get("")
@@ -100,7 +88,7 @@ async def transfer(data: Transfer, employee=employee_dependency):
     worker_id, chat_id = actor.id, actor.chat_id or ""
     # Release the authentication read before file I/O and the service's own transaction.
     await db.rollback()
-    before, after = jpeg(data.before), jpeg(data.after)
+    before, after = attachments.jpeg(data.before), attachments.jpeg(data.after)
     async with (
         attachments.staged(attachments.single_chunk(before)) as before_key,
         attachments.staged(attachments.single_chunk(after)) as after_key,

@@ -1,3 +1,4 @@
+import { compress } from '../image'
 import { useQuery } from '../hooks/useQuery'
 import { useState } from 'react'
 import { ChevronDown } from 'lucide-react'
@@ -6,24 +7,6 @@ import { ApiError, request } from '../api'
 type Route = { id: number; name: string; room: string; destination: string | null }
 type Item = Route & { source: number; target: number | null; destinations: { id: number; name: string }[] }
 type Inventory = { items: Item[]; history: (Route & { photos: boolean; date: string })[] }
-
-async function compress(file: File) {
-  const image = new Image()
-  image.src = URL.createObjectURL(file)
-  try {
-    await image.decode()
-    const scale = Math.min(1, 1600 / Math.max(image.naturalWidth, image.naturalHeight))
-    const canvas = document.createElement('canvas')
-    canvas.width = Math.max(1, Math.round(image.naturalWidth * scale))
-    canvas.height = Math.max(1, Math.round(image.naturalHeight * scale))
-    const ctx = canvas.getContext('2d')
-    if (!ctx) throw Error()
-    ctx.drawImage(image, 0, 0, canvas.width, canvas.height)
-    return canvas.toDataURL('image/jpeg', 0.82).split(',')[1]
-  } finally {
-    URL.revokeObjectURL(image.src)
-  }
-}
 
 function Move({ item, done }: { item: Item; done: (sent: boolean) => void }) {
   const [busy, setBusy] = useState(false)

@@ -1,3 +1,4 @@
+import { Avatar } from '../components/Avatar'
 import { useEffect, useState } from 'react'
 import { request, api, ApiError, positions, type StaffRecord, type Position } from '../api'
 
@@ -302,6 +303,7 @@ export function Directory({ admin }: { admin: boolean }) {
               <ul className="list">
                 {visible.map(row => (
                   <li key={row.id}>
+                    <Avatar photo={row.avatar} name={row.name || '?'} />
                     <button
                       disabled={row.self || (!admin && row.roles.includes('head_nurse'))}
                       onClick={() => {

@@ -1,8 +1,9 @@
 export interface Shift {
+  avatar?: string | null
   speciality?: string | null
   id: number
   status?: 'planned' | 'signed' | 'covered'
-  team?: { planned: string | null; actual: string | null }
+  team?: { planned_avatar?: string; actual_avatar?: string; planned: string | null; actual: string | null }
   doctor: string | null
   room: string | null
   day: string
@@ -17,6 +18,7 @@ export const positions = {
 export type Position = keyof typeof positions
 export type Report = Record<`${'shifts' | 'given' | 'replacement' | 'manual'}_${'week' | 'month'}`, number>
 export interface Employee {
+  avatar?: string | null
   id: number
   name: string | null
   roles: Position[]
@@ -25,6 +27,7 @@ export interface Employee {
 
 export type Job = { id?: number; role: Position; speciality: string; alias: string }
 export interface StaffRecord {
+  avatar?: string | null
   jobs: Job[]
   id: number | null
   name: string | null
@@ -36,6 +39,7 @@ export interface StaffRecord {
 }
 
 export interface Profile {
+  avatar?: string | null
   can_take_shifts: boolean
   can_manage_roles: boolean
   can_view_team: boolean
@@ -71,11 +75,11 @@ export interface ActiveSlot {
   slot: string | null
   assistant: boolean
   manager: boolean
-  current: { id: number; name: string } | null
-  free: { shift_id: number; label: string }[]
+  current: { avatar?: string; id: number; name: string } | null
+  free: { avatar?: string; shift_id: number; label: string }[]
   branches: { id: number; name: string }[]
   rooms: { id: number; name: string }[]
-  doctors: { id: number; name: string }[]
+  doctors: { avatar?: string; id: number; name: string }[]
   slots: { id: number; name: string; occupied: boolean }[]
 }
 

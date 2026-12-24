@@ -1,3 +1,4 @@
+import { Avatar } from '../components/Avatar'
 import { ShiftReport } from '../reports/ShiftReport'
 import { ReviewSummary } from '../reports/ReviewSummary'
 import { ReviewJournal } from '../reports/ReviewJournal'
@@ -109,6 +110,7 @@ function Team({ profile, refresh }: Props) {
                 .filter(row => (row.name || '').toLowerCase().includes(search.trim().toLowerCase()))
                 .map(row => (
                   <li key={row.id}>
+                    <Avatar photo={row.avatar} name={row.name || '?'} />
                     <button
                       onClick={() => {
                         setSelected(row)

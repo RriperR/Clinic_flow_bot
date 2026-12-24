@@ -170,7 +170,7 @@ async def login_scenario(monkeypatch):
         assert (await client.post(directory + "/1/toggle?active=false")).status_code == 403
         employees = (await client.get(team)).json()
         assert {row["id"] for row in employees} == {1, 3}
-        assert all(set(row) == {"name", "id", "roles", "report"} for row in employees)
+        assert all(set(row) == {"name", "id", "roles", "report", "avatar"} for row in employees)
         async with sessions.begin() as db:
             (await db.get(Worker, 1)).is_active = False
         assert (await client.get("me")).status_code == 401

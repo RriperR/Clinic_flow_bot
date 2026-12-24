@@ -12,6 +12,7 @@ from app import (
     staff,
     web_admin,
     web_assistant,
+    web_avatars,
     web_feedback,
     web_instruments,
     web_knowledge,
@@ -30,6 +31,7 @@ auth_config()
 app.include_router(router)
 app.include_router(web_passkeys.router)
 app.include_router(staff.router)
+app.include_router(web_avatars.router)
 app.include_router(web_admin.router)
 app.include_router(web_feedback.router)
 app.include_router(web_instruments.router)

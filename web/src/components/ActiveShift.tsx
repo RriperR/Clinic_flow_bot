@@ -1,3 +1,4 @@
+import { Avatar } from './Avatar'
 import { activeShiftTitle } from '../shifts'
 import { useEffect, useState } from 'react'
 import { api, ApiError, type ActiveSlot } from '../api'
@@ -74,7 +75,10 @@ export function ActiveShift({ refresh }: { refresh: () => Promise<unknown> }) {
           {data.assistant &&
             (data.current ? (
               <>
-                <p>Ваша смена · {data.current.name}</p>
+                <p>
+                  <Avatar photo={data.current.avatar} />
+                  Ваша смена · {data.current.name}
+                </p>
                 <button
                   className="logout"
                   disabled={busy}
@@ -93,6 +97,7 @@ export function ActiveShift({ refresh }: { refresh: () => Promise<unknown> }) {
                     disabled={busy}
                     onClick={() => change('take', item.shift_id, 'Выбрать смену — ' + item.label + '?')}
                   >
+                    <Avatar photo={item.avatar} />
                     {item.label}
                   </button>
                 ))}
@@ -101,6 +106,7 @@ export function ActiveShift({ refresh }: { refresh: () => Promise<unknown> }) {
             ))}
           {(data.manager || (data.assistant && !data.current)) && (
             <>
+              <Avatar photo={data.doctors.find(d => d.id === target)?.avatar} />
               <select
                 className="phone"
                 aria-label="Выбрать смену вручную"
