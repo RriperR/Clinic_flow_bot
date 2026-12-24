@@ -3,7 +3,6 @@ from pydantic import BaseModel, Field
 
 from app.application import feedback as use_cases
 from app.application.surveys.flow_use_case import SurveyFlowService
-from app.domain.surveys.feedback import published_summary as published_summary
 from app.infrastructure.db.feedback_store import SqlFeedbackStore
 from app.infrastructure.db.repositories import (
     SqlAlchemyAnswerRepository,

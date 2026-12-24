@@ -12,9 +12,10 @@ from app.domain.shifts.booking import (
     InvalidSelectionError,
     Selection,
 )
+from app.infrastructure.db.access import access
 from app.infrastructure.db.booking import SqlBookingStore
 from app.presentation.booking import present
-from app.web_access import access, employee_dependency
+from app.web_access import employee_dependency
 
 router = APIRouter(prefix="/api/shifts")
 service = BookingService()

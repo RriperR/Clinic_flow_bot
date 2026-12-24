@@ -2,7 +2,6 @@ from fastapi import APIRouter, Request, Response
 
 from app import web_auth as auth
 from app.application.registration import sessions as use_cases
-from app.application.registration.sessions import handle as handle
 from app.infrastructure.db.identity_store import SqlIdentityStore
 from app.web_access import employee_dependency
 

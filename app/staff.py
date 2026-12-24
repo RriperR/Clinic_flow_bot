@@ -4,10 +4,8 @@ from fastapi import APIRouter
 from pydantic import BaseModel
 
 from app.application import directory as use_cases
-from app.application.errors import ApplicationError
 from app.domain.workers.roles import Position
 from app.infrastructure.db.staff_store import SqlStaffStore
-from app.presentation.errors import as_http
 from app.presentation.jobs import Job
 from app.web_access import (
     admin_dependency,
@@ -96,14 +94,3 @@ async def schedule_issues(employee=admin_dependency):
         SqlStaffStore(db),
         actor,
     )
-
-
-async def upcoming(db, worker, roles):
-    return await use_cases.upcoming(SqlStaffStore(db), worker, roles)
-
-
-async def replace_roles(db, worker_id, roles, jobs=None):
-    try:
-        return await use_cases.replace_roles(SqlStaffStore(db), None, worker_id, roles, jobs)
-    except ApplicationError as error:
-        raise as_http(error) from error

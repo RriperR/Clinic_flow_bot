@@ -1,12 +1,14 @@
 import pytest
+from app.application import errors
+from app.application.directory import replace_roles, upcoming
 from app.application.shifts.booking import BookingService
 from app.domain.shifts.booking import Actor, ConfirmationRequiredError, ConflictError, Selection
 from app.infrastructure.db.booking import SqlBookingStore
 from app.infrastructure.db.models import Base, Worker
 from app.infrastructure.db.positions import roster
+from app.infrastructure.db.staff_store import SqlStaffStore
+from app.presentation.errors import as_http
 from app.presentation.jobs import Job
-from app.staff import replace_roles
-from fastapi import HTTPException
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 
@@ -17,9 +19,11 @@ async def db():
         await conn.run_sync(Base.metadata.create_all)
     async with async_sessionmaker(engine)() as db:
         db.add_all(Worker(id=i, full_name="Тёзка") for i in range(1, 5))
-        await replace_roles(db, 1, {"doctor"}, [Job(role="doctor", speciality=s, alias=s) for s in ("А", "Б")])
+        await replace_roles(
+            SqlStaffStore(db), 1, {"doctor"}, [Job(role="doctor", speciality=s, alias=s) for s in ("А", "Б")]
+        )
         for i in (2, 3):
-            await replace_roles(db, i, {"assistant"}, [Job(role="assistant", alias=str(i))])
+            await replace_roles(SqlStaffStore(db), i, {"assistant"}, [Job(role="assistant", alias=str(i))])
         await db.commit()
         yield db
     await engine.dispose()
@@ -27,17 +31,17 @@ async def db():
 
 async def test_positions(db):
     assert len(await roster(db)) == 4
-    with pytest.raises(HTTPException) as conflict:
-        await replace_roles(db, 4, {"doctor"}, [Job(role="doctor", alias=" а ")])
-    assert conflict.value.status_code == 409
-    assert conflict.value.detail == "Имя в расписании занято"
+    with pytest.raises(errors.ConflictError) as conflict:
+        await replace_roles(SqlStaffStore(db), 4, {"doctor"}, [Job(role="doctor", alias=" а ")])
+    assert as_http(conflict.value).status_code == 409
+    assert as_http(conflict.value).detail == "Имя в расписании занято"
 
 
 async def test_invalid_positions(db):
-    with pytest.raises(HTTPException) as invalid:
-        await replace_roles(db, 4, {"doctor"}, [Job(role="assistant")])
-    assert invalid.value.status_code == 422
-    assert invalid.value.detail == "Проверьте должности"
+    with pytest.raises(errors.InvalidInputError) as invalid:
+        await replace_roles(SqlStaffStore(db), 4, {"doctor"}, [Job(role="assistant")])
+    assert as_http(invalid.value).status_code == 422
+    assert as_http(invalid.value).detail == "Проверьте должности"
 
 
 async def test_import_identity(db):
@@ -48,7 +52,6 @@ async def test_import_identity(db):
     from app.infrastructure.db.models import ScheduleIssue, Shift
     from app.infrastructure.db.reports import report_details
     from app.infrastructure.db.repositories import SqlAlchemyShiftRepository
-    from app.staff import upcoming
     from sqlalchemy import select
 
     day = date.today() + timedelta(days=1)
@@ -61,8 +64,8 @@ async def test_import_identity(db):
     assert await db.scalar(select(ScheduleIssue))
     shift = (await db.scalars(select(Shift))).one()
     assert shift.plan.doctor.worker_id == 1
-    assert await upcoming(db, await db.get(Worker, 2), ["assistant"])
-    assert not await upcoming(db, await db.get(Worker, 3), ["assistant"])
+    assert await upcoming(SqlStaffStore(db), await db.get(Worker, 2), ["assistant"])
+    assert not await upcoming(SqlStaffStore(db), await db.get(Worker, 3), ["assistant"])
     shift.assistant_id = 3
     assert (await report_details(db, 2, day, day))[0]["metrics"] == ["given"]
     assert "replacement" in (await report_details(db, 3, day, day))[0]["metrics"]
@@ -134,7 +137,6 @@ async def test_sterilization_plan(db):
     from app.infrastructure.db.models import Shift
     from app.infrastructure.db.reports import report_details
     from app.infrastructure.db.repositories import SqlAlchemyShiftRepository
-    from app.staff import upcoming
     from sqlalchemy import select
 
     day = date.today() + timedelta(days=1)
@@ -153,7 +155,7 @@ async def test_sterilization_plan(db):
         assert await repo.sync_schedule([row]) == 1
     shift = (await db.scalars(select(Shift))).one()
     assert shift.plan.doctor_id is None and shift.plan.assistant.worker_id == 2
-    assert (await upcoming(db, await db.get(Worker, 2), ["assistant"]))[0]["status"] == "planned"
+    assert (await upcoming(SqlStaffStore(db), await db.get(Worker, 2), ["assistant"]))[0]["status"] == "planned"
     assert await repo.add_by_id(3, "Тёзка", shift.id)
     assert (await report_details(db, 2, day, day))[0]["metrics"] == ["given"]
     assert (await report_details(db, 3, day, day))[0]["doctor_id"] is None

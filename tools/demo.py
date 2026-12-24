@@ -27,14 +27,9 @@ from app.infrastructure.db.sterilization import rooms
 from app.web_auth import current_employee, session_hash
 from fastapi import HTTPException, Request, Response
 from sqlalchemy import delete, select
+from tools.demo_profiles import PROFILES
 
 COOKIE = "__Host-clinic-preview" if os.getenv("DB_NAME") == "clinic_flow_preview" else "__Host-clinic-demo"
-PROFILES = {
-    -301: ("Марина Лебедева", "Администратор", []),
-    -302: ("Елена Белова", "Старшая медсестра", ["head_nurse"]),
-    -303: ("Дарья Крылова", "Ассистент", ["assistant"]),
-    -304: ("Алексей Воронов", "Врач", ["doctor"]),
-}
 
 
 def enabled():

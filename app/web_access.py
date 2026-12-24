@@ -1,27 +1,21 @@
-from fastapi import Depends, HTTPException
+from fastapi import Depends
 
-from app.infrastructure.db.access import access, is_admin
-from app.infrastructure.db.positions import positions as positions
+from app.application.directory import require_admin, require_manager
+from app.infrastructure.db.staff_store import SqlStaffStore
 from app.web_auth import current_employee
 
 employee_dependency = Depends(current_employee)
 
 
-async def require_manager(db, actor):
-    rights = await access(db, actor)
-    if not rights["can_view_team"]:
-        raise HTTPException(403)
-    return rights
-
-
 async def manager(employee=employee_dependency):
-    await require_manager(*employee)
+    db, actor = employee
+    await require_manager(SqlStaffStore(db), actor)
     return employee
 
 
 async def administrator(employee=employee_dependency):
-    if not await is_admin(*employee):
-        raise HTTPException(403)
+    db, actor = employee
+    await require_admin(SqlStaffStore(db), actor)
     return employee
 
 

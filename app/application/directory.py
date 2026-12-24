@@ -28,6 +28,11 @@ class StaffStore(Transaction, Protocol):
     async def plan(self, worker_id, today, assigned_only): ...
 
 
+async def require_admin(store: StaffStore, actor):
+    if not await store.admin(actor):
+        raise errors.DeniedError()
+
+
 async def require_manager(store: StaffStore, actor):
     rights = await store.access(actor)
     if not rights["can_view_team"]:
@@ -74,7 +79,7 @@ async def assign_roles(store: StaffStore, actor, worker_id, data):
     if not target or not target.active_employee:
         raise errors.MissingError()
     previous = await store.positions(worker_id)
-    saved = await replace_roles(store, actor, worker_id, data.roles)
+    saved = await replace_roles(store, worker_id, data.roles)
     store.audit(actor.id, "staff.roles", worker_id, previous=previous, roles=sorted(saved))
     await store.commit()
     return sorted(saved)
@@ -223,7 +228,7 @@ async def save_worker(store: StaffStore, actor, data, worker_id):
     target.full_name = data.name.strip()
     target.speciality = data.speciality.strip() or None
     await store.flush()
-    roles = await replace_roles(store, actor, target.id, data.roles, data.jobs)
+    roles = await replace_roles(store, target.id, data.roles, data.jobs)
     store.audit(
         actor.id,
         "staff.create" if worker_id is None else "staff.update",
@@ -261,7 +266,7 @@ async def change_status(store: StaffStore, actor, worker_id, active):
     return {"ok": True}
 
 
-async def replace_roles(store: StaffStore, actor, worker_id, roles, jobs=None):
+async def replace_roles(store: StaffStore, worker_id, roles, jobs=None):
     if Position.HEAD_NURSE in roles:
         roles = roles - {Position.ASSISTANT}
     await store.save_jobs(worker_id, roles, jobs)

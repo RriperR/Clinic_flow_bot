@@ -6,6 +6,7 @@ from collections import defaultdict
 from datetime import datetime
 
 from app.application.admin.sync_use_case import parse_schedule
+from app.application.directory import replace_roles
 from app.application.registration.phone import normalize_phone
 from app.config import SheetsSettings
 from app.domain.shifts.value_objects import finished_slot, SHIFT_HOURS
@@ -19,13 +20,13 @@ from app.infrastructure.db.models import (
     Worker,
 )
 from app.infrastructure.db.positions import roster
+from app.infrastructure.db.staff_store import SqlStaffStore
 from app.infrastructure.db.sterilization import schedule_rooms
 from app.infrastructure.sheets.gateway import SheetsGateway
 from app.presentation.jobs import Job
-from app.staff import replace_roles
 from app.text_utils import name_key as key
 from sqlalchemy import select, text
-from tools.demo import PROFILES
+from tools.demo_profiles import PROFILES
 
 DATABASE = "clinic_flow_preview"
 
@@ -106,12 +107,12 @@ async def populate():
             )
             db.add(worker)
             await db.flush()
-            await replace_roles(db, worker.id, roles[person], [j for _, j in records])
+            await replace_roles(SqlStaffStore(db), worker.id, roles[person], [j for _, j in records])
         for wid, (name, label, assigned) in PROFILES.items():
             if wid not in previews.values():
                 db.add(Worker(id=wid, full_name=name, chat_id=f"demo{wid}", phone=f"70000000{-wid}", speciality=label))
                 await db.flush()
-                await replace_roles(db, wid, set(assigned))
+                await replace_roles(SqlStaffStore(db), wid, set(assigned))
             if wid == -301:
                 db.add(AdminUser(worker_id=wid, chat_id=f"demo{wid}"))
             account = Account(worker_id=wid)

@@ -3,9 +3,11 @@ from datetime import date, timedelta
 
 import httpx
 from app import web_auth
+from app.application.directory import upcoming
 from app.application.registration.use_case import RegistrationService
 from app.infrastructure.db import repositories
 from app.infrastructure.db.models import Account, AdminUser, Base, Shift, Worker
+from app.infrastructure.db.staff_store import SqlStaffStore
 from app.web import app
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
@@ -206,7 +208,6 @@ async def login_scenario(monkeypatch):
 
 async def test_doctor_schedule():
     from app.infrastructure.db.models import Appointment
-    from app.staff import upcoming
 
     engine = create_async_engine("sqlite+aiosqlite://")
     async with engine.begin() as conn:
@@ -239,20 +240,19 @@ async def test_doctor_schedule():
                 Shift(id=4, doctor_name="Иван Петров", date=date.today() - timedelta(days=1)),
             ]
         )
-        rows = await upcoming(db, doctor, ["doctor"])
+        rows = await upcoming(SqlStaffStore(db), doctor, ["doctor"])
         assert [row["team"] for row in rows] == [
             {"planned": "Дарья", "actual": "Анна"},
             {"planned": "Вера", "actual": None},
         ]
-        assert not await upcoming(db, doctor, ["assistant"])
+        assert not await upcoming(SqlStaffStore(db), doctor, ["assistant"])
         db.add_all([Worker(id=3, full_name="Иван Петров"), Appointment(worker_id=3, branch_id=1, role="doctor")])
-        assert len(await upcoming(db, doctor, ["doctor"])) == 2
-        assert not await upcoming(db, await db.get(Worker, 3), ["doctor"])
+        assert len(await upcoming(SqlStaffStore(db), doctor, ["doctor"])) == 2
+        assert not await upcoming(SqlStaffStore(db), await db.get(Worker, 3), ["doctor"])
     await engine.dispose()
 
 
 async def test_personal_assistant_plan():
-    from app.staff import upcoming
 
     engine = create_async_engine("sqlite+aiosqlite://")
     async with engine.begin() as conn:
@@ -278,13 +278,13 @@ async def test_personal_assistant_plan():
             ]
         )
         for role in ("assistant", "head_nurse"):
-            rows = await upcoming(db, worker, [role])
+            rows = await upcoming(SqlStaffStore(db), worker, [role])
             assert [(r["id"], r["status"]) for r in rows] == [(1, "planned"), (3, "covered"), (4, "signed")]
             assert rows[0]["room"] == "3" and rows[0]["doctor"] == "Врач"
         db.add(Worker(id=3, full_name=worker.full_name))
         worker.full_name = "Новое имя"
-        assert [r["id"] for r in await upcoming(db, worker, ["assistant"])] == [1, 3, 4]
-        assert not await upcoming(db, await db.get(Worker, 3), ["assistant"])
+        assert [r["id"] for r in await upcoming(SqlStaffStore(db), worker, ["assistant"])] == [1, 3, 4]
+        assert not await upcoming(SqlStaffStore(db), await db.get(Worker, 3), ["assistant"])
     await engine.dispose()
 
 
@@ -296,14 +296,16 @@ async def test_existing_chat_cannot_claim_another_card_or_replace_a_number(monke
     monkeypatch.setattr(repositories, "async_session", sessions)
     registration = RegistrationService(repositories.SqlAlchemyWorkerRepository())
     async with sessions.begin() as db:
-        db.add_all([
-            Worker(id=1, chat_id="41", phone=" "),
-            Worker(id=2, chat_id="42", is_active=False),
-            Worker(id=3, chat_id="43"),
-            Worker(id=4, chat_id="43"),
-            Worker(id=5, phone="8 (900) 123-45-67"),
-            Worker(id=6, phone="79000000011", is_active=False),
-        ])
+        db.add_all(
+            [
+                Worker(id=1, chat_id="41", phone=" "),
+                Worker(id=2, chat_id="42", is_active=False),
+                Worker(id=3, chat_id="43"),
+                Worker(id=4, chat_id="43"),
+                Worker(id=5, phone="8 (900) 123-45-67"),
+                Worker(id=6, phone="79000000011", is_active=False),
+            ]
+        )
     assert not await registration.register_phone(41, "+79001234567")
     assert not await registration.register_phone(41, "79000000011")
     assert not await registration.register_phone(42, "79000000022")
@@ -315,3 +317,12 @@ async def test_existing_chat_cannot_claim_another_card_or_replace_a_number(monke
         assert (await db.get(Worker, 5)).chat_id is None
         assert (await db.get(Worker, 2)).phone is None
     await engine.dispose()
+
+
+async def test_anonymous_request_does_not_open_a_session(monkeypatch):
+    def unexpected_session():
+        raise AssertionError("an anonymous request must not open a database session")
+
+    monkeypatch.setattr(web_auth, "async_session", unexpected_session)
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="https://clinic.test") as client:
+        assert (await client.get("/api/auth/me")).status_code == 401

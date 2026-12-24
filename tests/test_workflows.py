@@ -267,7 +267,7 @@ async def test_review_launch(client):
 def test_private_monthly_batches():
     from datetime import datetime
 
-    from app.web_feedback import published_summary
+    from app.domain.surveys.feedback import published_summary
 
     surveys = {"Врач": Survey(speciality="Врач", question1_type="int", question1="Балл", question2="Текст")}
     entries = [
@@ -569,8 +569,9 @@ async def test_room_signup_confirmations(client, monkeypatch):
 
 
 async def test_phone_only_admin_and_distinct_active_roles(client):
+    from app.infrastructure.db.access import is_admin
     from app.infrastructure.db.models import AdminUser
-    from app.web_access import is_admin, positions
+    from app.infrastructure.db.positions import positions
 
     async with repositories.async_session.begin() as db:
         db.add_all(
@@ -650,7 +651,7 @@ async def test_branch_labels_for_signup(client, monkeypatch):
 
 
 def test_feedback_accumulates_separate_question_batches_across_months():
-    from app.web_feedback import published_summary
+    from app.domain.surveys.feedback import published_summary
 
     surveys = {"Врач": Survey(speciality="Врач", question1_type="int", question1="Балл", question2="Текст")}
 

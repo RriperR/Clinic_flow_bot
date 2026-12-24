@@ -259,8 +259,8 @@ async def test_device_controls(client):
 
 
 async def test_manager_lost_phone(client):
+    from app.application.registration.sessions import handle
     from app.infrastructure.db.models import Appointment, AuditEvent, Branch, LoginIdentity, Passkey
-    from app.web_sessions import handle
 
     await signin(client)
     device = await register_device(client, "Телефон")
