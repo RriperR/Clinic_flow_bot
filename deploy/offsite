@@ -28,15 +28,28 @@ restic() {
   docker run "${args[@]}" "$image" --no-cache --compression auto "$@"
 }
 backup() {
-  local id
+  local id suffix=${1:-}
   id="$(date -u +%Y%m%dT%H%M%SZ)-$(openssl rand -hex 6)"
   "${clinic[@]}" check-files >&2
   # Pipe failures can leave a partial stdin snapshot. Only complete pairs are recoverable.
-  "${clinic[@]}" db-export | restic backup --host clinic --stdin --stdin-filename db.dump --tag "$id,db" >&2
+  "${clinic[@]}" db-export | restic backup --host clinic --stdin --stdin-filename db.dump --tag "$id,db$suffix" >&2
   restic dump --tag "$id,db" latest /db.dump | "${clinic[@]}" exec -T db pg_restore --list >/dev/null
-  "${clinic[@]}" media-stream | restic backup --host clinic --stdin --stdin-filename uploads.tar --tag "$id,media" >&2
+  "${clinic[@]}" media-stream | restic backup --host clinic --stdin --stdin-filename uploads.tar --tag "$id,media$suffix" >&2
   restic tag --tag "$id,db" --add complete >&2
   printf '%s\n' "$id"
+}
+rotate() {
+  local plan
+  local -a obsolete=()
+  plan=$(restic snapshots --json --host clinic --tag scheduled | python3 app/backup_rotation.py restic)
+  while IFS= read -r snapshot; do
+    [[ -z "$snapshot" ]] && continue
+    [[ "$snapshot" =~ ^[0-9a-f]{64}$ ]] || exit 1
+    obsolete+=("$snapshot")
+  done <<< "$plan"
+  if (( ${#obsolete[@]} )); then
+    restic forget --prune "${obsolete[@]}"
+  fi
 }
 fetch() {
   local id=${1:?Supply a completed backup ID} root=${BACKUP_DIR:-backups} tmp
@@ -55,9 +68,10 @@ fetch() {
 case "${1:-}" in
   init) restic init ;;
   backup) backup ;;
+  scheduled) backup ,scheduled; rotate ;;
   list) restic snapshots --tag complete ;;
   check) restic check ;;
   verify) restic check --read-data ;;
   fetch) fetch "${2:-}" ;;
-  *) echo "Use init, backup, list, check, verify or fetch ID" >&2; exit 2 ;;
+  *) echo "Use init, backup, scheduled, list, check, verify or fetch ID" >&2; exit 2 ;;
 esac

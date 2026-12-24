@@ -148,6 +148,9 @@ export CLINIC_TEST_REPO="$BACKUP_DIR/repo" CLINIC_BACKUP_ENV="$BACKUP_DIR/test.e
 mkdir "$CLINIC_TEST_REPO"
 printf 'RESTIC_PASSWORD=%s\n' "$(openssl rand -hex 32)" > "$CLINIC_BACKUP_ENV"
 deploy/clinic offsite init
+export CLINIC_OPS_DIR="$BACKUP_DIR/ops"
+deploy/maintenance single offsite
+test -f "$CLINIC_OPS_DIR/backup.ok"
 pair=$(deploy/clinic offsite backup)
 deploy/clinic offsite list | grep "$pair"
 if deploy/clinic offsite fetch 20000101T000000Z-000000000000 2>/dev/null; then exit 1; fi

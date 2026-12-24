@@ -459,3 +459,8 @@ class JobState(Base):
     job: Mapped[str] = mapped_column(String(64), primary_key=True)
     updated: Mapped[int] = mapped_column(BigInteger)
     ok: Mapped[bool] = mapped_column(Boolean)
+
+
+class ExpiredMoveFile(Base):
+    __tablename__ = "expired_move_files"
+    key: Mapped[str] = mapped_column(String(32), primary_key=True)

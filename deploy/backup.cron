@@ -1,5 +1,6 @@
 # /etc/cron.d/clinic-flow on a Linux host. Replace the path and account before installation.
-# Split deployment: install only on the application host and use "deploy/clinic main backup".
+# Split deployment: install only on the application host and use "deploy/maintenance main local".
 SHELL=/bin/bash
 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
-15 2 * * * root cd /srv/clinic && flock -n /run/lock/clinic-backup.lock deploy/clinic backup
+15 2 * * * root cd /srv/clinic && flock -n /run/lock/clinic-backup.lock deploy/maintenance single local
+*/5 * * * * root cd /srv/clinic && flock -n /run/lock/clinic-monitor.lock deploy/maintenance single monitor
