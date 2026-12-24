@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# Run in the OLD Compose project after stopping writers. Does not start or migrate services.
+set -euo pipefail
+umask 077
+db() {
+  docker compose exec -T db sh -ec "$1"
+}
+revision=$(db 'psql -XAt -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "SELECT version_num FROM alembic_version"')
+[[ "$revision" == 0003_shift_unique_index ]] || { echo 'Expected legacy schema 0003' >&2; exit 1; }
+running=$(docker compose ps --services --status running)
+if grep -Eq '^(bot|scheduler|web|migrate)$' <<< "$running"; then
+  echo 'Stop bot, web, scheduler and migration services before the final backup' >&2
+  exit 1
+fi
+root=${BACKUP_DIR:-backups}
+mkdir -p "$root"
+dir=$(mktemp -d "$root/before-pwa-$(date -u +%Y%m%dT%H%M%SZ)-XXXXXXXX")
+db 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc --no-owner --no-acl' > "$dir/database.partial"
+db 'pg_restore --exit-on-error --file=/dev/null' < "$dir/database.partial"
+(
+  cd "$dir"
+  mv database.partial database.dump
+  shasum -a 256 database.dump > SHA256SUMS
+  shasum -a 256 -c SHA256SUMS >&2
+)
+printf '%s\n' "$dir"
