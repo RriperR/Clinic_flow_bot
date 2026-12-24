@@ -74,6 +74,8 @@ async def extend(quiz_id: int, data: Recipients, employee=manager_dependency):
     quiz = await db.get(Quiz, quiz_id, with_for_update=True)
     if not quiz:
         raise HTTPException(404)
+    if quiz.archived:
+        raise HTTPException(409)
     existing = await db.scalar(
         select(Attempt.id).where(Attempt.quiz_id == quiz_id, Attempt.worker_id.in_(data.workers)).limit(1)
     )
@@ -107,20 +109,104 @@ async def assigned(employee=employee_dependency):
 
 
 @router.get("/results")
-async def results(employee=manager_dependency):
-    db, _ = employee
+async def results(grouped: bool = False, employee=manager_dependency):
+    db, actor = employee
     rows = await db.execute(
-        select(Attempt, Quiz, Worker.full_name)
-        .select_from(Attempt)
-        .join(Quiz)
+        select(Attempt.id, Attempt.worker_id, Attempt.quiz_id, Attempt.score, Attempt.version, Worker.full_name)
         .join(Worker, Attempt.worker_id == Worker.id)
         .where(Worker.active_employee)
         .order_by(Attempt.id.desc())
     )
+    quizzes = await db.scalars(select(Quiz).order_by(Quiz.id.desc()))
+    groups = {
+        q.id: dict(id=q.id, title=q.title, archived=q.archived, total=len(q.questions), results=[], locked=False)
+        for q in quizzes
+    }
+    items = []
+    for row in rows:
+        group = groups.get(row.quiz_id)
+        if not group:
+            continue
+        if row.worker_id == actor.id and row.score is None:
+            group["locked"] = True
+        item = dict(
+            id=row.id,
+            worker=row.worker_id,
+            title=group["title"],
+            quiz=row.quiz_id,
+            name=row.full_name,
+            score=row.score,
+            total=group["total"],
+            started=row.version > 0 or row.score is not None,
+        )
+        group["results"].append(item)
+        items.append(item)
+    return list(groups.values()) if grouped else items
+
+
+async def answer_key(db, quiz_id, actor_id):
+    quiz = await db.get(Quiz, quiz_id)
+    if not quiz:
+        raise HTTPException(404)
+    pending = await db.scalar(
+        select(Attempt.id).where(Attempt.quiz_id == quiz_id, Attempt.worker_id == actor_id, Attempt.score.is_(None))
+    )
+    if pending is not None:
+        raise HTTPException(403, "Сначала сдайте свой тест")
+    return quiz
+
+
+@router.get("/{quiz_id}/template")
+async def template(quiz_id: int, employee=manager_dependency):
+    db, actor = employee
+    quiz = await answer_key(db, quiz_id, actor.id)
+    return dict(title=quiz.title, questions=[{**q, "correct": indices(q["correct"])} for q in quiz.questions])
+
+
+@router.get("/results/{attempt_id}")
+async def review(attempt_id: int, employee=manager_dependency):
+    db, actor = employee
+    attempt = await db.scalar(
+        select(Attempt).join(Worker).where(Attempt.id == attempt_id, Worker.active_employee, Attempt.score.is_not(None))
+    )
+    if not attempt:
+        raise HTTPException(404)
+    quiz = await answer_key(db, attempt.quiz_id, actor.id)
     return [
-        dict(id=a.id, worker=a.worker_id, title=q.title, quiz=q.id, name=name, score=a.score, total=len(q.questions))
-        for a, q, name in rows
+        dict(
+            text=q["text"],
+            chosen=[q["options"][i] for i in indices(value)],
+            correct=[q["options"][i] for i in indices(q["correct"])],
+            ok=set(indices(value)) == set(indices(q["correct"])),
+        )
+        for q, value in zip(quiz.questions, attempt.answers, strict=True)
     ]
+
+
+@router.post("/{quiz_id}/archive")
+async def archive(quiz_id: int, archived: bool, employee=manager_dependency):
+    db, actor = employee
+    quiz = await db.get(Quiz, quiz_id, with_for_update=True)
+    if not quiz:
+        raise HTTPException(404)
+    quiz.archived = archived
+    record(db, actor.id, "quiz.archive" if archived else "quiz.restore", quiz.id)
+    await db.commit()
+    return {"ok": True}
+
+
+@router.post("/attempts/{attempt_id}/cancel")
+async def cancel(attempt_id: int, employee=manager_dependency):
+    db, actor = employee
+    attempt = await db.get(Attempt, attempt_id, with_for_update=True)
+    if not attempt:
+        raise HTTPException(404)
+    if attempt.version or attempt.score is not None or any(answer is not None for answer in attempt.answers):
+        raise HTTPException(409, "Сотрудник уже начал тест")
+    record(db, actor.id, "quiz.cancel", attempt.quiz_id, worker_id=attempt.worker_id)
+    await db.delete(attempt)
+    await db.commit()
+    return {"ok": True}
 
 
 @router.post("/{attempt_id}")

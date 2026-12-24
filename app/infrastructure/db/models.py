@@ -369,6 +369,7 @@ class ArticleFile(Base):
 
 class Quiz(Base):
     __tablename__ = "quizzes"
+    archived: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     id: Mapped[int] = mapped_column(primary_key=True)
     title: Mapped[str] = mapped_column(String(150))
     questions: Mapped[list] = mapped_column(JSON)

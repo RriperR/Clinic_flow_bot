@@ -846,3 +846,46 @@ async def test_anonymous_gaps_are_not_outages(client, monkeypatch):
     assert gap == {"id": gap["id"], "question": "Где материалы?", "count": 2}
     assert (await client.post(f"assistant/gaps/{gap['id']}/resolve", json={})).status_code == 200
     assert not (await client.get("assistant/gaps")).json()
+
+
+async def test_quiz_management_preserves_started_and_completed_attempts(client):
+    from app.infrastructure.db.models import Attempt, Quiz
+
+    for url in ("quizzes/1/template", "quizzes/results/1"):
+        assert (await client.get(url)).status_code == 403
+    for url in ("quizzes/attempts/1/cancel", "quizzes/1/archive?archived=true"):
+        assert (await client.post(url, json={})).status_code == 403
+    async with repositories.async_session.begin() as db:
+        db.add(Appointment(worker_id=1, branch_id=1, role="head_nurse"))
+        db.add(Worker(id=2, full_name="Б"))
+    question = dict(text="Вопрос", options=["А", "Б"], correct=0)
+    launch = dict(title="Тест", workers=[1], questions=[question])
+    assert (await client.post("quizzes", json=launch)).status_code == 200
+    assert (await client.get("quizzes/1/template")).status_code == 403
+    assert (await client.post("quizzes/attempts/1/cancel", json={})).status_code == 200
+    catalog = (await client.get("quizzes/results?grouped=true")).json()
+    assert catalog[0]["results"] == [] and not catalog[0]["locked"]
+    assert (await client.post("quizzes/1/assign", json={"workers": [1]})).status_code == 200
+    (attempt,) = (await client.get("quizzes")).json()
+    path = f"quizzes/{attempt['id']}"
+    cancel = f"quizzes/attempts/{attempt['id']}/cancel"
+    assert (await client.post(path, json=dict(answers=[None], version=0, finish=False))).status_code == 200
+    assert (await client.post(cancel, json={})).status_code == 409
+    assert (await client.get("quizzes/results/" + str(attempt["id"]))).status_code == 404
+    assert (await client.post("quizzes/1/archive?archived=true", json={})).status_code == 200
+    assert (await client.post("quizzes/1/assign", json={"workers": [2]})).status_code == 409
+    assert (await client.post(path, json=dict(answers=[1], version=1, finish=True))).json()["score"] == 0
+    assert (await client.post(cancel, json={})).status_code == 409
+    assert (await client.get("quizzes/results/" + str(attempt["id"]))).json() == [
+        dict(text="Вопрос", chosen=["Б"], correct=["А"], ok=False)
+    ]
+    copied = (await client.get("quizzes/1/template")).json()
+    assert copied["questions"][0]["correct"] == [0]
+    copied["questions"][0]["correct"] = [1]
+    assert (await client.post("quizzes", json={**copied, "workers": [2]})).status_code == 200
+    assert (await client.post("quizzes/1/archive?archived=false", json={})).status_code == 200
+    assert (await client.post("quizzes/1/assign", json={"workers": [1]})).status_code == 409
+    assert (await client.post("quizzes/1/assign", json={"workers": [2]})).status_code == 200
+    async with repositories.async_session() as db:
+        assert (await db.get(Quiz, 1)).questions == [question]
+        assert (await db.get(Attempt, attempt["id"])).score == 0
