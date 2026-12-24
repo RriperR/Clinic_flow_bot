@@ -111,3 +111,6 @@ def jpeg(value):
     if not raw.startswith(b"\xff\xd8\xff") or not raw.endswith(b"\xff\xd9"):
         raise HTTPException(422)
     return raw
+
+
+cleanup_errors = (OSError, HTTPException)
