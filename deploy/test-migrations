@@ -1,0 +1,158 @@
+#!/usr/bin/env bash
+# Called only by deploy/smoke. Never downgrade the application's database.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+[[ ${COMPOSE_PROJECT_NAME:-} =~ ^clinic_test_[0-9a-f]{16}$ && ${DB_NAME:-} == smoke && ${DB_USER:-} == smoke ]]
+target="roundtrip_$(openssl rand -hex 6)"
+deploy/clinic exec -T db createdb -U smoke "$target"
+
+migrate() {
+  deploy/clinic run --rm --no-deps -T -e DB_NAME="$target" migrate sh -ec "$1"
+}
+sql() {
+  deploy/clinic exec -T db psql -X -v ON_ERROR_STOP=1 -U smoke -d "$target"
+}
+
+# A new installation, then the path back to the last release before phone login.
+migrate 'alembic upgrade head && alembic check && alembic downgrade 0004_pwa'
+sql <<'SQL'
+INSERT INTO workers (id, is_active, shifts_week, shifts_month, given_week, given_month,
+                     replacement_week, replacement_month, manual_week, manual_month)
+VALUES (1,true,0,0,0,0,0,0,0,0);
+UPDATE workers SET full_name='Иван Петров' WHERE id=1;
+INSERT INTO workers (id, full_name, is_active, shifts_week, shifts_month, given_week, given_month,
+                     replacement_week, replacement_month, manual_week, manual_month)
+VALUES (2,'Тёзка',true,0,0,0,0,0,0,0,0), (3,' тёзка ',false,0,0,0,0,0,0,0,0);
+INSERT INTO shifts (id,doctor_name,scheduled_assistant_name,assistant_id)
+VALUES (1,' Иван   ПЕТРОВ ','Тёзка',2),(2,'#N/A','Иван Петров',NULL);
+INSERT INTO pairs (id,subject,object) VALUES (1,'Тёзка','Иван Петров');
+INSERT INTO answers (id,subject,object) VALUES (1,'Иван Петров','Нет совпадения');
+INSERT INTO accounts (id, worker_id) VALUES (1,1);
+INSERT INTO login_identities (id,account_id,provider,subject,phone)
+VALUES (1,1,'telegram','1000001','79000000011');
+INSERT INTO web_sessions VALUES ('existing',1,9999999999);
+INSERT INTO login_codes (worker_id,challenge,digest,issued,attempts) VALUES (1,'old','test',1,5);
+SQL
+migrate 'alembic upgrade head && alembic upgrade head'
+sql <<'SQL'
+DO $$ BEGIN
+  UPDATE workers SET full_name='Новое имя' WHERE id=1;
+  UPDATE workers SET full_name='Иван Петров' WHERE id=2;
+  IF NOT EXISTS (SELECT FROM shifts WHERE id=1 AND legacy_doctor_id=1 AND legacy_planned_id IS NULL AND assistant_id=2)
+    OR NOT EXISTS (SELECT FROM shifts WHERE id=2 AND legacy_doctor_id IS NULL AND legacy_planned_id=1)
+    OR NOT EXISTS (SELECT FROM pairs WHERE id=1 AND subject_id IS NULL AND object_id=1)
+    OR NOT EXISTS (SELECT FROM answers WHERE id=1 AND subject_id=1 AND object_id IS NULL AND subject='Иван Петров')
+    THEN RAISE EXCEPTION 'historical identities changed'; END IF;
+  IF (SELECT method FROM login_codes WHERE worker_id=1) IS DISTINCT FROM 'telegram'
+    THEN RAISE EXCEPTION 'legacy login method changed'; END IF;
+END $$;
+INSERT INTO login_identities (id,account_id,provider,subject,phone)
+VALUES (2,1,'passkey','sample','79000000011');
+INSERT INTO web_sessions VALUES ('new',2,9999999999);
+INSERT INTO passkeys VALUES ('test',2,'test',0);
+SQL
+migrate 'alembic downgrade 0004_pwa'
+sql <<'SQL'
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT FROM web_sessions WHERE digest='existing')
+    OR EXISTS (SELECT FROM web_sessions WHERE digest='new')
+    THEN RAISE EXCEPTION 'unexpected session state after downgrade'; END IF;
+END $$;
+SQL
+
+# The baseline constraint survives 0003 -> 0002. Also simulate a stamped DB without it.
+migrate 'alembic downgrade 0002_normalize_dates'
+sql <<'SQL'
+ALTER TABLE shifts DROP CONSTRAINT uq_shift_assistant_slot;
+SQL
+migrate 'alembic upgrade 0003_shift_unique_index && alembic downgrade 0002_normalize_dates'
+sql <<'SQL'
+DO $$ BEGIN
+  IF to_regclass('uq_shift_assistant_slot') IS NOT NULL
+    THEN RAISE EXCEPTION 'standalone index survived rollback'; END IF;
+END $$;
+SQL
+migrate 'alembic downgrade base && alembic upgrade head && alembic check'
+
+# Two concurrent first signups must not both bypass the occupancy warning.
+deploy/clinic run --rm --no-deps -T -e DB_NAME="$target" migrate python - <<'PY'
+import asyncio
+from datetime import date
+from app.application.shifts.booking import BookingService
+from app.domain.shifts.booking import Actor, ConfirmationRequiredError, Selection
+from sqlalchemy import select
+from app.infrastructure.db.models import Appointment, Shift, Worker, async_session
+from app.infrastructure.db.sterilization import rooms
+from app.infrastructure.db.booking import SqlBookingStore
+
+async def choose(db, worker, data, day, slot):
+    service = BookingService()
+    service.guess_shift_type_from_now = lambda: (slot, day)
+    source = "web" if worker.id == 1 else "telegram"
+    await service.change(SqlBookingStore(db, source), Actor(worker.id, worker.full_name, True), data)
+
+async def check():
+    async with async_session.begin() as db:
+        db.add_all([Worker(id=i, full_name=f"Assistant {i}") for i in (1, 2)])
+        room = next(iter(await rooms(db)))
+    day = date.today()
+    gate = asyncio.Barrier(2)
+
+    async def signup(uid, confirmed=False):
+        data = Selection(day=day, slot="morning", action="manual", target="sterilization",
+                         cabinet_id=room, extra_confirmed=confirmed)
+        async with async_session() as db:
+            worker = await db.get(Worker, uid)
+            if not confirmed:
+                await gate.wait()
+            try:
+                await choose(db, worker, data, day, "morning")
+                return 200
+            except ConfirmationRequiredError:
+                return 412
+
+    results = await asyncio.wait_for(asyncio.gather(signup(1), signup(2)), timeout=15)
+    assert sorted(results) == [200, 412], results
+    assert await signup(results.index(412) + 1, True) == 200
+    async with async_session() as db:
+        sessions=set(await db.scalars(select(Shift.session_id).where(Shift.cabinet_id == room)))
+        assert len(sessions)==1 and None not in sessions
+        assert set(await db.scalars(select(Shift.assistant_id).where(Shift.cabinet_id == room))) == {1, 2}
+    print("Concurrent room signup and confirmation passed")
+    async with async_session.begin() as db:
+        db.add(Worker(id=3, full_name="Doctor"))
+        await db.flush()
+        db.add(Appointment(id=1,worker_id=3,role="doctor",branch_id=1,speciality="Test"))
+    for uid in (1,2):
+        data = Selection(day=day,slot="evening",action="manual",branch_id=1,target=1,
+                         position_id=1,extra_confirmed=uid==2)
+        async with async_session() as db:
+            await choose(db,await db.get(Worker,uid),data,day,"evening")
+    async with async_session() as db:
+        assigned=list(await db.scalars(select(Shift).where(Shift.type=="evening")))
+        assert {r.assistant_id for r in assigned} == {1,2}
+        assert {r.doctor_id for r in assigned} == {3}
+        assert len({r.session_id for r in assigned})==1
+    print("Shared doctor session passed")
+
+    from datetime import timedelta
+    from app.domain.shifts.value_objects import ShiftImportRow
+    from app.infrastructure.db.models import SheetAlias
+    from app.infrastructure.db.repositories import SqlAlchemyShiftRepository
+
+    async with async_session.begin() as db:
+        db.add(SheetAlias(appointment_id=1, key="doc", label="doc"))
+    tomorrow = day + timedelta(days=1)
+    rows = [ShiftImportRow("Doctor", tomorrow, "morning", cabinet=code, doctor_alias="doc")
+            for code in ("2.1","2.2")]
+    for _ in range(2):
+        assert await SqlAlchemyShiftRepository().sync_schedule(rows) == 2
+    async with async_session() as db:
+        places = list(await db.scalars(select(Shift).where(Shift.date==tomorrow)))
+        assert len(places)==2 and {p.chair_no for p in places}=={1,2}
+        assert len({p.session_id for p in places})==len({p.cabinet_id for p in places})==1
+        assert {p.doctor_id for p in places}=={3}
+    print("Two-chair schedule reimport passed")
+
+asyncio.run(check())
+PY

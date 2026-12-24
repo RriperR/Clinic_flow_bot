@@ -1,0 +1,70 @@
+#!/usr/bin/env bash
+# Synthetic PWA stack. No Telegram, polling, real credentials or S3 requests.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+project="clinic_idle_$(openssl rand -hex 6)"
+export COMPOSE_PROJECT_NAME=$project PGDATA_VOLUME=${project}_pg
+export CLINIC_ENV=.env.production.example CLINIC_IMAGE=${CLINIC_IMAGE:-clinic-flow:$(git rev-parse --short=12 HEAD)}
+export DB_NAME=idle DB_USER=idle DB_PASSWORD=offline WEB_PORT=18162 FORWARDED_ALLOW_IPS=127.0.0.1
+export BOT_TOKEN='' AUTH_METHODS=flash_call,passkey SMS_RU_API_ID=offline AUTH_SECRET=offline-only-0000000000000000000000 PASSKEY_ORIGIN=https://clinic.test
+export MEDIA_BACKEND=s3 S3_ENDPOINT_URL=https://storage.invalid S3_REGION=test S3_ACCESS_KEY_ID=test S3_SECRET_ACCESS_KEY=test S3_BUCKET=clinic-test
+export GOOGLE_SCHEDULE_SPREADSHEET_ID='' GOOGLE_BOT_SPREADSHEET_ID='' LLM_API_KEY='' LLM_BASE_URL='' LLM_MODEL=''
+stack() { deploy/clinic pwa "$@"; }
+tmp=$(mktemp -d)
+cleanup() {
+  docker rm -f "$project" >/dev/null 2>&1 || true
+  stack down -v >/dev/null 2>&1
+  docker volume rm "$PGDATA_VOLUME" >/dev/null
+  rm -rf "$tmp"
+}
+docker volume create "$PGDATA_VOLUME" >/dev/null
+trap cleanup EXIT
+stack up -d --wait --wait-timeout 180 --no-build
+web=$(stack ps -q web)
+mkdir -p "$tmp/conf" "$tmp/cert" "$tmp/www/.well-known/acme-challenge"
+chmod 755 "$tmp/www" "$tmp/www/.well-known" "$tmp/www/.well-known/acme-challenge"
+echo test > "$tmp/www/.well-known/acme-challenge/probe"
+chmod 644 "$tmp/www/.well-known/acme-challenge/probe"
+openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=clinic.test \
+  -keyout "$tmp/cert/privkey.pem" -out "$tmp/cert/fullchain.pem" 2>/dev/null
+WEB_PORT=8148 deploy/nginx-site render local > "$tmp/conf/default.conf"
+docker run -d --name "$project" --network "container:$web" -e NGINX_ENTRYPOINT_QUIET_LOGS=1 \
+  -v "$tmp/conf:/etc/nginx/conf.d:ro" -v "$tmp/cert:/etc/letsencrypt/live/clinic.test:ro" \
+  -v "$tmp/www:/var/www/clinic-acme:ro" --entrypoint sh nginx:stable-alpine \
+  -c 'sed -i "s/^worker_processes.*/worker_processes 1;/" /etc/nginx/nginx.conf; exec nginx -g "daemon off;"' >/dev/null
+docker exec "$web" python -c "import urllib.request; print(urllib.request.urlopen('http://127.0.0.1:8080/api/health').read())"
+for mode in challenge https; do
+  WEB_PORT=8148 deploy/nginx-site render "$mode" clinic.test > "$tmp/conf/default.conf"
+  docker exec "$project" nginx -t
+  docker exec "$project" nginx -s reload
+  docker exec -i "$web" python - "$mode" <<'PYTHON'
+import http.client
+import ssl
+import sys
+import time
+time.sleep(1)
+def check(path, status, tls=False):
+    conn = (http.client.HTTPSConnection("127.0.0.1", context=ssl._create_unverified_context())
+            if tls else http.client.HTTPConnection("127.0.0.1"))
+    conn.request("GET", path, headers={"Host":"clinic.test"})
+    response = conn.getresponse()
+    assert response.status == status, (path,response.status)
+    if status == 308:
+        assert response.getheader("Location") == "https://clinic.test" + path
+    conn.close()
+check("/.well-known/acme-challenge/probe",200)
+check("/api/ready",404 if sys.argv[1]=="challenge" else 308)
+if sys.argv[1]=="https":
+    check("/api/ready",200,True)
+    check("/",200,True)
+PYTHON
+done
+echo "Container / current MiB / minus inactive file cache MiB / peak MiB"
+ids="$(stack ps -q db web scheduler) $project"
+for i in 1 2 3; do
+  sleep 15
+  for id in $ids; do
+    docker exec "$id" sh -ec 'cd /sys/fs/cgroup; cat memory.current memory.peak; grep "^inactive_file " memory.stat' |
+      awk -v name="$(docker inspect --format '{{.Name}}' "$id")" 'NR==1 {used=$1} NR==2 {peak=$1} NR==3 {print name,used/1048576,(used-$2)/1048576,peak/1048576}'
+  done
+done

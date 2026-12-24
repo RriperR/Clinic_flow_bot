@@ -1,10 +1,40 @@
+import re
 from collections.abc import Iterable
-from pathlib import Path
+from functools import cached_property
+from urllib.parse import urlparse
 
 import gspread
-from oauth2client.service_account import ServiceAccountCredentials
+from google.oauth2.service_account import Credentials
 
 from app.config import SheetsSettings
+
+SHEETS = "https://www.googleapis.com/auth/spreadsheets"
+
+
+def book_id(value: str) -> str:
+    if value.startswith("https://docs.google.com/"):
+        value = urlparse(value).path.partition("/d/")[2].split("/")[0]
+    if not re.fullmatch(r"[a-zA-Z0-9_-]+", value):
+        raise ValueError("Укажите ID или URL Google Sheets")
+    return value
+
+
+def schedule_rows(rows):
+    if not rows or [v.strip().casefold() for v in rows[0][7:9]] != ["врач (имя)", "ассистент (имя)"]:
+        raise ValueError("Проверьте заголовки H и I в исходном графике")
+    result = []
+    for raw in rows[1:]:
+        row = [str(v).strip() for v in (list(raw) + [""] * 9)[:9]]
+        # Empty chairs still have date, slot, room and sometimes lookup errors in D:F.
+        vacant = row[8].casefold() in ("", "n")
+        if row[7].casefold() in ("", "n") and vacant and (not row[3].strip("-") or row[3] in ("#N/A", "#Н/Д")):
+            continue
+        if vacant and (not row[4].strip("-") or row[4] in ("#N/A", "#Н/Д")):
+            row[4] = row[8] = ""
+        result.append(row)
+    if not result:
+        raise ValueError("Пустой график")
+    return result
 
 
 class SheetsGateway:
@@ -12,22 +42,72 @@ class SheetsGateway:
 
     def __init__(self, settings: SheetsSettings):
         self.settings = settings
-        self.client = self._build_client(settings.credentials_path)
-        self.spreadsheet = self._open_spreadsheet(settings.main_table)
-        self.knowledge_spreadsheet = None
+        if settings.schedule_table:
+            source = book_id(settings.schedule_table)
+            if settings.main_table and book_id(settings.main_table) == source:
+                raise ValueError("График и таблица выгрузки должны быть разными документами")
 
-    def _build_client(self, credentials_path: Path) -> gspread.Client:
-        scope = [
-            "https://spreadsheets.google.com/feeds",
-            "https://www.googleapis.com/auth/drive",
-        ]
-        creds = ServiceAccountCredentials.from_json_keyfile_name(str(credentials_path), scope)
-        return gspread.authorize(creds)
+    def _client(self, scope: str) -> gspread.Client:
+        creds = Credentials.from_service_account_file(str(self.settings.credentials_path), scopes=[scope])
+        client = gspread.authorize(creds)
+        client.set_timeout((10, 60))
+        return client
+
+    @cached_property
+    def spreadsheet(self):
+        ref = self.settings.main_table
+        if not ref:
+            return None
+        # Older installations may still use a title. Do not search Drive for direct imports.
+        if (
+            not self.settings.schedule_table
+            and not ref.startswith("https://")
+            and not re.fullmatch(r"[a-zA-Z0-9_-]{25,}", ref)
+        ):
+            lookup = self._client("https://www.googleapis.com/auth/drive.metadata.readonly")
+            matches = lookup.list_spreadsheet_files(title=ref)
+            if len(matches) != 1:
+                raise ValueError("Укажите уникальный ID таблицы бота")
+            ref = matches[0]["id"]
+        return self._client(SHEETS).open_by_key(book_id(ref))
+
+    @cached_property
+    def schedule(self):
+        return self._client(SHEETS + ".readonly").open_by_key(book_id(self.settings.schedule_table))
 
     # --- Readers ---
-    def read_workers(self) -> list[list[str]]:
-        worksheet = self._require_main_sheet(self.settings.workers_sheet)
-        return worksheet.get_all_values()[1:]
+    def positions_enabled(self) -> bool:
+        return self.settings.positions_export
+
+    def export_workers(self, headers: list[str], rows: list[list[str]]) -> None:
+        if not self.spreadsheet:
+            raise RuntimeError("TABLE is required")
+        name = self.settings.workers_export_sheet
+        if headers[0] == "Имя графика":
+            name += " — график"
+        try:
+            sheet = self.spreadsheet.worksheet(name)
+        except gspread.WorksheetNotFound:
+            sheet = self.spreadsheet.add_worksheet(title=name, rows=max(100, len(rows) + 1), cols=max(6, len(headers)))
+        previous = sheet.get_all_values()
+        # Respect the existing export layout. Telegram IDs never leave the database.
+        if headers == ["ID", "ФИО", "Специальность", "Телефон", "Активен"]:
+            layout = previous[0] if previous else [*headers, "Telegram ID"]
+            for i, column in enumerate(layout):
+                if (
+                    column.strip().lower().replace("_", " ") in {"chat id", "telegram id"}
+                    and layout[:i] + layout[i + 1 :] == headers
+                ):
+                    headers = layout
+                    rows = [row[:i] + [""] + row[i:] for row in rows]
+                    break
+        if previous and previous[0] != headers:
+            raise ValueError("Unexpected columns on staff export sheet")
+        values = [headers, *rows]
+        if len(values) > sheet.row_count:
+            sheet.resize(rows=len(values))
+        values.extend([[""] * len(headers) for _ in range(len(previous) - len(values))])
+        sheet.update(values=values, range_name="A1", raw=True)
 
     def read_pairs(self) -> list[list[str]]:
         worksheet = self._require_main_sheet(self.settings.pairs_sheet)
@@ -38,8 +118,17 @@ class SheetsGateway:
         return worksheet.get_all_values()[1:]
 
     def read_shifts(self) -> list[list[str]]:
+        if self.settings.schedule_table:
+            worksheet = self.schedule.worksheet(self.settings.schedule_sheet)
+            return schedule_rows(worksheet.get("A:I"))
         worksheet = self._require_main_sheet(self.settings.shifts_source_sheet)
-        return worksheet.get_all_values()[1:]
+        rows = worksheet.get_all_values()
+        headers = [x.strip().casefold() for x in rows[0][7:9]] if rows else []
+        if headers == ["врач (имя)", "ассистент (имя)"]:
+            return [(row + [""] * 9)[:9] for row in rows[1:]]
+        if any(headers) or self.settings.require_aliases:
+            raise ValueError("Проверьте заголовки H и I в расписании")
+        return [row[:7] for row in rows[1:]]
 
     def read_sheet_rows(self, sheet_name: str) -> list[list[str]]:
         worksheet = self._require_knowledge_sheet(sheet_name)
@@ -50,50 +139,6 @@ class SheetsGateway:
         return [worksheet.title for worksheet in spreadsheet.worksheets()]
 
     # --- Writers ---
-    def upsert_worker_registration(
-        self,
-        full_name: str,
-        chat_id: str | None = None,
-        file_id: str | None = None,
-    ) -> None:
-        worksheet = self._require_main_sheet(self.settings.workers_sheet)
-        rows = worksheet.get_all_values()
-        target_row = None
-        normalized = full_name.strip()
-
-        for idx, row in enumerate(rows[1:], start=2):
-            if not row:
-                continue
-            name = row[0].strip() if len(row) > 0 else ""
-            if name == normalized:
-                target_row = idx
-                break
-
-        if target_row is None:
-            worksheet.append_row(
-                [
-                    normalized,
-                    file_id or "",
-                    chat_id or "",
-                    "",
-                    "",
-                ],
-                value_input_option="RAW",
-            )
-            return
-
-        if file_id is not None:
-            worksheet.update_cell(target_row, 2, file_id)
-        if chat_id is not None:
-            worksheet.update_cell(target_row, 3, chat_id)
-
-    def export_answers(self, headers: list[str], rows: Iterable[list[str]]) -> None:
-        worksheet = self._require_main_sheet(self.settings.answers_sheet)
-        worksheet.clear()
-        worksheet.append_row(headers)
-        if rows:
-            worksheet.append_rows(list(rows), value_input_option="RAW")
-
     def export_shifts(self, headers: list[str], rows: Iterable[list[str]]) -> None:
         worksheet = self._require_main_sheet(self.settings.shift_report_sheet)
         existing = worksheet.get_all_values()
@@ -112,22 +157,6 @@ class SheetsGateway:
             worksheet.append_rows(list(rows), value_input_option="USER_ENTERED")
 
     # --- Helpers ---
-    def _open_spreadsheet(self, spreadsheet_ref: str):
-        if not spreadsheet_ref:
-            return None
-
-        # Prefer opening by key if an ID or URL is provided, otherwise fall back to title.
-        if "/d/" in spreadsheet_ref:
-            spreadsheet_ref = spreadsheet_ref.split("/d/", 1)[1].split("/", 1)[0]
-
-        try:
-            return self.client.open_by_key(spreadsheet_ref)
-        except gspread.SpreadsheetNotFound:
-            try:
-                return self.client.open(spreadsheet_ref)
-            except gspread.SpreadsheetNotFound:
-                raise
-
     def _require_main_sheet(self, name: str):
         if not self.spreadsheet:
             raise RuntimeError("Main spreadsheet is not configured (TABLE env missing)")
@@ -139,6 +168,4 @@ class SheetsGateway:
     def _require_knowledge_spreadsheet(self):
         if not self.settings.knowledge_table:
             raise RuntimeError("Knowledge spreadsheet is not configured (KNOWLEDGE_TABLE env missing)")
-        if not self.knowledge_spreadsheet:
-            self.knowledge_spreadsheet = self._open_spreadsheet(self.settings.knowledge_table)
-        return self.knowledge_spreadsheet
+        return self._client(SHEETS + ".readonly").open_by_key(book_id(self.settings.knowledge_table))

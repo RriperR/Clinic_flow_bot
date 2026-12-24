@@ -70,7 +70,7 @@ def build_shift_tools(shift_service: ShiftService) -> list[Tool]:
             return ToolExecutionResult(_safe_json({"kind": "shift_availability", "status": "target_not_found"}))
 
         target_ref = ctx.remember_label(target.full_name, prefix="SHIFT_TARGET")
-        target_shifts = await shift_service.list_doctor_shifts(shift_date, shift_type, target.full_name)
+        target_shifts = await shift_service.list_doctor_shifts(shift_date, shift_type, target.id)
         if not target_shifts:
             status = "no_schedule_slots"
         elif any(shift.assistant_id is None for shift in target_shifts):
@@ -125,7 +125,7 @@ def build_shift_tools(shift_service: ShiftService) -> list[Tool]:
                 )
             )
 
-        target_shifts = await shift_service.list_doctor_shifts(shift_date, shift_type, target.full_name)
+        target_shifts = await shift_service.list_doctor_shifts(shift_date, shift_type, target.id)
         if not target_shifts:
             status = "needs_manual_confirmation_no_schedule"
             manual = True
@@ -133,8 +133,8 @@ def build_shift_tools(shift_service: ShiftService) -> list[Tool]:
             free_slot = await shift_service.get_preferred_free_doctor_slot(
                 shift_date,
                 shift_type,
-                target.full_name,
-                worker.full_name,
+                target.id,
+                worker.id,
             )
             status = "ready_for_confirmation" if free_slot and free_slot.id is not None else (
                 "needs_manual_confirmation_all_slots_taken"

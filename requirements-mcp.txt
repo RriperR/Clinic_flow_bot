@@ -1,0 +1,4 @@
+# Optional local Google Sheets MCP server
+mcp~=1.26.0
+google-api-python-client~=2.145.0
+google-auth>=2.30,<3

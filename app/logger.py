@@ -1,10 +1,14 @@
+from __future__ import annotations
+
 import asyncio
 import contextlib
 import logging
 from logging.handlers import TimedRotatingFileHandler
 from pathlib import Path
+from typing import TYPE_CHECKING
 
-from aiogram import Bot
+if TYPE_CHECKING:
+    from aiogram import Bot
 
 LOG_DIR = Path(__file__).resolve().parent.parent / "logs"
 LOG_DIR.mkdir(parents=True, exist_ok=True)
@@ -12,7 +16,7 @@ LOG_DIR.mkdir(parents=True, exist_ok=True)
 LOG_FORMAT = "%(asctime)s - %(levelname)s - %(name)s - %(message)s"
 TELEGRAM_FORMAT = "%(levelname)s - %(name)s - %(message)s"
 
-_telegram_handler: "TelegramQueueLogHandler | None" = None
+_telegram_handler: TelegramQueueLogHandler | None = None
 
 
 class TelegramQueueLogHandler(logging.Handler):

@@ -27,3 +27,10 @@ class InstrumentMove:
     after_photo_id: str | None
     moved_by_chat_id: str | None
     moved_at: datetime
+
+
+@dataclass(frozen=True, kw_only=True)
+class MovePhotoKeys:
+    worker_id: int
+    before_key: str
+    after_key: str

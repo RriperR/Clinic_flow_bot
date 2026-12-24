@@ -6,6 +6,31 @@
 
 Держите изменения небольшими и тематическими. В один коммит не стоит смешивать прикладную логику, форматирование, правки типов и изменения tooling.
 
+## Границы слоёв
+
+Для новых сценариев используйте запись на смену как пример.
+
+- В [domain](app/domain/shifts/booking.py) живут правила и решения над обычными объектами. Их можно проверить без HTTP, Telegram и базы.
+- В [application](app/application/shifts/booking.py) сценарий проверяет права и время, получает данные через протокол хранилища и передаёт принятое решение на сохранение. Добавляйте в протокол только операции, нужные сценарию.
+- В [infrastructure](app/infrastructure/db/booking.py) адаптер работает с ORM, транзакцией, блокировками и аудитом. Отдельная сессия на запрос. Изменение и запись журнала фиксируются вместе.
+- [FastAPI](app/web_shifts.py) и [Telegram в режиме transition](app/handlers/booking.py) получают пользователя, разбирают ввод и отображают результат общего сценария. [Общий формат представления](app/presentation/booking.py) формирует подписи для обоих клиентов.
+
+### Как найти нужный модуль
+
+| Сценарий | Правила и операции | Адаптеры |
+|---|---|---|
+| Сотрудники и график | [Должности](app/domain/workers/jobs.py), [сопоставление расписания](app/domain/shifts/matching.py), [справочник](app/application/directory.py) | [SQL](app/infrastructure/db/staff_store.py), [HTTP](app/staff.py) |
+| Вход | [Коды и звонки](app/application/registration/login.py), [passkey](app/application/registration/passkeys.py), [сессии](app/application/registration/sessions.py) | [Хранилище](app/infrastructure/db/identity_store.py), [WebAuthn](app/infrastructure/webauthn_gateway.py), [HTTP](app/web_auth.py) |
+| Обратная связь | [Правила публикации и пары](app/domain/surveys/feedback.py), [назначение анкет](app/application/feedback.py) | [Планировщик](app/scheduler.py), [HTTP](app/web_feedback.py), [SQL](app/infrastructure/db/feedback_store.py) |
+| Тесты | [Подсчёт баллов](app/domain/quizzes.py), [попытки](app/application/quizzes.py) | [HTTP](app/web_quizzes.py) |
+| Файлы | [Контракты](app/application/media.py), [очистка](app/application/retention.py) | [Хранилище](app/attachments.py), [S3](app/infrastructure/s3.py), [выдача файла](app/presentation/downloads.py) |
+
+В точке входа подключайте нужный адаптер и проверяйте доступ перед вызовом защищённого сценария. Например, для просмотра журнала оценок требуется администратор. При добавлении нового клиента проверьте те же ограничения, что у HTTP-маршрута. Прикладные ошибки переводятся в HTTP-ответы в [presentation/errors.py](app/presentation/errors.py).
+
+Протоколы хранилищ описывают операции прикладного слоя. Некоторые адаптеры возвращают объекты ORM с уже загруженными полями. Внутри сценария обращайтесь только к данным объекта. Запросы, блокировки и загрузку связей выполняйте в адаптере.
+
+[Проверки импортов](tests/test_architecture.py) анализируют зависимости, включая локальные импорты. [Тесты запуска](tests/test_service_imports.py) загружают все модули бизнес-логики в отдельном интерпретаторе и проверяют, какие библиотеки они подключили.
+
 ## Установка окружения
 
 Проект использует `uv` для dev tooling.

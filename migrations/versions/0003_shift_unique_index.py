@@ -25,4 +25,16 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    op.execute("DROP INDEX IF EXISTS uq_shift_assistant_slot")
+    # The baseline constraint owns its index. Only undo a standalone index.
+    op.execute("""
+        DO $$
+        BEGIN
+            IF NOT EXISTS (
+                SELECT 1 FROM pg_constraint
+                WHERE conrelid = 'shifts'::regclass
+                  AND conindid = to_regclass('uq_shift_assistant_slot')
+            ) THEN
+                DROP INDEX IF EXISTS uq_shift_assistant_slot;
+            END IF;
+        END $$;
+    """)

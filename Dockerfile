@@ -1,23 +1,35 @@
-﻿# Base Python image
-FROM python:3.13-alpine
+FROM node:24-alpine AS frontend
+WORKDIR /web
+COPY web/package*.json ./
+RUN npm ci --no-audit --no-fund
+COPY web/ ./
+CMD ["npm", "run", "dev", "--", "--host", "0.0.0.0"]
 
-# Timezone
-RUN ln -sf /usr/share/zoneinfo/Europe/Moscow /etc/localtime && \
-    echo "Europe/Moscow" > /etc/timezone
+FROM frontend AS assets
+RUN npm run build
 
-# Workdir inside container
+FROM python:3.13-slim AS base
+ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=/code TZ=Europe/Moscow
 WORKDIR /code
-
-# Install dependencies
-COPY requirements.txt .
+COPY requirements.txt ./
 RUN pip install --no-cache-dir -r requirements.txt
 
-# Copy project
-COPY . .
+FROM base AS dev-deps
+COPY requirements-dev.txt .
+RUN pip install --no-cache-dir -r requirements-dev.txt
 
-# Runtime env
-ENV PYTHONUNBUFFERED=1
-ENV PYTHONPATH="/code"
-
-# Start bot as a module so that package imports like `app.*` work
+FROM base AS production
+COPY app/ app/
+COPY migrations/ migrations/
+COPY alembic.ini .
+COPY --from=assets /web/dist web/dist
 CMD ["python", "-m", "app.bot"]
+
+FROM dev-deps AS development
+COPY --from=production /code/ /code/
+COPY tests/ tests/
+COPY pytest.ini ruff.toml .
+COPY tools/seed.py tools/demo.py tools/demo_profiles.py tools/preview_roster.py tools/
+CMD ["python", "-m", "app.bot"]
+
+FROM production

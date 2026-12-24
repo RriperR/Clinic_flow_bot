@@ -1,3 +1,4 @@
+import logging
 from collections.abc import Sequence
 from dataclasses import dataclass
 from time import perf_counter
@@ -6,9 +7,8 @@ from app.application.agent.privacy import SanitizedAgentMessage, ShiftTargetCand
 from app.application.agent.tools import AgentPendingAction, AgentToolContext, ToolRegistry
 from app.application.llm.ports import LlmClient, LlmMessage, LlmRole
 from app.application.shifts.use_case import ShiftService
-from app.logger import setup_logger
 
-logger = setup_logger("agent", "agent.log")
+logger = logging.getLogger("agent")
 
 
 @dataclass(frozen=True)
@@ -64,10 +64,10 @@ class AgentService:
         started = perf_counter()
         sanitized = preprocessed or await self._sanitize_message(user_message)
         logger.info(
-            "agent.run start chat_id=%s sanitized=%r targets=%s ambiguous=%s clarification=%s history=%s",
+            "agent.run start chat_id=%s message_chars=%s targets=%s ambiguous=%s clarification=%s history=%s",
             chat_id,
-            sanitized.text,
-            list(sanitized.targets),
+            len(sanitized.text),
+            len(sanitized.targets),
             sanitized.is_ambiguous,
             sanitized.needs_target_clarification,
             len(history or []),
@@ -141,7 +141,7 @@ class AgentService:
                 )
             )
             for call in completion.tool_calls:
-                logger.info("agent.tool start step=%s name=%s args=%s", step, call.name, call.arguments)
+                logger.info("agent.tool start step=%s name=%s", step, call.name)
                 result = await self._tools.invoke(call.name, call.arguments, context)
                 logger.info(
                     "agent.tool done step=%s name=%s result_chars=%d pending=%s",

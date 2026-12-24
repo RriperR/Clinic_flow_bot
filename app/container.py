@@ -15,6 +15,7 @@ from app.application.shifts.use_case import ShiftService
 from app.application.surveys.flow_use_case import SurveyFlowService
 from app.application.surveys.scheduler_use_case import SurveyScheduler
 from app.config import load_settings
+from app.infrastructure.db.reports import worker_stats
 from app.infrastructure.db.repositories import (
     SqlAlchemyAdminRepository,
     SqlAlchemyAnswerRepository,
@@ -56,10 +57,9 @@ class Container:
         self.llm: LlmClient = OpenAICompatibleLlmClient(self.settings.llm)
 
         # Application layer
-        self.registration = RegistrationService(self.worker_repo, self.sheets_gateway)
+        self.registration = RegistrationService(self.worker_repo)
         self.knowledge_base = KnowledgeBaseService(
             self.knowledge_base_repo,
-            self.sheets_gateway,
         )
         self.survey_flow = SurveyFlowService(
             self.worker_repo,
@@ -89,11 +89,10 @@ class Container:
             self.worker_repo,
             self.pair_repo,
             self.survey_repo,
-            self.answer_repo,
             self.shift_repo,
             self.knowledge_base,
         )
-        self.worker_report = WorkerReportService(self.worker_repo)
+        self.worker_report = WorkerReportService(self.worker_repo, worker_stats)
         self.reports = ReportsService(
             self.worker_repo,
             self.survey_repo,

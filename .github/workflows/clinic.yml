@@ -1,0 +1,24 @@
+name: Clinic Flow
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test clients and build production image
+        run: deploy/ci
+      - name: Test PostgreSQL migrations, readiness and recovery
+        run: deploy/smoke
+      - name: Package a tagged release
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: docker save "clinic-flow:$(git rev-parse --short=12 HEAD)" | gzip > "$RUNNER_TEMP/clinic.tar.gz"
+      - uses: actions/upload-artifact@v4
+        if: startsWith(github.ref, 'refs/tags/v')
+        with:
+          name: clinic-linux-amd64-${{ github.sha }}
+          path: ${{ runner.temp }}/clinic.tar.gz
+          retention-days: 14

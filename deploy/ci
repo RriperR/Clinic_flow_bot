@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# Run in a clean checkout. The tests never require live credentials.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+export CLINIC_IMAGE="clinic-flow:$(git rev-parse --short=12 HEAD)"
+docker build --quiet --target frontend -t clinic-flow:frontend-test .
+docker run --rm clinic-flow:frontend-test sh -ec 'npm test && npm run format:check'
+docker build --quiet --target development -t clinic-flow:backend-test .
+docker run --rm clinic-flow:backend-test sh -ec 'ruff check app tests tools/preview_roster.py && python -m pytest -q'
+docker build --quiet --target production -t "$CLINIC_IMAGE" .
+docker run --rm "$CLINIC_IMAGE" python -c "from app.container import build_container; build_container()"
+printf 'Built %s\n' "$CLINIC_IMAGE"

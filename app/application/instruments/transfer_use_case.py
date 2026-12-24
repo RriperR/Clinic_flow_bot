@@ -1,6 +1,7 @@
 from datetime import datetime
 
 from app.domain.entities import InstrumentMove
+from app.domain.instruments.entities import MovePhotoKeys
 from app.domain.repositories import (
     CabinetRepository,
     InstrumentMoveRepository,
@@ -52,6 +53,7 @@ class InstrumentTransferService:
         before_photo_id: str,
         after_photo_id: str,
         moved_by_chat_id: str,
+        photos: MovePhotoKeys | None = None,
     ) -> bool:
         if from_cabinet_id == to_cabinet_id:
             return False
@@ -64,21 +66,17 @@ class InstrumentTransferService:
         if not target:
             return False
 
-        sterilization = await self.get_sterilization_cabinet()
-        if not sterilization:
-            return False
-        allowed = False
-        if from_cabinet_id == sterilization.id:
-            last_move = await self.moves.get_last_for_instrument(instrument_id)
-            if last_move and last_move.to_cabinet_id == sterilization.id:
-                allowed = last_move.from_cabinet_id == to_cabinet_id
-        else:
-            allowed = to_cabinet_id == sterilization.id
-        if not allowed:
-            return False
-
-        updated = await self.instruments.update_cabinet(instrument_id, to_cabinet_id)
-        if not updated:
+        sterile = await self.cabinets.sterilization_ids()
+        if from_cabinet_id in sterile:
+            last = await self.moves.get_last_for_instrument(instrument_id)
+            if (
+                not last
+                or last.to_cabinet_id != from_cabinet_id
+                or last.from_cabinet_id != to_cabinet_id
+                or to_cabinet_id in sterile
+            ):
+                return False
+        elif to_cabinet_id not in sterile:
             return False
 
         moved_at = datetime.now()
@@ -91,5 +89,4 @@ class InstrumentTransferService:
             moved_by_chat_id=moved_by_chat_id,
             moved_at=moved_at,
         )
-        await self.moves.add(move)
-        return True
+        return await self.moves.transfer(move, photos)

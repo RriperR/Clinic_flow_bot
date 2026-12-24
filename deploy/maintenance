@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+# Run from cron on the application host. Manual backups are never rotated.
+set -euo pipefail
+umask 077
+cd "$(dirname "$0")/.."
+clinic=(deploy/clinic)
+case "${1:-}" in
+  single) ;;
+  main|pwa) clinic+=("$1") ;;
+  *) exit 2 ;;
+esac
+state=${CLINIC_OPS_DIR:-/var/lib/clinic-flow/ops}
+mkdir -p "$state"
+case "${2:-}" in
+  monitor)
+    exec "${clinic[@]}" run --rm --no-deps -T -v "$state:/ops" web python -m app.admin_alerts ;;
+  check)
+    if "${clinic[@]}" offsite check; then
+      rm -f "$state/check.failed"
+    else
+      touch "$state/check.failed"
+      exit 1
+    fi
+    exit 0 ;;
+  local|offsite) ;;
+  *) exit 2 ;;
+esac
+stage=backup
+trap 'touch "$state/$stage.failed"' ERR
+if [[ "$2" == offsite ]]; then
+  "${clinic[@]}" offsite scheduled
+else
+  dest=$("${clinic[@]}" backup)
+  test -s "$dest/SHA256SUMS"
+  touch "$dest/.scheduled"
+  python3 app/backup_rotation.py local "${BACKUP_DIR:-backups}"
+fi
+touch "$state/backup.ok"
+rm -f "$state/backup.failed"
+stage=cleanup
+"${clinic[@]}" run --rm --no-deps -T web python -m app.retention
+rm -f "$state/cleanup.failed"

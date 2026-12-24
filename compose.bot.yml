@@ -1,0 +1,41 @@
+# Remote Telegram host. No DB, scheduler, migrations, media credentials or web listener.
+services:
+  bot:
+    image: ${CLINIC_IMAGE:?Set the same release as the application host}
+    pull_policy: never
+    restart: unless-stopped
+    init: true
+    logging: {driver: local}
+    environment:
+      APP_ENV: production
+      LOCAL_DEMO: "0"
+      DB_HOST: ${BOT_DB_HOST:?Set private IPv4 address of the application host}
+      DB_PORT: "5432"
+      DB_NAME: ${BOT_DB_NAME:?Set the shared database name}
+      DB_USER: clinic_bot
+      DB_PASSWORD: ${BOT_DB_PASSWORD:?Set a separate password for clinic_bot}
+      BOT_TOKEN: ${BOT_TOKEN:?Set BOT_TOKEN}
+      ADMIN_CHAT_IDS: ${ADMIN_CHAT_IDS:-}
+      BOT_MODE: ${BOT_MODE:-login}
+      PASSKEY_ORIGIN: ${PASSKEY_ORIGIN:-}
+      REPORT_CHAT_ID: ${REPORT_CHAT_ID:-}
+      LLM_BASE_URL: ${LLM_BASE_URL:-}
+      LLM_MODEL: ${LLM_MODEL:-}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      LLM_MAX_TOKENS: ${LLM_MAX_TOKENS:-1024}
+      LLM_TIMEOUT: ${LLM_TIMEOUT:-30}
+      GOOGLE_CREDENTIALS_PATH: /run/secrets/${GOOGLE_KEY_FILE:-q-bot-key2.json}
+      GOOGLE_SCHEDULE_SPREADSHEET_ID: ${GOOGLE_SCHEDULE_SPREADSHEET_ID:-}
+      GOOGLE_SCHEDULE_WORKSHEET: ${GOOGLE_SCHEDULE_WORKSHEET:-Таблицы}
+      GOOGLE_BOT_SPREADSHEET_ID: ${GOOGLE_BOT_SPREADSHEET_ID:-}
+      REQUIRE_SCHEDULE_ALIASES: ${REQUIRE_SCHEDULE_ALIASES:-true}
+      PAIRS_SHEET_NAME: ${PAIRS_SHEET_NAME:-Пары сотрудников}
+      SURVEYS_SHEET_NAME: ${SURVEYS_SHEET_NAME:-Опросы}
+      SHIFT_REPORT_SHEET_NAME: ${SHIFT_REPORT_SHEET_NAME:-Отчёт по сменам}
+      SHIFTS_SOURCE_SHEET_NAME: ${SHIFTS_SOURCE_SHEET_NAME:-Расписание смен}
+    volumes:
+      - ./secrets:/run/secrets:ro
+      - logs:/code/logs
+    command: ["sh", "-ec", "python -m app.preflight --bot && exec python -m app.bot"]
+volumes:
+  logs:

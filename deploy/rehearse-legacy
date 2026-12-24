@@ -1,0 +1,198 @@
+#!/usr/bin/env bash
+# Read a trusted PostgreSQL custom dump via stdin. Never use the configured database.
+set -euo pipefail
+umask 077
+cd "$(dirname "$0")/.."
+image=${CLINIC_IMAGE:-clinic-flow:$(git rev-parse --short=12 HEAD)}
+docker image inspect "$image" >/dev/null
+name=clinic_rehearsal_$(openssl rand -hex 8)
+password=$(openssl rand -hex 24)
+docker network create --internal "$name" >/dev/null
+cleanup() {
+  docker rm -fv "$name" >/dev/null 2>&1 || true
+  docker network rm "$name" >/dev/null
+}
+trap cleanup EXIT
+docker run --pull never --name "$name" --network "$name" --network-alias db --log-driver none \
+  --tmpfs /var/lib/postgresql/data:rw,size=768m -d -e POSTGRES_PASSWORD="$password" postgres:16 >/dev/null
+for _ in {1..60}; do
+  if docker exec "$name" pg_isready -h 127.0.0.1 -U postgres >/dev/null; then break; fi
+  sleep 1
+done
+# pg_restore errors can include the contents of a row. Do not copy them into logs.
+docker exec -i "$name" pg_restore -U postgres -d postgres --single-transaction --no-owner --no-acl 2>/dev/null || {
+  echo 'Could not restore the legacy dump into the isolated PostgreSQL instance.' >&2
+  exit 1
+}
+sql() {
+  docker exec -i "$name" psql -X -q -v ON_ERROR_STOP=1 -U postgres -d postgres
+}
+sql <<'SQL'
+DO $$ BEGIN
+  IF (SELECT version_num FROM alembic_version) IS DISTINCT FROM '0003_shift_unique_index'
+    THEN RAISE EXCEPTION 'Expected the legacy 0003 revision'; END IF;
+END $$;
+CREATE SCHEMA before_pwa;
+SELECT format('CREATE TABLE before_pwa.%I AS TABLE public.%I',tablename,tablename)
+FROM pg_tables WHERE schemaname='public' AND tablename <> 'alembic_version' \gexec
+SQL
+app_image() {
+  docker run --rm -i --pull never --network "$name" --log-driver none \
+    -e DB_HOST=db -e DB_NAME=postgres -e DB_USER=postgres -e DB_PASSWORD="$password" "$image" "$@"
+}
+migrate() {
+  app_image alembic "$@"
+}
+compare() {
+  sql <<'SQL'
+DO $$
+DECLARE
+  t text;
+  cols text;
+  n bigint;
+  total bigint := 0;
+  changed boolean;
+  relation text;
+BEGIN
+  FOR t IN SELECT tablename FROM pg_tables WHERE schemaname='before_pwa' ORDER BY tablename LOOP
+    SELECT string_agg(quote_ident(column_name), ', ' ORDER BY ordinal_position) INTO cols
+      FROM information_schema.columns WHERE table_schema='before_pwa' AND table_name=t;
+    EXECUTE format('SELECT count(*) FROM before_pwa.%I', t) INTO n;
+    relation := CASE WHEN t='workers' AND to_regclass('clinic_archive.original_workers') IS NOT NULL
+       THEN 'clinic_archive.original_workers' ELSE format('public.%I',t) END;
+    EXECUTE format('SELECT EXISTS (
+      (TABLE before_pwa.%1$I EXCEPT ALL SELECT %2$s FROM %4$s)
+      UNION ALL
+      (SELECT %2$s FROM %4$s %3$s EXCEPT ALL TABLE before_pwa.%1$I))', t, cols,
+      CASE WHEN t='cabinets' THEN 'WHERE id IN (SELECT id FROM before_pwa.cabinets)' ELSE '' END,relation) INTO changed;
+    IF changed THEN RAISE EXCEPTION 'Legacy data mismatch in %', t; END IF;
+    RAISE NOTICE '%: % rows unchanged', t, n;
+    total := total+n;
+  END LOOP;
+  RAISE NOTICE 'Total unchanged rows: %', total;
+END $$;
+SQL
+}
+migrate upgrade 0004_pwa
+compare
+migrate upgrade head
+compare
+migrate check
+app_image python - < tools/verify_history.py
+if [[ "${HISTORY_GAPS:-}" == 1 ]]; then
+  mkdir -p backups
+  report=$(mktemp backups/history-XXXXXXXX)
+  docker exec -i "$name" psql -X -q -v ON_ERROR_STOP=1 -U postgres -d postgres --csv \
+    < tools/history_gaps.sql > "$report"
+  mv "$report" "$report.csv"
+  printf 'Private unresolved history report: %s.csv\n' "$report"
+fi
+sql <<'SQL'
+DO $$ BEGIN
+ IF EXISTS (
+   SELECT FROM shifts s LEFT JOIN shift_sessions h ON h.id=s.session_id
+   WHERE s.date IS NOT NULL AND s.type IS NOT NULL AND
+     (h.id IS NULL OR (h.date,h.type,h.branch_id,h.cabinet_id,h.doctor_id)
+      IS DISTINCT FROM (s.date,s.type,s.branch_id,s.cabinet_id,s.legacy_doctor_id))
+ ) THEN RAISE EXCEPTION 'Invalid historical session'; END IF;
+ IF EXISTS (
+   SELECT FROM shifts s LEFT JOIN branches b ON s.branch_id=b.id WHERE
+     CASE WHEN nullif(trim(s.cabinet),'') IS NULL THEN s.branch_id IS NOT NULL
+          WHEN right(trim(s.cabinet),3)='(Г)' THEN b.name IS DISTINCT FROM 'Гамидова'
+          ELSE s.branch_id IS DISTINCT FROM 1 OR b.name IS DISTINCT FROM 'Шамиля' END
+ ) THEN RAISE EXCEPTION 'Wrong historical branch'; END IF;
+ IF (SELECT count(DISTINCT cabinet_id) FROM cabinet_aliases WHERE key IN ('2.1','2.2')) <> 1
+    OR (SELECT count(DISTINCT chair_no) FROM cabinet_aliases WHERE key IN ('2.1','2.2')) <> 2
+    OR (SELECT count(DISTINCT cabinet_id) FROM sterilization_aliases WHERE key IN ('ст.1','ст.2')) <> 1
+    OR EXISTS (SELECT FROM shifts WHERE cabinet IN ('Ст.1','Ст.2','Ст(Г)') AND doctor_name='Стерилизационная'
+       GROUP BY date,type,branch_id HAVING count(DISTINCT session_id)<>1 OR count(cabinet_id)<>count(*))
+    THEN RAISE EXCEPTION 'Room mapping mismatch'; END IF;
+END $$;
+SELECT count(*) AS sessions FROM shift_sessions;
+SELECT chair_no,count(*) AS places,count(assistant_id) AS exits FROM shifts WHERE chair_no IS NOT NULL GROUP BY chair_no;
+SELECT (SELECT count(*) FROM workers) AS staff, (SELECT count(*) FROM clinic_archive.services) AS service_cards,
+       (SELECT count(*) FROM clinic_archive.counters) AS archived_totals;
+DO $$ BEGIN
+ IF EXISTS (SELECT FROM before_pwa.workers w
+   LEFT JOIN workers p ON p.id=w.id LEFT JOIN clinic_archive.services c ON c.id=w.id
+   WHERE (p.id IS NULL) = (c.id IS NULL)
+     OR (c.id IS NOT NULL) IS DISTINCT FROM coalesce(lower(trim(w.full_name)) IN ('стерилизационная','-----------'),false))
+   THEN RAISE EXCEPTION 'Invalid staff/archive split'; END IF;
+ IF EXISTS (SELECT FROM shifts s LEFT JOIN cabinet_aliases a ON a.key=lower(trim(s.cabinet))
+     WHERE s.cabinet IN ('2.1','2.2') AND (a.cabinet_id IS NULL OR a.cabinet_id IS DISTINCT FROM s.cabinet_id
+        OR s.chair_no IS DISTINCT FROM right(s.cabinet,1)::int))
+    OR EXISTS (SELECT FROM shifts WHERE chair_no IS NOT NULL AND legacy_doctor_id IS NOT NULL
+       GROUP BY date,type,cabinet_id,legacy_doctor_id HAVING count(DISTINCT session_id)<>1)
+    OR EXISTS (SELECT FROM shifts WHERE chair_no IS NOT NULL AND legacy_doctor_id IS NULL
+       GROUP BY session_id HAVING count(*)>1)
+   THEN RAISE EXCEPTION 'Wrong historical chair'; END IF;
+END $$;
+SELECT count(*) AS answers, count(pair_id) AS matched, count(*)-count(pair_id) AS unresolved FROM answers;
+DO $$ BEGIN
+ IF EXISTS (SELECT FROM answers a JOIN pairs p ON p.id=a.pair_id
+    WHERE (a.subject_id,a.object_id,a.survey_date,a.survey) IS DISTINCT FROM
+          (p.subject_id,p.object_id,p.date,p.survey) OR p.status IS DISTINCT FROM 'done')
+    THEN RAISE EXCEPTION 'Invalid feedback link'; END IF;
+END $$;
+SELECT version_num FROM alembic_version;
+SELECT coalesce(b.name,'Филиал не указан') AS branch, count(*) AS places, count(s.assistant_id) AS exits
+FROM shifts s LEFT JOIN branches b ON b.id=s.branch_id GROUP BY b.name ORDER BY b.name;
+SELECT count(*) AS historical_shifts_marked_for_import FROM shifts WHERE date < CURRENT_DATE AND from_schedule;
+SELECT count(*) AS active_workers, count(*) FILTER (WHERE phone IS NULL OR btrim(phone)='') AS missing_phone,
+       count(*) FILTER (WHERE chat_id IS NULL OR btrim(chat_id)='') AS missing_chat
+FROM workers WHERE is_active;
+WITH cards AS (
+    SELECT is_active, phone, chat_id, count(*) OVER (PARTITION BY chat_id) AS links
+    FROM workers
+)
+SELECT count(*) FILTER (WHERE chat_id ~ '^[1-9][0-9]*$' AND links=1) AS can_share_own_contact,
+       count(*) FILTER (WHERE (chat_id ~ '^[1-9][0-9]*$' AND links=1) IS NOT TRUE) AS needs_phone_review
+FROM cards WHERE is_active AND nullif(btrim(phone),'') IS NULL;
+SELECT count(*) AS positions_after_upgrade FROM appointments;
+SQL
+# Run the real phone matching rules, without delivering codes or creating sessions.
+app_image python - <<'PY'
+import asyncio
+from sqlalchemy import select
+from app.application.registration.phone import normalize_phone
+from app.infrastructure.db.auth import unique_worker
+from app.infrastructure.db.models import AdminUser, Worker, async_session
+
+async def audit():
+    async with async_session() as db:
+        workers = (await db.scalars(select(Worker).where(Worker.active_employee))).all()
+        admins = set(await db.scalars(select(AdminUser.chat_id)))
+        for method in ("telegram", "flash_call"):
+            ready = []
+            for worker in workers:
+                phone = normalize_phone(worker.phone)
+                if not phone or (method == "flash_call" and not phone.startswith("79")):
+                    continue
+                match = await unique_worker(db, phone, method)
+                if match and match.id == worker.id:
+                    ready.append(worker)
+            print(method, "eligible:", len(ready), "including DB admins:", sum(w.chat_id in admins for w in ready))
+asyncio.run(audit())
+PY
+sql <<'SQL'
+DO $$
+DECLARE
+  t text;
+  seq regclass;
+  candidate bigint;
+  highest bigint;
+BEGIN
+  FOR t IN SELECT tablename FROM pg_tables WHERE schemaname='before_pwa' ORDER BY tablename LOOP
+    seq := pg_get_serial_sequence(format('public.%I',t),'id');
+    IF seq IS NULL THEN CONTINUE; END IF;
+    EXECUTE format('SELECT last_value + is_called::int FROM %s',seq) INTO candidate;
+    EXECUTE format('SELECT max(id) FROM public.%I',t) INTO highest;
+    IF candidate <= highest THEN
+      RAISE WARNING 'Check sequence before using generated IDs in %',t;
+    END IF;
+  END LOOP;
+END $$;
+SQL
+if [[ -n "${REPORT_DATE:-}" ]]; then
+  app_image python - "$REPORT_DATE" < tools/check_legacy_reports.py
+fi

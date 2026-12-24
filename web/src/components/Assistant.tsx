@@ -1,0 +1,193 @@
+import { useEffect, useRef, useState } from 'react'
+import { ChevronDown, MessageCircleQuestion } from 'lucide-react'
+import { request } from '../api'
+
+type Turn = {
+  question: string
+  answer: string | null
+  configured?: boolean
+  unanswered?: boolean
+  sources: { id: number; title: string; excerpt?: string }[]
+}
+
+function fallback(turn: Turn) {
+  if (turn.unanswered) return 'В базе знаний пока нет ответа. Вопрос передан без имени.'
+  return turn.configured
+    ? 'Помощник не ответил. Показываю поиск по тексту.'
+    : 'ИИ не настроен. Работает поиск по тексту.'
+}
+
+export function Assistant({ open }: { open: (id: number) => void }) {
+  const [turns, setTurns] = useState<Turn[]>([])
+  const [text, setText] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [loaded, setLoaded] = useState(false)
+  const [error, setError] = useState('')
+  const transcript = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const node = transcript.current
+    if (node) node.scrollTop = node.scrollHeight
+  }, [turns, busy])
+  async function run(action: () => Promise<void>) {
+    setBusy(true)
+    setError('')
+    try {
+      await action()
+    } catch {
+      setError('Не удалось выполнить запрос. Попробуйте ещё раз.')
+    } finally {
+      setBusy(false)
+    }
+  }
+  function load() {
+    void run(async () => {
+      setTurns(await request<Turn[]>('assistant/history'))
+      setLoaded(true)
+    })
+  }
+  return (
+    <details
+      className="assistant"
+      onToggle={e => {
+        if (e.currentTarget.open && !loaded && !busy) load()
+      }}
+    >
+      <summary>
+        <MessageCircleQuestion />
+        Спросить по базе знаний
+        <ChevronDown />
+      </summary>
+      {!!turns.length && (
+        <button
+          className="link"
+          disabled={busy}
+          onClick={() => {
+            if (confirm('Удалить историю своего чата?'))
+              void run(async () => {
+                await request('assistant/clear', {})
+                setTurns([])
+                setText('')
+              })
+          }}
+        >
+          Очистить чат
+        </button>
+      )}
+      <div className="dialogue" ref={transcript} role="log" aria-label="Диалог с помощником">
+        {turns.map((turn, i) => (
+          <div key={i}>
+            <p className="question">{turn.question}</p>
+            <p>{turn.answer || fallback(turn)}</p>
+            {!!turn.sources.length && <small>{turn.answer ? 'Источники' : 'Похожие статьи'}</small>}
+            {turn.sources.map(s => (
+              <button
+                className="choice"
+                key={s.id}
+                onClick={e => {
+                  e.currentTarget.closest('details')?.removeAttribute('open')
+                  open(s.id)
+                }}
+              >
+                {s.title} ↗{s.excerpt && <small>{s.excerpt}</small>}
+              </button>
+            ))}
+          </div>
+        ))}
+        {busy && <p>Подождите…</p>}
+      </div>
+      {error && <p role="alert">{error}</p>}
+      {!loaded && error && (
+        <button className="link" onClick={load} disabled={busy}>
+          Загрузить чат
+        </button>
+      )}
+      <form
+        onSubmit={e => {
+          e.preventDefault()
+          const question = text.trim()
+          if (!loaded || busy || question.length < 2) return
+          void run(async () => {
+            const result = await request<Omit<Turn, 'question'>>('assistant', { text: question }, 65000)
+            setTurns(prev => [...prev, { ...result, question }].slice(-30))
+            setText('')
+          })
+        }}
+      >
+        <textarea
+          required
+          minLength={2}
+          maxLength={1000}
+          value={text}
+          onChange={e => setText(e.target.value)}
+          disabled={busy}
+          placeholder={turns.length ? 'Что уточнить?' : 'Что хотите найти?'}
+          aria-label="Ваш вопрос"
+        />
+        <small>
+          Не указывайте личные данные. Сверяйте ответ со статьёй. Вопросы без ответа видят администраторы и
+          старшие медсёстры без имени автора.
+        </small>
+        <button className="primary" disabled={!loaded || busy || text.trim().length < 2}>
+          Отправить
+        </button>
+      </form>
+    </details>
+  )
+}
+
+type Gap = { id: number; question: string; count: number }
+
+export function KnowledgeGaps() {
+  const [rows, setRows] = useState<Gap[]>([])
+  const [busy, setBusy] = useState(false)
+  const [failed, setFailed] = useState(false)
+  async function load(id?: number) {
+    setBusy(true)
+    setFailed(false)
+    try {
+      if (id !== undefined) await request('assistant/gaps/' + id + '/resolve', {})
+      setRows(await request<Gap[]>('assistant/gaps'))
+    } catch {
+      setFailed(true)
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <details
+      className="reviews"
+      onToggle={e => {
+        if (e.currentTarget.open && !busy) void load()
+      }}
+    >
+      <summary>
+        Вопросы без ответа <ChevronDown />
+      </summary>
+      {failed ? (
+        <button className="link" disabled={busy} onClick={() => void load()}>
+          Повторить загрузку
+        </button>
+      ) : busy ? (
+        <p>Обновляю…</p>
+      ) : !rows.length ? (
+        <p>Открытых вопросов нет.</p>
+      ) : (
+        rows.map(row => (
+          <article key={row.id}>
+            <p>{row.question}</p>
+            <small>Запросов · {row.count}</small>
+            <button
+              className="link"
+              disabled={busy}
+              onClick={() => {
+                if (confirm('Убрать вопрос из списка?')) void load(row.id)
+              }}
+            >
+              Вопрос решён
+            </button>
+          </article>
+        ))
+      )}
+    </details>
+  )
+}

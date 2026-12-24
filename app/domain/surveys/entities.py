@@ -5,6 +5,8 @@ from datetime import date, datetime
 @dataclass(kw_only=True)
 class Pair:
     id: int | None = None
+    subject_id: int | None = None
+    object_id: int | None = None
     subject: str
     object: str
     survey: str
@@ -32,6 +34,8 @@ class Survey:
 @dataclass(kw_only=True)
 class Answer:
     id: int | None = None
+    subject_id: int | None = None
+    object_id: int | None = None
     subject: str
     object: str
     survey: str

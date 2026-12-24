@@ -1,0 +1,17 @@
+web/node_modules
+web/dist
+.env
+.env.*
+.git
+**/__pycache__
+.pytest_cache
+.ruff_cache
+.venv
+q-bot-key2.json
+logs
+backups
+*.dump
+*.sql
+secrets
+
+uploads

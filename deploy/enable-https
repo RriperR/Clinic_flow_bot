@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# First certificate only. Do not interrupt an existing HTTPS endpoint during renewal.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+domain=${1:?DNS name required}
+email=${2:?Certificate contact email required}
+[[ $EUID -eq 0 ]] || { echo 'Run as root' >&2; exit 1; }
+deploy/nginx-site render https "$domain" >/dev/null
+command -v certbot >/dev/null
+if [[ ! -s "/etc/letsencrypt/live/$domain/fullchain.pem" ]]; then
+  if grep -qs 'listen 443' /etc/nginx/conf.d/clinic-flow.conf; then
+    echo 'Existing HTTPS site detected. Review the domain before switching.' >&2
+    exit 1
+  fi
+  deploy/nginx-site apply challenge "$domain"
+  certbot certonly --webroot -w /var/www/clinic-acme --cert-name "$domain" -d "$domain" --email "$email"
+fi
+deploy/nginx-site apply https "$domain"
+install -d /etc/letsencrypt/renewal-hooks/deploy
+install -m 755 deploy/reload-nginx /etc/letsencrypt/renewal-hooks/deploy/clinic-flow
+systemctl enable --now certbot.timer
+curl -fsS "https://$domain/api/ready"

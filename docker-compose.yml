@@ -1,27 +1,136 @@
-services:
-  bot:
-    image: riper3d/survey_bot
-    env_file:
-      - .env
-    build: .
-    container_name: survey_bot
-    depends_on:
-      - db
-    volumes:
-      - ./app/:/code/app/
-      - ./logs:/code/logs
+x-backend: &backend
+  build:
+    context: .
+    target: ${APP_ENV:-production}
+  env_file: .env
+  environment:
+    DB_HOST: db
+    DB_PORT: 5432
+  volumes:
+    - ./app:/code/app:ro
+  depends_on:
+    migrate:
+      condition: service_completed_successfully
 
+services:
   db:
     image: postgres:16
-    container_name: survey_db
     environment:
-      POSTGRES_USER: ${DB_USER}
-      POSTGRES_PASSWORD: ${DB_PASSWORD}
-      POSTGRES_DB: ${DB_NAME}
+      POSTGRES_USER: ${DB_USER:?Set DB_USER}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD}
+      POSTGRES_DB: ${DB_NAME:?Set DB_NAME}
     ports:
-      - "5435:5432"
+      - "127.0.0.1:5435:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 3s
+      timeout: 3s
+      retries: 15
+
+  migrate:
+    <<: *backend
+    command: alembic upgrade head
+    depends_on:
+      db:
+        condition: service_healthy
+    volumes:
+      - ./migrations:/code/migrations:ro
+
+  bot:
+    <<: *backend
+    volumes:
+      - ./app:/code/app:ro
+      - logs:/code/logs
+      - ./secrets:/run/secrets:ro
+    environment:
+      DB_HOST: db
+      DB_PORT: 5432
+      CREDENTIALS_PATH: /run/secrets/q-bot-key2.json
+
+  scheduler:
+    <<: *backend
+    command: python -m app.scheduler
+    restart: unless-stopped
+    stop_grace_period: 90s
+    volumes:
+      - ./app:/code/app:ro
+      - ./secrets:/run/secrets:ro
+      - scheduler_logs:/code/logs
+    environment:
+      DB_HOST: db
+      DB_PORT: 5432
+      CREDENTIALS_PATH: /run/secrets/q-bot-key2.json
+      BOT_TOKEN: ""
+      LLM_API_KEY: ""
+
+  web:
+    <<: *backend
+    command: python -m app.web
+    volumes:
+      - ./app:/code/app:ro
+      - uploads:/code/uploads
+    ports:
+      - "127.0.0.1:8148:8148"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8148/api/ready',timeout=3)"]
+      interval: 10s
+      start_period: 5s
+      timeout: 5s
+      retries: 3
+
+  preview:
+    profiles: [preview]
+    build:
+      context: .
+      target: development
+    command: python -m app.web
+    depends_on:
+      db:
+        condition: service_healthy
+    environment: &preview-env
+      APP_ENV: development
+      LOCAL_DEMO: "1"
+      DB_HOST: db
+      DB_PORT: 5432
+      DB_NAME: clinic_flow_preview
+      MEDIA_BACKEND: local
+      DB_USER: ${DB_USER:?Set DB_USER}
+      DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD}
+    ports:
+      - "127.0.0.1:8150:8148"
+    volumes:
+      - preview_uploads:/code/uploads
+
+  preview-scheduler:
+    profiles: [preview]
+    build:
+      context: .
+      target: development
+    command: python -m app.scheduler
+    environment: *preview-env
+    depends_on:
+      db:
+        condition: service_healthy
+
+  frontend:
+    profiles: [dev]
+    build:
+      context: .
+      target: frontend
+    ports:
+      - "127.0.0.1:5173:5173"
+    volumes:
+      - ./web:/web/src:ro
+    working_dir: /web/src
+    depends_on:
+      web:
+        condition: service_healthy
 
 volumes:
   pgdata:
+  uploads:
+  logs:
+  scheduler_logs:
+  preview_uploads:

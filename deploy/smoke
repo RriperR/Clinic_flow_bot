@@ -1,0 +1,181 @@
+#!/usr/bin/env bash
+# Isolated databases, no bot polling and no external integrations.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+export CLINIC_ENV=.env.production.example MEDIA_BACKEND=local AUTH_METHODS=telegram PASSKEY_ORIGIN=https://clinic.test
+export CLINIC_IMAGE="clinic-flow:$(git rev-parse --short=12 HEAD)"
+export DB_NAME=smoke DB_USER=smoke DB_PASSWORD='fake@%:/only'
+export BOT_TOKEN="111111111:xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx" FORWARDED_ALLOW_IPS=127.0.0.1 WEB_PORT=18149
+export GOOGLE_SCHEDULE_SPREADSHEET_ID='' GOOGLE_BOT_SPREADSHEET_ID='' LLM_API_KEY='' LLM_BASE_URL='' LLM_MODEL=''
+original="clinic_test_$(openssl rand -hex 8)"
+export COMPOSE_PROJECT_NAME="$original" PGDATA_VOLUME="${original}_db"
+export BACKUP_DIR
+BACKUP_DIR=$(mktemp -d)
+cleanup() {
+  for project in "$original" "${original}_restore"; do
+    export COMPOSE_PROJECT_NAME="$project" PGDATA_VOLUME="${project}_db"
+    deploy/clinic down -v
+    docker volume rm "$PGDATA_VOLUME" >/dev/null 2>&1 || true
+  done
+  rm -rf "$BACKUP_DIR"
+}
+trap cleanup EXIT
+docker volume create "$PGDATA_VOLUME"
+deploy/clinic check
+# PWA-only deployment without a token, phone network or real API key.
+test "$(deploy/clinic pwa config --services | sort | xargs)" = "db migrate scheduler web"
+BOT_TOKEN='' AUTH_METHODS=flash_call,call_check,passkey SMS_RU_API_ID=offline \
+  AUTH_SECRET=offline-only-0000000000000000000000 PASSKEY_ORIGIN=https://clinic.test deploy/clinic pwa check
+# Resolve both split configurations, without publishing any PostgreSQL port.
+test "$(CLINIC_DB_BIND=10.77.0.1 deploy/clinic main config --services | sort | xargs)" = "db migrate scheduler web"
+if CLINIC_DB_BIND=0.0.0.0 deploy/clinic main config --quiet 2>/dev/null; then exit 1; fi
+# Reproduce the standalone index used by the deployed bot.
+deploy/clinic up -d --wait db
+deploy/test-migrations
+deploy/clinic run --rm --no-deps -T migrate alembic upgrade 0003_shift_unique_index
+deploy/clinic exec -T db psql -X -v ON_ERROR_STOP=1 -U smoke -d smoke <<'SQL'
+INSERT INTO workers (id, shifts_week, shifts_month, given_week, given_month,
+                     replacement_week, replacement_month, manual_week, manual_month)
+VALUES (1,0,0,0,0,0,0,0,0);
+UPDATE workers SET is_active=true WHERE id=1;
+INSERT INTO instrument_moves (id) VALUES (1);
+ALTER TABLE shifts DROP CONSTRAINT uq_shift_assistant_slot;
+CREATE UNIQUE INDEX uq_shift_assistant_slot ON shifts (assistant_id, date, type);
+INSERT INTO shifts (id, assistant_id, date, type, speciality, cabinet, manual)
+VALUES (1,1,CURRENT_DATE+1,'morning','','',false), (2,1,CURRENT_DATE-1,'morning','','',false);
+SQL
+deploy/clinic up -d --wait --wait-timeout 120 web scheduler
+deploy/clinic exec -T web alembic check
+# Simulate the remote host on the isolated project network, never start Telegram polling.
+deploy/clinic bot-role
+deploy/clinic exec -T db psql -X -v ON_ERROR_STOP=1 -U smoke -d smoke \
+  -c "ALTER ROLE clinic_bot PASSWORD 'offline-only';"
+export BOT_DB_HOST BOT_DB_NAME=smoke BOT_DB_PASSWORD=offline-only
+BOT_DB_HOST=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$(deploy/clinic ps -q db)")
+test "$(deploy/clinic remote config --services)" = bot
+deploy/clinic remote check
+deploy/clinic remote run --rm --no-deps -T bot python - <<'PY'
+import asyncio
+from sqlalchemy import text
+from app.infrastructure.db.models import async_session
+from app.infrastructure.db.repositories import SqlAlchemyWorkerRepository
+
+async def verify():
+    async with async_session.begin() as db:
+        assert not await db.scalar(text("SELECT has_table_privilege('web_sessions','SELECT')"))
+        assert not await db.scalar(text("SELECT has_table_privilege('workers','DELETE')"))
+        assert not await db.scalar(text("SELECT has_table_privilege('alembic_version','UPDATE')"))
+        await db.execute(text("UPDATE workers SET chat_id='1000001' WHERE id=1"))
+    repo = SqlAlchemyWorkerRepository()
+    assert await repo.bind_phone("79000000011", "1000001") == 1
+    assert await repo.bind_phone("79000000022", "1000001") is None
+    worker = await repo.get_by_chat_id(1000001)
+    assert worker.id == 1 and worker.phone == "79000000011"
+
+asyncio.run(verify())
+PY
+test "$(deploy/clinic exec -T db psql -XAt -U smoke -d smoke -c 'SELECT chat_id FROM workers WHERE id=1')" = 1000001
+# Changing the worker phone must remove all keys and their sessions, even if the old number returns.
+deploy/clinic exec -T db psql -X -v ON_ERROR_STOP=1 -U smoke -d smoke <<'SQL'
+BEGIN;
+INSERT INTO accounts(worker_id,blocked) VALUES (1,false) RETURNING id AS account_id \gset
+INSERT INTO login_identities(account_id,provider,subject,phone)
+VALUES (:account_id,'passkey','synthetic','79000000011') RETURNING id AS identity_id \gset
+INSERT INTO passkeys VALUES ('test', :identity_id, 'test', 0);
+INSERT INTO web_sessions VALUES ('test', :identity_id, 9999999999);
+UPDATE workers SET chat_id='1000002' WHERE id=1;
+DO $$ BEGIN IF NOT EXISTS (SELECT FROM passkeys) THEN RAISE EXCEPTION 'chat update revoked key'; END IF; END $$;
+UPDATE workers SET phone='79000000022' WHERE id=1;
+DO $$ BEGIN IF EXISTS (SELECT FROM passkeys) OR EXISTS (SELECT FROM web_sessions WHERE digest='test')
+THEN RAISE EXCEPTION 'phone update kept credentials'; END IF; END $$;
+ROLLBACK;
+SQL
+# Exercise the PWA-only flow against PostgreSQL without contacting the provider.
+BOT_TOKEN='' AUTH_METHODS=flash_call,call_check,passkey SMS_RU_API_ID=offline \
+  AUTH_SECRET=offline-only-0000000000000000000000 PASSKEY_ORIGIN=https://clinic.test \
+  deploy/clinic pwa run --rm --no-deps -T web python - <<'PY'
+import asyncio
+from unittest.mock import AsyncMock
+import httpx
+from app.web import app
+from app import web_auth
+from app.infrastructure.db.models import Worker, async_session
+
+async def verify():
+    provider = AsyncMock()
+    provider.start.return_value = ("test-ref", "+78000000000", None)
+    provider.status.return_value = "confirmed"
+    web_auth.calls = lambda: provider
+    async with async_session.begin() as db:
+        worker = await db.get(Worker, 1)
+        worker.is_active = True
+        worker.phone = "79000000011"
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app),
+        base_url="https://clinic.test/api/auth/", headers={"X-Clinic-Flow":"1"}) as client:
+        attempt = await client.post("request", json={"phone":"79000000011","method":"call_check"})
+        attempt.raise_for_status()
+        result = await client.post("call-status", json={"challenge":attempt.json()["challenge"]})
+        result.raise_for_status()
+        assert result.json()["status"] == "confirmed"
+        opts = await client.post("passkeys/register/options")
+        opts.raise_for_status()
+        assert opts.json()["rp"]["id"] == "clinic.test"
+        async with async_session.begin() as db:
+            (await db.get(Worker,1)).is_active = False
+        assert (await client.get("passkeys")).status_code == 401
+        async with async_session.begin() as db:
+            (await db.get(Worker,1)).is_active = True
+        assert (await client.get("passkeys")).status_code == 401
+
+asyncio.run(verify())
+PY
+curl --fail --silent --show-error "http://127.0.0.1:$WEB_PORT/api/health"
+test "$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$WEB_PORT/api/demo")" = 404
+deploy/clinic exec -T web python - <<'PY'
+import asyncio
+from app import attachments
+from app.infrastructure.db.models import MovePhotos, Shift, async_session
+
+async def seed():
+    async with async_session.begin() as db:
+        assert (await db.get(Shift, 1)).from_schedule
+        assert not (await db.get(Shift, 2)).from_schedule
+        async with (
+            attachments.staged(attachments.single_chunk(bytes.fromhex("ffd8ff01ffd9"))) as before,
+            attachments.staged(attachments.single_chunk(bytes.fromhex("ffd8ff02ffd9"))) as after,
+        ):
+            db.add(MovePhotos(move_id=1, worker_id=1, before_key=before, after_key=after))
+
+asyncio.run(seed())
+PY
+snapshot=$(deploy/clinic backup)
+export CLINIC_TEST_REPO="$BACKUP_DIR/repo" CLINIC_BACKUP_ENV="$BACKUP_DIR/test.env"
+mkdir "$CLINIC_TEST_REPO"
+printf 'RESTIC_PASSWORD=%s\n' "$(openssl rand -hex 32)" > "$CLINIC_BACKUP_ENV"
+deploy/clinic offsite init
+export CLINIC_OPS_DIR="$BACKUP_DIR/ops"
+deploy/maintenance single offsite
+test -f "$CLINIC_OPS_DIR/backup.ok"
+pair=$(deploy/clinic offsite backup)
+deploy/clinic offsite list | grep "$pair"
+if deploy/clinic offsite fetch 20000101T000000Z-000000000000 2>/dev/null; then exit 1; fi
+deploy/clinic offsite verify
+fetched=$(deploy/clinic offsite fetch "$pair")
+cmp <(tar -xzOf "$snapshot/uploads.tar.gz") <(tar -xzOf "$fetched/uploads.tar.gz")
+snapshot=$fetched
+export COMPOSE_PROJECT_NAME="${original}_restore" PGDATA_VOLUME="${original}_restore_db"
+docker volume create "$PGDATA_VOLUME"
+deploy/clinic restore-empty "$snapshot"
+deploy/clinic run --rm --no-deps -T web python - <<'PY'
+import asyncio
+from pathlib import Path
+from app.infrastructure.db.models import MovePhotos, async_session
+
+async def verify():
+    async with async_session() as db:
+        row = await db.get(MovePhotos, 1)
+        assert Path("uploads", row.before_key).read_bytes().hex() == "ffd8ff01ffd9"
+        assert Path("uploads", row.after_key).read_bytes().hex() == "ffd8ff02ffd9"
+
+asyncio.run(verify())
+PY

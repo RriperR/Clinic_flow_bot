@@ -1,0 +1,43 @@
+-- Run as the database owner after migrations. Password is set separately with psql \password.
+\set ON_ERROR_STOP on
+BEGIN;
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'clinic_bot') THEN
+        CREATE ROLE clinic_bot LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION;
+    ELSIF EXISTS (SELECT FROM pg_roles WHERE rolname = 'clinic_bot' AND
+                 (rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication OR rolbypassrls))
+          OR current_user = 'clinic_bot' THEN
+        RAISE EXCEPTION 'Choose a non-privileged dedicated clinic_bot role';
+    END IF;
+END $$;
+GRANT CONNECT ON DATABASE :"DBNAME" TO clinic_bot;
+GRANT USAGE ON SCHEMA public TO clinic_bot;
+GRANT SELECT ON cabinet_aliases, sterilization_rooms, sterilization_aliases, alembic_version, workers, branches, appointments, sheet_aliases,
+    knowledge_sections, knowledge_manipulations, knowledge_items TO clinic_bot;
+GRANT UPDATE(chat_id, file_id, phone) ON workers TO clinic_bot;
+-- revoke_worker_login runs with the caller's permissions when chat_id or phone changes.
+GRANT SELECT(id, worker_id) ON accounts TO clinic_bot;
+GRANT SELECT(worker_id), DELETE ON login_codes TO clinic_bot;
+GRANT SELECT(provider, account_id), DELETE ON login_identities TO clinic_bot;
+GRANT SELECT, INSERT, UPDATE, DELETE ON admins, shift_sessions, shifts, shift_plans, schedule_issues,
+    pairs, surveys, cabinets, instruments TO clinic_bot;
+GRANT SELECT, INSERT ON answers, instrument_moves TO clinic_bot;
+GRANT INSERT, SELECT(id) ON audit_events TO clinic_bot;
+DO $$
+DECLARE
+    tab text;
+    seq regclass;
+BEGIN
+    FOREACH tab IN ARRAY ARRAY['admins','shift_sessions','shifts','schedule_issues','pairs','surveys','cabinets',
+                               'instruments','answers','instrument_moves','audit_events'] LOOP
+        seq := pg_get_serial_sequence('public.' || tab, 'id');
+        IF seq IS NOT NULL THEN
+            EXECUTE format('GRANT USAGE ON SEQUENCE %s TO clinic_bot', seq);
+            IF tab = 'surveys' THEN
+                EXECUTE format('GRANT UPDATE ON SEQUENCE %s TO clinic_bot', seq);
+            END IF;
+        END IF;
+    END LOOP;
+END $$;
+COMMIT;

@@ -20,7 +20,7 @@ from app.infrastructure.db.models import Base  # noqa: E402
 config = context.config
 
 # URL берём из тех же настроек, что и приложение (pydantic-settings).
-config.set_main_option("sqlalchemy.url", DbSettings().url)
+config.set_main_option("sqlalchemy.url", DbSettings().url.replace("%", "%%"))
 
 # Interpret the config file for Python logging.
 # This line sets up loggers basically.

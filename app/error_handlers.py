@@ -25,6 +25,11 @@ class GlobalErrorHandler:
         action = action_name or self._describe_update(event.update)
         exception = event.exception
 
+        if action == "survey":
+            errors_logger.error("Survey processing failed: %s %s", error_id, type(exception).__name__)
+            await self._answer_user(event.update, error_id)
+            return True
+
         file_message = (
             "Unhandled update error "
             f"error_id={error_id} action={action} "

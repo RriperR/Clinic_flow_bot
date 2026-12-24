@@ -19,27 +19,17 @@ def _format_knowledge_content(items: list[KnowledgeContentItem]) -> str:
         text = (item.text or "").strip()
         extra = (item.extra or "").strip()
 
-        if title and not number and not text:
+        if title:
             lines.append(title)
-            continue
-
-        if not number or not text:
-            continue
-
-        line = f"{number}. {text}"
+        line = f"{number}. {text}" if number and text else text
         if extra:
-            line = f"{line} — {extra}"
-        lines.append(line)
+            line = f"{line} — {extra}" if line else extra
+        if line:
+            lines.append(line)
     return "\n".join(lines)
 
 
-def build_tool_registry(knowledge_base: KnowledgeBaseService, shift_service: ShiftService) -> ToolRegistry:
-    """Собрать реестр read-only тулов поверх существующих use case.
-
-    Только чтение: изменяющие действия (запись на смену, перенос инструментов)
-    намеренно не выставлены — их гейтят отдельные команды бота.
-    """
-
+def knowledge_tools(knowledge_base: KnowledgeBaseService) -> list[Tool]:
     async def list_knowledge_sections(_arguments: dict[str, Any], _context: AgentToolContext | None) -> str:
         sections = await knowledge_base.list_sections()
         return json.dumps([{"id": s.id, "title": s.title} for s in sections], ensure_ascii=False)
@@ -60,12 +50,61 @@ def build_tool_registry(knowledge_base: KnowledgeBaseService, shift_service: Shi
                 ),
                 "formatted_text": _format_knowledge_content(content.items),
                 "items": [
-                    {"title": i.title, "number": i.item_number, "text": i.text, "extra": i.extra}
-                    for i in content.items
+                    {"title": i.title, "number": i.item_number, "text": i.text, "extra": i.extra} for i in content.items
                 ],
             },
             ensure_ascii=False,
         )
+
+    return [
+        Tool(
+            ToolSpec(
+                name="list_knowledge_sections",
+                description="Список разделов базы знаний клиники (id и название). "
+                "Вызови, когда нужно сориентироваться по доступным темам.",
+                parameters=_NO_ARGS,
+            ),
+            list_knowledge_sections,
+        ),
+        Tool(
+            ToolSpec(
+                name="list_section_manipulations",
+                description="Список манипуляций внутри раздела базы знаний по его id.",
+                parameters={
+                    "type": "object",
+                    "properties": {"section_id": {"type": "integer", "description": "id из list_knowledge_sections"}},
+                    "required": ["section_id"],
+                    "additionalProperties": False,
+                },
+            ),
+            list_section_manipulations,
+        ),
+        Tool(
+            ToolSpec(
+                name="get_manipulation_content",
+                description=(
+                    "Содержимое манипуляции по её id из list_section_manipulations. "
+                    "Если пользователь спрашивает про процедуру, инструменты, материалы или оборудование, "
+                    "используй formatted_text из результата дословно, сохраняя структуру и нумерацию."
+                ),
+                parameters={
+                    "type": "object",
+                    "properties": {"manipulation_id": {"type": "integer"}},
+                    "required": ["manipulation_id"],
+                    "additionalProperties": False,
+                },
+            ),
+            get_manipulation_content,
+        ),
+    ]
+
+
+def build_tool_registry(knowledge_base: KnowledgeBaseService, shift_service: ShiftService) -> ToolRegistry:
+    """Собрать реестр read-only тулов поверх существующих use case.
+
+    Только чтение: изменяющие действия (запись на смену, перенос инструментов)
+    намеренно не выставлены — их гейтят отдельные команды бота.
+    """
 
     async def list_free_shifts_today(_arguments: dict[str, Any], _context: AgentToolContext | None) -> str:
         shift_type, shift_date = shift_service.guess_shift_type_from_now()
@@ -86,47 +125,7 @@ def build_tool_registry(knowledge_base: KnowledgeBaseService, shift_service: Shi
 
     return ToolRegistry(
         [
-            Tool(
-                ToolSpec(
-                    name="list_knowledge_sections",
-                    description="Список разделов базы знаний клиники (id и название). "
-                    "Вызови, когда нужно сориентироваться по доступным темам.",
-                    parameters=_NO_ARGS,
-                ),
-                list_knowledge_sections,
-            ),
-            Tool(
-                ToolSpec(
-                    name="list_section_manipulations",
-                    description="Список манипуляций внутри раздела базы знаний по его id.",
-                    parameters={
-                        "type": "object",
-                        "properties": {
-                            "section_id": {"type": "integer", "description": "id из list_knowledge_sections"}
-                        },
-                        "required": ["section_id"],
-                        "additionalProperties": False,
-                    },
-                ),
-                list_section_manipulations,
-            ),
-            Tool(
-                ToolSpec(
-                    name="get_manipulation_content",
-                    description=(
-                        "Содержимое манипуляции по её id из list_section_manipulations. "
-                        "Если пользователь спрашивает про процедуру, инструменты, материалы или оборудование, "
-                        "используй formatted_text из результата дословно, сохраняя структуру и нумерацию."
-                    ),
-                    parameters={
-                        "type": "object",
-                        "properties": {"manipulation_id": {"type": "integer"}},
-                        "required": ["manipulation_id"],
-                        "additionalProperties": False,
-                    },
-                ),
-                get_manipulation_content,
-            ),
+            *knowledge_tools(knowledge_base),
             Tool(
                 ToolSpec(
                     name="list_free_shifts_today",

@@ -283,7 +283,7 @@ def create_agent_router(agent: AgentService, shift_service: ShiftService) -> Rou
             await callback.answer("Запрос устарел", show_alert=True)
             return
 
-        worker = await shift_service.get_worker(callback.from_user.id)
+        worker = await shift_service.get_assistant(callback.from_user.id)
         if not worker:
             await callback.answer(WORKER_NOT_FOUND_MSG, show_alert=True)
             return
@@ -358,7 +358,7 @@ def create_agent_router(agent: AgentService, shift_service: ShiftService) -> Rou
             await callback.answer("Запрос устарел", show_alert=True)
             return
 
-        worker = await shift_service.get_worker(callback.from_user.id)
+        worker = await shift_service.get_assistant(callback.from_user.id)
         if not worker:
             await callback.answer(WORKER_NOT_FOUND_MSG, show_alert=True)
             return
