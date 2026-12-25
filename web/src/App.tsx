@@ -74,7 +74,9 @@ export function App() {
       {tab === 'shifts' && <ShiftsPage profile={profile} refresh={refresh} />}
       {tab === 'instruments' && <Instruments />}
       {tab === 'feedback' && <Feedback manager={profile.can_view_team} />}
-      {tab === 'tests' && <Quizzes manager={profile.can_view_team} />}
+      {(tab === 'tests' || tab === 'assign-test') && (
+        <Quizzes manager={profile.can_view_team} assign={tab === 'assign-test'} />
+      )}
       {tab === 'knowledge' && <Knowledge edit={profile.can_view_team} />}
       {tab === 'reports' && <Reports profile={profile} refresh={refresh} />}
       {tab === 'profile' && (

@@ -10,6 +10,7 @@ const pages = [
   'feedback',
   'instruments',
   'tests',
+  'assign-test',
   'admin',
   'directory',
 ] as const
@@ -29,7 +30,7 @@ export function usePage(profile?: Profile | null): Page {
     window.addEventListener('hashchange', navigate)
     return () => window.removeEventListener('hashchange', navigate)
   }, [])
-  if (page === 'directory' && !profile?.can_view_team) return 'home'
+  if ((page === 'directory' || page === 'assign-test') && !profile?.can_view_team) return 'home'
   if (page === 'admin' && !profile?.can_manage_roles) return 'home'
   return page
 }

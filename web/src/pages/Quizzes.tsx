@@ -6,7 +6,7 @@ import { QuizEditor } from '../quizzes/QuizEditor'
 import { QuizResults } from '../quizzes/QuizResults'
 import { type Attempt, type Template, mergeAttempts } from '../quizzes/model'
 
-export function Quizzes({ manager }: { manager: boolean }) {
+export function Quizzes({ manager, assign }: { manager: boolean; assign: boolean }) {
   const [mine, setMine] = useState<Attempt[]>([])
   const [resultsRevision, refreshResults] = useState(0)
   const [staff, setStaff] = useState<Employee[]>([])
@@ -16,9 +16,9 @@ export function Quizzes({ manager }: { manager: boolean }) {
   const [creating, setCreating] = useState(false)
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
-  async function run(action: () => Promise<void>) {
+  async function run(action: () => Promise<void>, clearMessage = true) {
     setBusy(true)
-    setMessage('')
+    if (clearMessage) setMessage('')
     try {
       await action()
     } catch (e) {
@@ -42,9 +42,13 @@ export function Quizzes({ manager }: { manager: boolean }) {
     setMine(previous => mergeAttempts(previous, attempts))
   }
   useEffect(() => {
-    if (!manager) setCreating(false)
-    void run(load)
-  }, [manager])
+    if (manager && assign) {
+      openEditor()
+    } else {
+      setCreating(false)
+      void run(load, false)
+    }
+  }, [manager, assign])
   function save(a: Attempt, finish: boolean) {
     if (finish && !window.confirm('Сдать тест? Изменить ответы после сдачи нельзя.')) return
     setSaving(a.id)
@@ -75,17 +79,19 @@ export function Quizzes({ manager }: { manager: boolean }) {
       }
     })
   }
-  function editor(id?: number) {
+  function closeEditor() {
+    setCreating(false)
+    if (assign) location.replace('#tests')
+  }
+  function openEditor(id?: number) {
     void run(async () => {
-      if (!creating) {
-        const [people, source] = await Promise.all([
-          api.staff(),
-          id ? request<Template>('quizzes/' + id + '/template') : undefined,
-        ])
-        setStaff(people)
-        setTemplate(source)
-      }
-      setCreating(!creating)
+      const [people, source] = await Promise.all([
+        api.staff(),
+        id ? request<Template>('quizzes/' + id + '/template') : undefined,
+      ])
+      setStaff(people)
+      setTemplate(source)
+      setCreating(true)
       window.scrollTo(0, 0)
     })
   }
@@ -96,7 +102,11 @@ export function Quizzes({ manager }: { manager: boolean }) {
       </a>
       <h1>Тестирование</h1>
       {manager && (
-        <button className="choice" disabled={busy || unsaved !== undefined} onClick={() => editor()}>
+        <button
+          className="choice"
+          disabled={busy || unsaved !== undefined}
+          onClick={() => (creating ? closeEditor() : openEditor())}
+        >
           {creating ? 'Отменить создание' : '+ Создать тест'}
         </button>
       )}
@@ -108,15 +118,15 @@ export function Quizzes({ manager }: { manager: boolean }) {
           submit={data =>
             void run(async () => {
               await request('quizzes', data)
-              setCreating(false)
-              await load()
+              closeEditor()
+              if (!assign) await load()
               setMessage('Тест назначен')
             })
           }
         />
       )}
       {message && <p role="status">{message}</p>}
-      {!creating && (
+      {!creating && !assign && (
         <>
           <h2>Мои тесты</h2>
           {!busy && !mine.length && <p>Вам пока не назначили тесты</p>}
@@ -132,7 +142,7 @@ export function Quizzes({ manager }: { manager: boolean }) {
           ))}
           {manager && (
             <QuizResults
-              copy={editor}
+              copy={openEditor}
               key={resultsRevision}
               run={run}
               busy={busy || unsaved !== undefined}

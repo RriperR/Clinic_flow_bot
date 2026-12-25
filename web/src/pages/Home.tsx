@@ -1,4 +1,11 @@
-import { ArrowUpRight, MessageSquareText, PackageOpen, CalendarDays, CalendarRange } from 'lucide-react'
+import {
+  ArrowUpRight,
+  MessageSquareText,
+  PackageOpen,
+  ClipboardList,
+  CalendarDays,
+  CalendarRange,
+} from 'lucide-react'
 import { usePendingReviews } from '../hooks/usePendingReviews'
 import type { Profile } from '../api'
 import { NextShift, ShiftList } from '../components/Shifts'
@@ -28,6 +35,13 @@ export function Home({ data }: { data: Profile }) {
           Оценить коллегу{pending > 0 && <b>{pending}</b>}
           <ArrowUpRight />
         </a>
+        {data.can_view_team && (
+          <a href="#assign-test">
+            <ClipboardList />
+            Назначить тест
+            <ArrowUpRight />
+          </a>
+        )}
         <a href="#instruments">
           <PackageOpen />
           Инструменты
