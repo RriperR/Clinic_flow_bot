@@ -30,3 +30,6 @@ uploads/
 !.env.bot.example
 !.env.backup.example
 !tools/history_gaps.sql
+
+web/test-results/
+web/playwright-report/

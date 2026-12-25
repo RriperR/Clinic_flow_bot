@@ -16,6 +16,7 @@
     "react-dom": "^19"
   },
   "devDependencies": {
+    "@playwright/test": "1.66.1",
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "prettier": "3.6.2",
