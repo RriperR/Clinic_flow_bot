@@ -1,0 +1,72 @@
+#!/usr/bin/env bash
+# Installed outside the checkout. Only deploy a green push to the public main branch.
+set -euo pipefail
+umask 077
+export GIT_TERMINAL_PROMPT=0
+cd /opt/clinic/app
+ops=/opt/clinic/ops
+exec 9>"$ops/release.lock"
+flock -n 9 || exit 0
+[[ -f "$ops/live" && ! -f "$ops/release.pause" ]] || exit 0
+[[ $(git branch --show-current) == main && -z $(git status --porcelain --untracked-files=no) ]] || exit 1
+fetch() {
+  timeout 45 git fetch --quiet --no-tags origin refs/heads/main:refs/remotes/origin/main
+}
+fetch
+old=$(git rev-parse HEAD)
+sha=$(git rev-parse origin/main)
+[[ "$old" != "$sha" ]] || exit 0
+git merge-base --is-ancestor "$old" "$sha"
+[[ ! -f "$ops/rejected-$sha" ]] || exit 0
+if ! git diff --quiet "$old" "$sha" -- migrations alembic.ini 'compose*.yml' docker-compose.yml; then
+  echo "Manual release with backup required for $sha"
+  touch "$ops/rejected-$sha"
+  exit 1
+fi
+api=https://api.github.com/repos/RriperR/Clinic_flow_bot/actions/workflows/clinic.yml/runs
+status=$(curl -fsS --max-time 20 "$api?branch=main&event=push&head_sha=$sha&per_page=1" |
+  python3 -c '
+import json, sys
+runs = json.load(sys.stdin)["workflow_runs"]
+if runs:
+    run = runs[0]
+    if (run["head_sha"] == sys.argv[1] and run["head_branch"] == "main"
+            and run["event"] == "push" and run["head_repository"]["full_name"] == "RriperR/Clinic_flow_bot"
+            and run["status"] == "completed"):
+        print(run["conclusion"])
+' "$sha")
+[[ "$status" == success ]] || exit 0
+echo "$(date -Is) CI passed for $sha"
+services=(web)
+if ! git diff --quiet "$old" "$sha" -- app requirements.txt Dockerfile .dockerignore; then
+  services+=(scheduler bot)
+fi
+image=clinic-flow:${sha:0:12}
+prior=$(sed -n 's/^CLINIC_IMAGE=//p' .env.production)
+[[ "$prior" =~ ^clinic-flow:[a-f0-9]{12}$ ]]
+docker image inspect "$prior" >/dev/null
+# No production secrets, local files or database volumes in the build context.
+git archive "$sha" | timeout 900 docker build --quiet --target production -t "$image" -
+fetch
+[[ $(git rev-parse origin/main) == "$sha" && $(git rev-parse HEAD) == "$old" && ! -f "$ops/release.pause" ]] || exit 0
+exec 8>"$ops/local.lock"
+flock -w 90 8
+up() {
+  CLINIC_IMAGE="$1" ../compose up -d --no-deps --no-build --wait --wait-timeout 120 "${services[@]}"
+}
+rollback() {
+  trap - EXIT
+  echo "$(date -Is) Rollback $sha to $prior"
+  touch "$ops/rejected-$sha"
+  sed -i "s/^CLINIC_IMAGE=.*/CLINIC_IMAGE=$prior/" .env.production
+  up "$prior"
+  exit 1
+}
+trap rollback EXIT
+up "$image"
+curl -fsS --retry 3 --retry-all-errors --max-time 8 http://127.0.0.1:8148/api/health >/dev/null
+curl -fsS --max-time 8 http://127.0.0.1:8148/api/auth/methods >/dev/null
+sed -i "s/^CLINIC_IMAGE=.*/CLINIC_IMAGE=$image/" .env.production
+git merge --ff-only --quiet "$sha"
+trap - EXIT
+echo "$(date -Is) Released $sha (${services[*]})"

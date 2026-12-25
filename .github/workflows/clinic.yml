@@ -24,7 +24,9 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
-      - name: Test clients and build production image
+      - name: Check the release script
+        run: bash -n deploy/auto-release
+      - name: Build and test Docker images
         run: deploy/ci
       - name: Test PostgreSQL migrations, readiness and recovery
         run: deploy/smoke
