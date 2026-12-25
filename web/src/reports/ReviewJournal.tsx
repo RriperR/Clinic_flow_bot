@@ -44,7 +44,8 @@ export function ReviewJournal() {
     <details
       className="reviews summary"
       onToggle={e => {
-        if (e.currentTarget.open && !busy) void load()
+        // React also delivers toggle events from the nested response panels.
+        if (e.target === e.currentTarget && e.currentTarget.open && !busy) void load()
       }}
     >
       <summary>Все оценки с авторами ▾</summary>
@@ -91,6 +92,7 @@ export function ReviewJournal() {
           {row.submitted && <p>Отправлено {new Date(row.submitted).toLocaleString('ru-RU')}</p>}
           <details>
             <summary>Оценки и комментарии ▾</summary>
+            {!row.responses.length && <p>Нет сохранённых ответов.</p>}
             {row.responses.map((item, i) => (
               <div key={i}>
                 <p>{item.question || 'Вопрос ' + (i + 1)}</p>
