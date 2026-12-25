@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { api, ApiError, request, type Employee } from '../api'
+import { ApiError, request } from '../api'
 
 import { QuizAttempt } from '../quizzes/QuizAttempt'
 import { QuizEditor } from '../quizzes/QuizEditor'
@@ -9,7 +9,6 @@ import { type Attempt, type Template, mergeAttempts } from '../quizzes/model'
 export function Quizzes({ manager, assign }: { manager: boolean; assign: boolean }) {
   const [mine, setMine] = useState<Attempt[]>([])
   const [resultsRevision, refreshResults] = useState(0)
-  const [staff, setStaff] = useState<Employee[]>([])
   const [template, setTemplate] = useState<Template>()
   const [saving, setSaving] = useState<number>()
   const [unsaved, setUnsaved] = useState<number>()
@@ -30,7 +29,7 @@ export function Quizzes({ manager, assign }: { manager: boolean; assign: boolean
       }
       setMessage(
         e instanceof ApiError && e.status === 422
-          ? 'Проверьте вопросы, варианты ответов и выбор сотрудников.'
+          ? 'Проверьте введённые данные.'
           : 'Обновите страницу и проверьте состояние теста.',
       )
     } finally {
@@ -42,12 +41,8 @@ export function Quizzes({ manager, assign }: { manager: boolean; assign: boolean
     setMine(previous => mergeAttempts(previous, attempts))
   }
   useEffect(() => {
-    if (manager && assign) {
-      openEditor()
-    } else {
-      setCreating(false)
-      void run(load, false)
-    }
+    setCreating(false)
+    if (!assign) void run(load, false)
   }, [manager, assign])
   function save(a: Attempt, finish: boolean) {
     if (finish && !window.confirm('Сдать тест? Изменить ответы после сдачи нельзя.')) return
@@ -81,15 +76,10 @@ export function Quizzes({ manager, assign }: { manager: boolean; assign: boolean
   }
   function closeEditor() {
     setCreating(false)
-    if (assign) location.replace('#tests')
   }
   function openEditor(id?: number) {
     void run(async () => {
-      const [people, source] = await Promise.all([
-        api.staff(),
-        id ? request<Template>('quizzes/' + id + '/template') : undefined,
-      ])
-      setStaff(people)
+      const source = id ? await request<Template>('quizzes/' + id + '/template') : undefined
       setTemplate(source)
       setCreating(true)
       window.scrollTo(0, 0)
@@ -97,10 +87,16 @@ export function Quizzes({ manager, assign }: { manager: boolean; assign: boolean
   }
   return (
     <div className="reports quizzes">
-      <a className="link" href="#knowledge">
-        ← База знаний
-      </a>
-      <h1>Тестирование</h1>
+      {assign ? (
+        <a className="link" href="#tests">
+          ← Все тесты
+        </a>
+      ) : (
+        <a className="link" href="#knowledge">
+          ← База знаний
+        </a>
+      )}
+      <h1>{creating ? 'Создание теста' : assign ? 'Назначить тест' : 'Тестирование'}</h1>
       {manager && (
         <button
           className="choice"
@@ -113,19 +109,28 @@ export function Quizzes({ manager, assign }: { manager: boolean; assign: boolean
       {manager && creating && (
         <QuizEditor
           template={template}
-          staff={staff}
           busy={busy}
           submit={data =>
             void run(async () => {
               await request('quizzes', data)
               closeEditor()
-              if (!assign) await load()
-              setMessage('Тест назначен')
+              setMessage('Тест сохранён. Его можно назначить позже.')
             })
           }
         />
       )}
       {message && <p role="status">{message}</p>}
+      {manager && !creating && (
+        <QuizResults
+          assignmentOnly={assign}
+          copy={openEditor}
+          key={resultsRevision}
+          run={run}
+          busy={busy || unsaved !== undefined}
+          setMessage={setMessage}
+          refreshAttempts={load}
+        />
+      )}
       {!creating && !assign && (
         <>
           <h2>Мои тесты</h2>
@@ -140,16 +145,6 @@ export function Quizzes({ manager, assign }: { manager: boolean; assign: boolean
               save={save}
             />
           ))}
-          {manager && (
-            <QuizResults
-              copy={openEditor}
-              key={resultsRevision}
-              run={run}
-              busy={busy || unsaved !== undefined}
-              setMessage={setMessage}
-              refreshAttempts={load}
-            />
-          )}
         </>
       )}
     </div>

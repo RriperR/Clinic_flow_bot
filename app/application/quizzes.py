@@ -28,7 +28,10 @@ async def launch(store: QuizzesStore, actor, data):
         data.title, [dict(text=q.text, options=q.options, correct=q.correct) for q in data.questions], actor.id
     )
     store.audit(actor.id, "quiz.create", quiz.id, recipients=len(data.workers))
-    return await assign(store, actor, quiz, data.workers)
+    if data.workers:
+        return await assign(store, actor, quiz, data.workers)
+    await store.commit()
+    return {"ok": True}
 
 
 async def assign(store: QuizzesStore, actor, quiz, workers):

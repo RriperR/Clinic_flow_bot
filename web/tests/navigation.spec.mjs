@@ -53,10 +53,36 @@ for (const admin of [false, true]) {
   test('assignment from home for ' + (admin ? 'admin' : 'head nurse'), async ({ page }) => {
     await session(page, true, admin)
     await page.getByRole('link', { name: 'Назначить тест' }).click()
-    await expect(page.getByLabel('Название')).toBeVisible()
-    await expect(page.getByText('Получатель')).toBeVisible()
-    await page.getByText('Отменить создание').click()
-    await expect(page.getByText('Мои тесты')).toBeVisible()
+    await expect(page.getByText('Выберите сохранённый тест')).toBeVisible()
+    const catalog = []
+    let saved, assigned
+    await page.route('**/api/quizzes/results?grouped=true', route => route.fulfill({ json: catalog }))
+    await page.route('**/api/quizzes', route => {
+      saved = route.request().postDataJSON()
+      catalog.push({ id: 7, title: saved.title, archived: false, total: 1, results: [] })
+      return route.fulfill({ json: { ok: true } })
+    })
+    await page.route('**/api/quizzes/7/assign', route => {
+      assigned = route.request().postDataJSON()
+      return route.fulfill({ json: { ok: true } })
+    })
+    await page.getByText('+ Создать тест').click()
+    await expect(page.getByText('Получатель')).toHaveCount(0)
+    await page.getByLabel('Название').fill('Гигиена')
+    await page.getByLabel('Вопрос', { exact: true }).fill('Верно?')
+    await page.getByPlaceholder('Вариант 1').fill('Да')
+    await page.getByPlaceholder('Вариант 2').fill('Нет')
+    await page.getByLabel('Верный вариант 1').check()
+    await page.getByText('Сохранить тест').click()
+    await expect(page.getByText('Гигиена')).toBeVisible()
+    expect(saved).not.toHaveProperty('workers')
+    expect(assigned).toBeUndefined()
+    await page.reload()
+    await page.getByText('Назначить сотрудникам').click()
+    await page.getByText('Получатель').click()
+    await page.getByRole('button', { name: 'Назначить · 1' }).click()
+    await expect(page.getByText('Тест назначен')).toBeVisible()
+    expect(assigned).toEqual({ workers: [2] })
   })
 }
 test('employee has no assignment shortcut or access via hash', async ({ page }) => {

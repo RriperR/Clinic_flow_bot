@@ -1,18 +1,14 @@
 import { useState } from 'react'
-import type { Employee } from '../api'
-import { Recipients } from './Recipients'
 import { toggle, type Template } from './model'
 const blank = () => ({ text: '', options: ['', ''], correct: [] as number[] })
 
 export function QuizEditor({
-  staff,
   template,
   submit,
   busy,
 }: {
-  staff: Employee[]
   template?: Template
-  submit: (data: object) => void
+  submit: (data: Template) => void
   busy: boolean
 }) {
   const [questions, setQuestions] = useState(template?.questions ?? [blank()])
@@ -25,9 +21,7 @@ export function QuizEditor({
       onSubmit={event => {
         event.preventDefault()
         const form = new FormData(event.currentTarget)
-        const workers = form.getAll('worker').map(Number)
-        if (!workers.length) return
-        submit({ questions, title: form.get('title'), workers })
+        submit({ questions, title: String(form.get('title')) })
       }}
     >
       <label>
@@ -105,11 +99,9 @@ export function QuizEditor({
           + Вопрос
         </button>
       )}
-      <Recipients
-        staff={staff}
-        busy={busy || questions.some(q => !q.correct.length)}
-        label="Назначить тест"
-      />
+      <button className="primary" disabled={busy || questions.some(q => !q.correct.length)}>
+        Сохранить тест
+      </button>
     </form>
   )
 }

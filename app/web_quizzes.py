@@ -22,7 +22,9 @@ class Recipients(BaseModel):
     workers: set[StrictInt] = Field(min_length=1, max_length=500)
 
 
-class Launch(Recipients):
+class Launch(BaseModel):
+    # Older clients still submit recipients together with the questions.
+    workers: set[StrictInt] = Field(default_factory=set, max_length=500)
     title: Label
     questions: list[Question] = Field(min_length=1, max_length=50)
 

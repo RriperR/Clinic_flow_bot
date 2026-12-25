@@ -202,6 +202,25 @@ async def test_manage_inventory_and_admins(client):
     assert await change("room", "restore", id=3) == 200
 
 
+async def test_save_quiz_before_assignment(client):
+    from app.infrastructure.db.models import Appointment
+
+    quiz = dict(title="Порядок", questions=[dict(text="Ответ", options=["А", "Б"], correct=[0])])
+    assert (await client.post("quizzes", json=quiz)).status_code == 403
+    async with repositories.async_session.begin() as db:
+        db.add(Appointment(worker_id=1, branch_id=1, role="head_nurse"))
+    assert (await client.post("quizzes", json=quiz)).status_code == 200
+    assert (await client.get("quizzes")).json() == []
+    (saved,) = (await client.get("quizzes/results?grouped=true")).json()
+    assert saved["results"] == []
+    path = f"quizzes/{saved['id']}"
+    assert (await client.get(path + "/template")).json() == quiz
+    assert (await client.post(path + "/assign", json={"workers": []})).status_code == 422
+    assert (await client.post(path + "/assign", json={"workers": [1]})).status_code == 200
+    (attempt,) = (await client.get("quizzes")).json()
+    assert attempt["title"] == quiz["title"]
+
+
 async def test_quiz_add_recipients(client):
     from app.infrastructure.db.models import Appointment
 
