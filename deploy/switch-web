@@ -1,0 +1,21 @@
+#!/bin/bash
+# Root-owned. No paths or configuration supplied by the release user.
+set -euo pipefail
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+[[ $# == 1 && ( $1 == 8148 || $1 == 8149 ) ]] || exit 2
+cd /etc/nginx/conf.d
+site=clinic-flow.conf
+[[ $(grep -Ec '^[[:space:]]*proxy_pass http://127\.0\.0\.1:814[89];$' "$site") == 1 ]]
+curl -q -fsS --noproxy '*' --max-time 5 "http://127.0.0.1:$1/api/ready" >/dev/null
+old=$(mktemp .clinic-old.XXXXXX)
+new=$(mktemp .clinic-new.XXXXXX)
+trap 'rm -f -- "$old" "$new"' EXIT
+cp -p "$site" "$old"
+sed -E "s|proxy_pass http://127[.]0[.]0[.]1:814[89];|proxy_pass http://127.0.0.1:$1;|" "$old" >"$new"
+chmod 644 "$new"
+mv "$new" "$site"
+if ! nginx -t || ! systemctl reload nginx; then
+  mv "$old" "$site"
+  nginx -t && systemctl reload nginx
+  exit 1
+fi

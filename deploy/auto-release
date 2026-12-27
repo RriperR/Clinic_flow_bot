@@ -8,19 +8,23 @@ ops=/opt/clinic/ops
 exec 9>"$ops/release.lock"
 flock -n 9 || exit 0
 [[ -f "$ops/live" && ! -f "$ops/release.pause" ]] || exit 0
-[[ $(git branch --show-current) == main && -z $(git status --porcelain --untracked-files=no) ]] || exit 1
+trap 'touch "$ops/release.failed"' ERR
+[[ $(git branch --show-current) == main && -z $(git status --porcelain --untracked-files=no) ]]
 fetch() {
   timeout 45 git fetch --quiet --no-tags origin refs/heads/main:refs/remotes/origin/main
 }
 fetch
 old=$(git rev-parse HEAD)
 sha=$(git rev-parse origin/main)
-[[ "$old" != "$sha" ]] || exit 0
+if [[ "$old" == "$sha" ]]; then
+  rm -f "$ops/release.failed"
+  exit 0
+fi
 git merge-base --is-ancestor "$old" "$sha"
 [[ ! -f "$ops/rejected-$sha" ]] || exit 0
 if ! git diff --quiet "$old" "$sha" -- migrations alembic.ini 'compose*.yml' docker-compose.yml; then
   echo "Manual release with backup required for $sha"
-  touch "$ops/rejected-$sha"
+  touch "$ops/rejected-$sha" "$ops/release.failed"
   exit 1
 fi
 api=https://api.github.com/repos/RriperR/Clinic_flow_bot/actions/workflows/clinic.yml/runs
@@ -33,40 +37,83 @@ if runs:
     if (run["head_sha"] == sys.argv[1] and run["head_branch"] == "main"
             and run["event"] == "push" and run["head_repository"]["full_name"] == "RriperR/Clinic_flow_bot"
             and run["status"] == "completed"):
-        print(run["conclusion"])
+        print(run["id"] if run["conclusion"] == "success" else "failed")
 ' "$sha")
-[[ "$status" == success ]] || exit 0
+if [[ $status == failed ]]; then touch "$ops/release.failed"; exit 1; fi
+[[ "$status" =~ ^[0-9]+$ ]] || exit 0
 echo "$(date -Is) CI passed for $sha"
-services=(web)
-if ! git diff --quiet "$old" "$sha" -- app requirements.txt Dockerfile .dockerignore; then
-  services+=(scheduler bot)
-fi
 image=clinic-flow:${sha:0:12}
 prior=$(sed -n 's/^CLINIC_IMAGE=//p' .env.production)
 [[ "$prior" =~ ^clinic-flow:[a-f0-9]{12}$ ]]
 docker image inspect "$prior" >/dev/null
-# No production secrets, local files or database volumes in the build context.
-git archive "$sha" | timeout 900 docker build --quiet --target production -t "$image" -
+"$ops/fetch-image" "$sha" "$status"
+touch "$ops/managed-${image#*:}" "$ops/managed-${prior#*:}"
 fetch
 [[ $(git rev-parse origin/main) == "$sha" && $(git rev-parse HEAD) == "$old" && ! -f "$ops/release.pause" ]] || exit 0
 exec 8>"$ops/local.lock"
 flock -w 90 8
+active=$(sed -nE 's@^[[:space:]]*proxy_pass http://127\.0\.0\.1:(814[89]);$@\1@p' /etc/nginx/conf.d/clinic-flow.conf)
+case "$active" in
+  8148) old_service=web; candidate=web_green; port=8149 ;;
+  8149) old_service=web_green; candidate=web; port=8148 ;;
+  *) exit 1 ;;
+esac
 up() {
-  CLINIC_IMAGE="$1" ../compose up -d --no-deps --no-build --wait --wait-timeout 120 "${services[@]}"
+  local tag=$1
+  shift
+  CLINIC_IMAGE="$tag" ../compose up -d --no-deps --no-build --wait --wait-timeout 120 "$@"
 }
+switch() {
+  sudo -n /usr/local/sbin/clinic-switch "$1"
+  if [[ $1 == 8149 ]]; then touch "$ops/green"; else rm -f "$ops/green"; fi
+}
+switched=false
+workers=false
 rollback() {
-  trap - EXIT
+  trap - EXIT ERR
   echo "$(date -Is) Rollback $sha to $prior"
-  touch "$ops/rejected-$sha"
+  touch "$ops/rejected-$sha" "$ops/release.failed"
+  if $switched; then switch "$active" || exit 1; fi
   sed -i "s/^CLINIC_IMAGE=.*/CLINIC_IMAGE=$prior/" .env.production
-  up "$prior"
+  if $workers; then up "$prior" scheduler bot; fi
+  ../compose stop "$candidate"
   exit 1
 }
 trap rollback EXIT
-up "$image"
-curl -fsS --retry 3 --retry-all-errors --max-time 8 http://127.0.0.1:8148/api/health >/dev/null
-curl -fsS --max-time 8 http://127.0.0.1:8148/api/auth/methods >/dev/null
+up "$image" "$candidate"
+base="http://127.0.0.1:$port"
+for path in / /api/health /api/auth/methods; do
+  curl -fsS --max-time 8 "$base$path" >/dev/null
+done
+expected=$(curl -fsS --max-time 8 "$base/" | sha256sum)
+# Update singletons only after successful candidate checks. Compose stops each old instance before starting its replacement.
+if ! git diff --quiet "$old" "$sha" -- app requirements.txt Dockerfile .dockerignore; then
+  workers=true
+  up "$image" scheduler bot
+fi
+switched=true
+switch "$port"
+origin=https://staff.shamov-clinic.ru
+public() {
+  curl -fsS --resolve staff.shamov-clinic.ru:443:127.0.0.1 --max-time 8 "$origin$1"
+}
+for _ in {1..10}; do
+  if [[ $(public / | sha256sum) == "$expected" ]] && public /api/health >/dev/null; then break; fi
+  sleep 1
+done
+[[ $(public / | sha256sum) == "$expected" ]]
+public /api/auth/methods >/dev/null
+public /api/health >/dev/null
 sed -i "s/^CLINIC_IMAGE=.*/CLINIC_IMAGE=$image/" .env.production
 git merge --ff-only --quiet "$sha"
-trap - EXIT
-echo "$(date -Is) Released $sha (${services[*]})"
+trap - EXIT ERR
+rm -f "$ops/release.failed"
+echo "$(date -Is) Released $sha ($candidate, workers=$workers)"
+"$ops/node-status"
+flock -u 8
+# Give old nginx workers time to drain uploads and chat requests.
+sleep 125
+if grep -Fq "proxy_pass http://127.0.0.1:$port;" /etc/nginx/conf.d/clinic-flow.conf; then
+  ../compose stop -t 45 "$old_service"
+  "$ops/rotate-images" "$image" "$prior"
+fi

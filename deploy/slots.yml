@@ -1,0 +1,20 @@
+# Last overlay, relative to /opt/clinic/app. Ports are never public.
+services:
+  web:
+    environment:
+      CLINIC_VERSION: ${CLINIC_IMAGE}
+    volumes:
+      - /opt/clinic/ops/public:/run/clinic-status:ro
+  web_green:
+    extends:
+      file: compose.production.yml
+      service: web
+    depends_on:
+      telegram-relay:
+        condition: service_healthy
+    environment:
+      CLINIC_VERSION: ${CLINIC_IMAGE}
+    ports: !override
+      - "127.0.0.1:8149:8148"
+    volumes:
+      - /opt/clinic/ops/public:/run/clinic-status:ro

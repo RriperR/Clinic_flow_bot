@@ -1,0 +1,4 @@
+#!/bin/sh
+set -eu
+cd /opt/clinic/app
+exec docker compose --env-file .env.production -f compose.production.yml -f ../relay/compose.yml -f ../ops/slots.yml "$@"

@@ -25,7 +25,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Check the release script
-        run: bash -n deploy/auto-release
+        run: |
+          for f in deploy/auto-release deploy/fetch-image deploy/switch-web deploy/rotate-images deploy/clinic-maintenance; do bash -n "$f"; done
+          python3 deploy/test-monitor.py
       - name: Build and test Docker images
         run: deploy/ci
       - name: Test PostgreSQL migrations, readiness and recovery
@@ -39,3 +41,38 @@ jobs:
           name: clinic-linux-amd64-${{ github.sha }}
           path: ${{ runner.temp }}/clinic.tar.gz
           retention-days: 14
+      - name: Export the tested production image
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: docker save "clinic-flow:$(git rev-parse --short=12 HEAD)" | gzip -1 > "$RUNNER_TEMP/clinic-${GITHUB_SHA}.tar.gz"
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        with:
+          name: production
+          path: ${{ runner.temp }}/clinic-${{ github.sha }}.tar.gz
+          compression-level: 0
+          retention-days: 2
+
+  publish:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [browser, verify]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    concurrency: clinic-image-publish
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: production
+      - name: Publish the tested image to a rolling prerelease
+        id: image
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          file="clinic-${GITHUB_SHA}.tar.gz"
+          echo "digest=$(sha256sum "$file" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          gh release view clinic-images >/dev/null || gh release create clinic-images --prerelease --latest=false --target "$GITHUB_SHA" --title "Clinic Flow · CI images" --notes "Production images by commit. The tag is only a container for the assets."
+          gh release upload clinic-images "$file" --clobber
+      - name: Image SHA256 ${{ steps.image.outputs.digest }}
+        run: echo "Ready for server verification"

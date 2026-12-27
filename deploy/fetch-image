@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# The digest comes from the green workflow run, independently of the release asset.
+set -euo pipefail
+sha=$1
+run=$2
+[[ $sha =~ ^[0-9a-f]{40}$ && $run =~ ^[0-9]+$ ]]
+repo=RriperR/Clinic_flow_bot
+digest=$(curl -fsS --max-time 25 "https://api.github.com/repos/$repo/actions/runs/$run/jobs" |
+  python3 -c '
+import json,re,sys
+jobs=json.load(sys.stdin)["jobs"]
+values=[step["name"].split()[-1] for job in jobs
+        if job["name"]=="publish" and job["conclusion"]=="success" and job["head_sha"]==sys.argv[1]
+        for step in job["steps"] if step["conclusion"]=="success"
+        and re.fullmatch("Image SHA256 [a-f0-9]{64}",step["name"])]
+(value,)=values
+print(value)' "$sha")
+[[ $digest =~ ^[a-f0-9]{64}$ ]]
+file=$(mktemp /opt/clinic/ops/image.XXXXXXXX)
+trap 'rm -f -- "$file"' EXIT
+curl -fsSL --proto '=https' --retry 2 --max-time 420 --max-filesize 1073741824 \
+  "https://github.com/$repo/releases/download/clinic-images/clinic-$sha.tar.gz" -o "$file"
+echo "$digest  $file" | sha256sum --check
+docker load -i "$file"
+docker image inspect "clinic-flow:${sha:0:12}" >/dev/null
