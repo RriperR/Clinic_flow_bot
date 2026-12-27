@@ -1,3 +1,4 @@
+import { EditorBar } from '../components/EditorBar'
 import { Preview } from './Preview'
 import { readDraft, storeDraft, clearDraft } from './draft'
 import { useDialog } from '../components/Dialog'
@@ -67,6 +68,7 @@ export function QuizEditor({
         if (complete && !busy) submit({ questions, title })
       }}
     >
+      <EditorBar disabled={!complete} busy={busy} preview={() => show(true)} saveLabel="Сохранить тест" />
       {saved === true && (
         <div>
           <small role="status">Черновик сохранён в этой вкладке</small>
@@ -167,15 +169,9 @@ export function QuizEditor({
           + Вопрос
         </button>
       )}
-      <button type="button" className="choice" disabled={!complete || busy} onClick={() => show(true)}>
-        Предпросмотр
-      </button>
       {!complete && (
         <small>Заполните название, вопросы и разные варианты ответов. Отметьте верные варианты.</small>
       )}
-      <button className="primary" disabled={busy || !complete}>
-        Сохранить тест
-      </button>
     </form>
   )
 }

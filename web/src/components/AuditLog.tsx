@@ -19,6 +19,8 @@ const actions: Record<string, string> = {
   'shift.cancel': 'Отмена записи',
   'shift.create': 'Создание смены',
   'shift.delete': 'Удаление смены',
+  'section.rename': 'Переименование раздела',
+  'quiz.edit': 'Редактирование теста',
   'section.create': 'Создание раздела',
   'article.create': 'Создание статьи',
   'article.update': 'Изменение статьи',

@@ -1,9 +1,9 @@
+import { EditorBar } from '../components/EditorBar'
 import { useState } from 'react'
 import type { Article } from '../api'
 export function Reading({ article }: { article: Article }) {
   return (
     <>
-      <h2>{article.title}</h2>
       {article.items.map((item, index) => (
         <article key={item.id ?? 'block-' + index}>
           <strong>
@@ -55,12 +55,14 @@ export function ArticleEditor({
   setArticle,
   dirty,
   save,
+  error,
   busy,
 }: {
   article: Article
   setArticle: (value: Article) => void
   dirty: () => void
   save: () => void
+  error: string
   busy: boolean
 }) {
   const [preview, show] = useState(false)
@@ -70,6 +72,7 @@ export function ArticleEditor({
         <button className="link" onClick={() => show(false)}>
           К редактированию
         </button>
+        <h2>{article.title}</h2>
         <Reading article={article} />
       </>
     )
@@ -83,6 +86,7 @@ export function ArticleEditor({
         save()
       }}
     >
+      <EditorBar disabled={!article.title.trim()} busy={busy} preview={() => show(true)} error={error} />
       <label>
         Название статьи
         <input
@@ -141,12 +145,6 @@ export function ArticleEditor({
         }}
       >
         + Блок текста
-      </button>
-      <button type="button" className="choice" onClick={() => show(true)}>
-        Предпросмотр статьи
-      </button>
-      <button className="primary" disabled={busy || !article.title.trim()}>
-        Сохранить
       </button>
     </form>
   )

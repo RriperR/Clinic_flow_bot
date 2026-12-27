@@ -160,6 +160,7 @@ export function Admin() {
               </div>
             ))}
           </details>
+          <AuditLog />
           <h2>Кабинеты и инструменты</h2>
           {data.branches.length > 1 && (
             <select
@@ -212,7 +213,7 @@ export function Admin() {
                   ))}
               </details>
             ))}
-          <AuditLog />
+
           <small>Удалять можно только архивные записи без истории перемещений.</small>
         </>
       )}

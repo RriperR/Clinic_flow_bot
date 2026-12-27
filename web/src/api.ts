@@ -130,9 +130,7 @@ export type Article = {
 }
 
 export const knowledge = {
-  sections: () => request<Section[]>('knowledge'),
   createSection: (title: string) => request('knowledge/sections', { title }),
-  read: (id: number) => request<Article>(`knowledge/articles/${id}`),
   save: (article: Article) => request<{ id: number }>('knowledge/articles', article),
   async upload(id: number, file: File) {
     const response = await fetch(

@@ -1,3 +1,4 @@
+import { Search } from 'lucide-react'
 import { useState } from 'react'
 import { request } from '../api'
 import { State, useOpen } from '../components/Navigation'
@@ -28,6 +29,7 @@ export function ArticleSearch({ query, change }: { query: string; change: (v: st
           void search()
         }}
       >
+        <Search size={19} />
         <input
           type="search"
           className="phone"

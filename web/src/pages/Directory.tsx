@@ -1,3 +1,4 @@
+import { EditorBar } from '../components/EditorBar'
 import { Link, useParams, useNavigate, Navigate } from 'react-router-dom'
 import { Back, State, useOpen } from '../components/Navigation'
 import { useDialog, useDraft } from '../components/Dialog'
@@ -268,6 +269,7 @@ export function Directory({ admin }: { admin: boolean }) {
               }}
             >
               <h2>{person.id ? 'Изменить данные' : 'Новый сотрудник'}</h2>
+              <EditorBar busy={busy} disabled={!original && !person.roles.length} />
               <label>
                 Фамилия, имя, отчество
                 <input
@@ -399,9 +401,6 @@ export function Directory({ admin }: { admin: boolean }) {
                   )
                 })}
               {!original && !person.roles.length && <small>Выберите хотя бы одну должность.</small>}
-              <button className="primary" disabled={busy || (!original && !person.roles.length)}>
-                Сохранить
-              </button>
             </form>
           )}
           {access && original?.active && (

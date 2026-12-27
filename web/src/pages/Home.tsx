@@ -106,7 +106,7 @@ export function Home({ data }: { data: Profile }) {
             <Action to="/directory" icon={UsersRound} label="Сотрудники" />
             <Action to="/assign-test" icon={ClipboardList} label="Назначить тест" />
             <Action to="/results" icon={ChartColumn} label="Результаты тестирования" />
-            <Action to="/knowledge/manage" icon={BookOpen} label="Управление базой знаний" />
+            <Action to="/knowledge" icon={BookOpen} label="База знаний" />
           </div>
         </>
       )}
