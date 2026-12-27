@@ -33,7 +33,20 @@ VALUES (1,1,'telegram','1000001','79000000011');
 INSERT INTO web_sessions VALUES ('existing',1,9999999999);
 INSERT INTO login_codes (worker_id,challenge,digest,issued,attempts) VALUES (1,'old','test',1,5);
 SQL
+migrate 'alembic upgrade 0020_photo_cleanup'
+sql <<'SQL'
+UPDATE shifts SET manual=false,speciality='',cabinet='1' WHERE id=1;
+UPDATE shifts SET from_schedule=true,scheduled_assistant_name='N/A' WHERE id=2;
+SQL
 migrate 'alembic upgrade head && alembic upgrade head'
+sql <<'SQL'
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT FROM shifts WHERE id=1 AND from_schedule AND assistant_required IS NULL)
+    OR NOT EXISTS (SELECT FROM shifts WHERE id=2 AND assistant_required IS FALSE)
+    OR EXISTS (SELECT FROM workers WHERE staff_version<>1)
+    THEN RAISE EXCEPTION 'invalid schedule or employee defaults'; END IF;
+END $$;
+SQL
 sql <<'SQL'
 DO $$ BEGIN
   UPDATE workers SET full_name='Новое имя' WHERE id=1;

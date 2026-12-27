@@ -41,6 +41,7 @@ class AdminUser(Base):
 
 class Worker(Base):
     __tablename__ = "workers"
+    staff_version: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
     id: Mapped[int] = mapped_column(BigInteger().with_variant(Integer, "sqlite"), primary_key=True, autoincrement=True)
     full_name: Mapped[str | None] = mapped_column(Text)
     avatar_key: Mapped[str | None] = mapped_column(String(32))
@@ -172,6 +173,7 @@ class Shift(Base):
     speciality: Mapped[str | None] = mapped_column(Text)
     cabinet: Mapped[str | None] = mapped_column(Text)
     assistant_name: Mapped[str | None] = mapped_column(Text)
+    assistant_required: Mapped[bool | None] = mapped_column(Boolean)
     from_schedule: Mapped[bool] = mapped_column(Boolean, default=False)
     manual: Mapped[bool | None] = mapped_column(Boolean, default=False)
 
