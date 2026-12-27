@@ -55,7 +55,7 @@ export function ActiveShift({ refresh }: { refresh: () => Promise<unknown> }) {
       }
       if (result === 'changed') setMessage('Изменения сохранены')
       else if (result === 'refresh') setMessage('Расписание обновлено')
-      else if (!same || manage)
+      else if (!same || manage || !data?.assistant)
         setMessage('Не удалось подтвердить изменение. Проверьте обновлённое расписание.')
       else
         setMessage(

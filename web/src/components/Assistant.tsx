@@ -18,7 +18,7 @@ function fallback(turn: Turn) {
     : 'ИИ не настроен. Работает поиск по тексту.'
 }
 
-export function Assistant({ open }: { open: (id: number) => void }) {
+export function Assistant({ edit, open }: { edit: boolean; open: (id: number) => void }) {
   const { confirm } = useDialog()
   const [turns, setTurns] = useState<Turn[]>([])
   const [text, setText] = useState('')
@@ -50,24 +50,31 @@ export function Assistant({ open }: { open: (id: number) => void }) {
   useEffect(load, [])
   return (
     <section className="assistant">
-      <h2>Чат с ИИ-помощником</h2>
-      <p>ИИ отвечает по статьям клиники и может ошибаться. Проверяйте источники.</p>
-      {!!turns.length && (
-        <button
-          className="link"
-          disabled={busy}
-          onClick={async () => {
-            if (await confirm('Удалить историю своего чата?'))
-              void run(async () => {
-                await request('assistant/clear', {})
-                setTurns([])
-                setText('')
-              })
-          }}
-        >
-          Очистить чат
-        </button>
-      )}
+      <div className="chat-tools">
+        <details>
+          <summary>
+            О чате <ChevronDown />
+          </summary>
+          <p>ИИ отвечает по статьям клиники и может ошибаться. Проверяйте источники.</p>
+          {!!turns.length && (
+            <button
+              className="link"
+              disabled={busy}
+              onClick={async () => {
+                if (await confirm('Удалить историю своего чата?'))
+                  void run(async () => {
+                    await request('assistant/clear', {})
+                    setTurns([])
+                    setText('')
+                  })
+              }}
+            >
+              Очистить чат
+            </button>
+          )}
+        </details>
+        {edit && <KnowledgeGaps />}
+      </div>
       <div className="dialogue" ref={transcript} role="log" aria-label="Диалог с ИИ-помощником">
         {turns.map((turn, i) => (
           <div key={i}>
@@ -138,7 +145,7 @@ export function Assistant({ open }: { open: (id: number) => void }) {
 
 type Gap = { id: number; question: string; count: number }
 
-export function KnowledgeGaps() {
+function KnowledgeGaps() {
   const { confirm } = useDialog()
   const [rows, setRows] = useState<Gap[]>([])
   const [busy, setBusy] = useState(false)

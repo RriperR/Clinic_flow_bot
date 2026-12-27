@@ -2,7 +2,7 @@ import { Navigate, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { useState } from 'react'
 import { Back, State, useOpen } from '../components/Navigation'
 import { useDraft } from '../components/Dialog'
-import { Assistant, KnowledgeGaps } from '../components/Assistant'
+import { Assistant } from '../components/Assistant'
 import { KnowledgeTabs } from '../knowledge/KnowledgeTabs'
 import { ArticleArchive, Catalog } from '../knowledge/Catalog'
 import { Reading, ArticleEditor } from '../knowledge/Article'
@@ -107,11 +107,10 @@ export function Knowledge({ edit }: { edit: boolean }) {
         </div>
       )}
       {(chat || (reading && parent === '/knowledge/chat')) && (
-        <div hidden={!chat}>
+        <div className="chat-pane" hidden={!chat}>
           <h1>База знаний</h1>
           <KnowledgeTabs />
-          {edit && <KnowledgeGaps />}
-          <Assistant open={id => void open('/knowledge/' + id)} />
+          <Assistant edit={edit} open={id => void open('/knowledge/' + id)} />
         </div>
       )}
       {screen()}

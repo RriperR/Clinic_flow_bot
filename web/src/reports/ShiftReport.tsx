@@ -1,5 +1,5 @@
 import { shiftLabel } from '../shifts'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useQuery } from '../hooks/useQuery'
 import { displayDate } from '../dates'
 import {
@@ -36,16 +36,69 @@ export function EmployeeShifts({ roles, worker }: { roles: Position[]; worker?: 
   )
 }
 
+function Dates({
+  start,
+  end,
+  today,
+  setRange,
+}: Range & { today?: string; setRange: (value: Range) => void }) {
+  return (
+    <details key={start + end}>
+      <summary>Выбрать даты ▾</summary>
+      <form
+        onSubmit={event => {
+          event.preventDefault()
+          const form = new FormData(event.currentTarget)
+          setRange({ start: String(form.get('start')), end: String(form.get('end')) })
+        }}
+      >
+        <label>
+          С
+          <input
+            type="date"
+            name="start"
+            required
+            max={today}
+            defaultValue={start}
+            onChange={event => {
+              const to = event.currentTarget.form?.elements.namedItem('end') as HTMLInputElement
+              to.min = event.target.value
+            }}
+          />
+        </label>
+        <label>
+          По
+          <input type="date" name="end" required min={start} max={today} defaultValue={end} />
+        </label>
+        <button className="primary">Показать</button>
+      </form>
+    </details>
+  )
+}
 function ShiftReport({ worker, doctor }: { worker?: number; doctor: boolean }) {
+  const detail = useRef<HTMLHeadingElement>(null)
   const [range, setRange] = useState<Range>()
   const [metric, setMetric] = useState<Metric>('shifts')
   const [period, setPeriod] = useState<Period>('week')
   const { data, failed, reload } = useQuery<Details>(reportPath(worker, range, doctor))
   if (!data)
     return failed ? (
-      <button className="link" onClick={reload}>
-        Ошибка загрузки · Повторить
-      </button>
+      <section className="summary shift-report">
+        {range && (
+          <>
+            <p>
+              {displayDate(range.start)} — {displayDate(range.end)}
+            </p>
+            <Dates {...range} setRange={setRange} />
+            <button className="link" onClick={() => setRange(undefined)}>
+              Сбросить даты
+            </button>
+          </>
+        )}
+        <button className="link" onClick={reload}>
+          Ошибка загрузки · Повторить
+        </button>
+      </section>
     ) : (
       <p role="status">Загружаю отчёт…</p>
     )
@@ -96,44 +149,18 @@ function ShiftReport({ worker, doctor }: { worker?: number; doctor: boolean }) {
           ))}
         </tbody>
       </table>
-      <small>Нажмите на число, чтобы увидеть смены.</small>
+      <button className="link report-jump" onClick={() => detail.current?.scrollIntoView({ block: 'start' })}>
+        К деталям · {visibleMetrics.find(([key]) => key === metric)?.[1]} ·{' '}
+        {range ? 'Период' : periods[selected.period]} · {rows.length} ↓
+      </button>
       <div className="report-actions">
         <button aria-label="Обновить отчёт" onClick={reload}>
           ↻
         </button>
         {range && <button onClick={() => setRange(undefined)}>Сбросить даты</button>}
       </div>
-      <details key={period}>
-        <summary>Выбрать даты ▾</summary>
-        <form
-          onSubmit={event => {
-            event.preventDefault()
-            const form = new FormData(event.currentTarget)
-            setRange({ start: String(form.get('start')), end: String(form.get('end')) })
-          }}
-        >
-          <label>
-            С
-            <input
-              type="date"
-              name="start"
-              required
-              max={data.today}
-              defaultValue={start}
-              onChange={event => {
-                const to = event.currentTarget.form?.elements.namedItem('end') as HTMLInputElement
-                to.min = event.target.value
-              }}
-            />
-          </label>
-          <label>
-            По
-            <input type="date" name="end" required min={start} max={data.today} defaultValue={end} />
-          </label>
-          <button className="primary">Показать</button>
-        </form>
-      </details>
-      <h3>{visibleMetrics.find(([key]) => key === metric)?.[1]}</h3>
+      <Dates start={start} end={end} today={data.today} setRange={setRange} />{' '}
+      <h3 ref={detail}>{visibleMetrics.find(([key]) => key === metric)?.[1]}</h3>
       <p>
         {displayDate(start)}
         {end !== start && ' — ' + displayDate(end)}

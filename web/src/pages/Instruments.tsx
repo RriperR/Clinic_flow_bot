@@ -3,13 +3,42 @@ import { useDraft } from '../components/Dialog'
 import { Back, State, useOpen } from '../components/Navigation'
 import { compress } from '../image'
 import { useQuery } from '../hooks/useQuery'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { ChevronDown } from 'lucide-react'
 import { ApiError, request } from '../api'
 
 type Route = { id: number; name: string; room: string; destination: string | null }
 type Item = Route & { source: number; target: number | null; destinations: { id: number; name: string }[] }
 type Inventory = { items: Item[]; history: (Route & { photos: boolean; date: string })[] }
+
+function Photo({ name, label, busy }: { name: string; label: string; busy: boolean }) {
+  const [url, setUrl] = useState('')
+  useEffect(
+    () => () => {
+      if (url) URL.revokeObjectURL(url)
+    },
+    [url],
+  )
+  return (
+    <label className="move-photo">
+      <strong>{label}</strong>
+      {url && <img src={url} alt={'Снимок · ' + label} />}
+      <span>{url ? 'Заменить' : 'Добавить фото'}</span>
+      <input
+        aria-label={label}
+        name={name}
+        disabled={busy}
+        type="file"
+        accept="image/*"
+        required
+        onChange={event => {
+          const file = event.target.files?.[0]
+          setUrl(file ? URL.createObjectURL(file) : '')
+        }}
+      />
+    </label>
+  )
+}
 
 function Move({ item, done }: { item: Item; done: (sent: boolean) => void }) {
   const draft = useDraft()
@@ -71,14 +100,10 @@ function Move({ item, done }: { item: Item; done: (sent: boolean) => void }) {
         </label>
       )}
       <small>Снимайте только инструмент, без людей и документов.</small>
-      <label>
-        До перемещения
-        <input name="before" disabled={busy} type="file" accept="image/*" required />
-      </label>
-      <label>
-        После перемещения
-        <input name="after" disabled={busy} type="file" accept="image/*" required />
-      </label>
+      <div className="move-photos">
+        <Photo name="before" label="До перемещения" busy={busy} />
+        <Photo name="after" label="После перемещения" busy={busy} />
+      </div>
       {error && <p role="alert">{error}</p>}
       <button className="primary" disabled={busy}>
         {busy ? 'Сохраняю…' : 'Подтвердить перемещение'}

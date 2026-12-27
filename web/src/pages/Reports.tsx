@@ -48,8 +48,12 @@ export function Reports({ profile }: { profile: Profile }) {
           </Link>
         )}
       </div>
-      <h2>Мои смены</h2>
-      <EmployeeShifts roles={profile.roles} />
+      {(!profile.can_manage_roles || profile.roles.length > 0) && (
+        <>
+          <h2>Мои смены</h2>
+          <EmployeeShifts roles={profile.roles} />
+        </>
+      )}
     </div>
   )
 }

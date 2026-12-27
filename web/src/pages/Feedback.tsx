@@ -46,11 +46,7 @@ function Review({ survey, done, changed }: { survey: Survey; done: () => void; c
       <p>
         {displayDate(survey.day)} · {survey.title}
       </p>
-      <small>
-        Только администраторы сразу увидят ваше имя и все ответы. Сотрудник и старшая медсестра увидят сводку
-        без подписей. Её обновляют 8-го числа. Ответы на каждый вопрос копятся, пока не ответят три разных
-        коллеги. Не указывайте имена, даты или детали конкретной смены.
-      </small>
+
       {survey.questions.every(q => !q.rating) && <p>Дайте хотя бы один ответ.</p>}
       {survey.questions.map((q, i) => {
         const update = (v: string) => {
@@ -63,13 +59,19 @@ function Review({ survey, done, changed }: { survey: Survey; done: () => void; c
               {i + 1}. {q.text}
             </legend>
             {q.rating ? (
-              <div className="rating">
-                {['1', '2', '3', '4', '5'].map(n => (
-                  <button type="button" key={n} aria-pressed={answers[i] === n} onClick={() => update(n)}>
-                    {n}
-                  </button>
-                ))}
-              </div>
+              <>
+                <div className="rating">
+                  {['1', '2', '3', '4', '5'].map(n => (
+                    <button type="button" key={n} aria-pressed={answers[i] === n} onClick={() => update(n)}>
+                      {n}
+                    </button>
+                  ))}
+                </div>
+                <div className="scale">
+                  <small>Низкая оценка</small>
+                  <small>Высокая оценка</small>
+                </div>
+              </>
             ) : (
               <textarea
                 aria-label={q.text}
@@ -109,6 +111,20 @@ export function Feedback({ manager }: { manager: boolean }) {
       <Back to="/home">Главная</Back>
       <h1>Оценить коллегу</h1>
       {manager && <ReviewLaunch refresh={load} />}
+      {!failed && !!rows?.length && (
+        <>
+          <p>
+            Администраторы видят автора и все ответы. Коллеге и старшей медсестре доступна сводка без имён.
+          </p>
+          <details>
+            <summary>Когда появятся оценки?</summary>
+            <p>
+              Сводка обновляется 8-го числа. По каждому вопросу нужны ответы минимум трёх разных коллег. Не
+              указывайте имена, даты или детали конкретной смены.
+            </p>
+          </details>
+        </>
+      )}
       {sent && <p role="status">Спасибо! Оценка сохранена.</p>}
       {failed ? (
         <State retry={load}>Не удалось загрузить анкеты</State>

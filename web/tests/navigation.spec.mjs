@@ -140,7 +140,7 @@ for (const admin of [false, true]) {
         employee.roles = route.request().postDataJSON().roles
         return route.fulfill({ json: employee.roles })
       })
-      await page.getByText('Управление доступом').click()
+      await page.getByText('Роли и права доступа').click()
       await promote.click()
       await page.getByRole('dialog').getByText('Назначить', { exact: true }).click()
       await expect(page.getByText('Врач · Старшая медсестра')).toBeVisible()
@@ -721,4 +721,63 @@ test('knowledge preserves full text results, scroll and question while reading s
   await expect(page.getByLabel('Ваш вопрос')).toHaveValue('Черновик')
   await page.getByRole('link', { name: 'Тесты' }).click()
   await expect(page).toHaveURL(/tests$/)
+})
+
+test('employee access links to the correct administrator even for namesakes', async ({ page }) => {
+  await session(page, true, true)
+  const people = [
+    { id: 1, name: 'Тёзка', admin: false },
+    { id: 2, name: 'Тёзка', admin: true },
+  ]
+  await page.route('**/api/staff/directory?include_archived=true', r =>
+    r.fulfill({ json: people.map(p => ({ ...p, active: true, roles: ['assistant'], jobs: [] })) }),
+  )
+  await page.route('**/api/admin', r => r.fulfill({ json: { people, branches: [], rooms: [], items: [] } }))
+  await page.goto('/#/directory/2/access')
+  await page.getByText('Права администратора →').click()
+  await expect(page.getByText('Администратор · №2')).toBeVisible()
+  await expect(page.getByText(/Без прав администратора/)).toHaveCount(0)
+  await page.getByText('К правам сотрудника').click()
+  await expect(page).toHaveURL(/directory\/2\/access$/)
+})
+test('failed custom shift range can be reset on the same screen', async ({ page }) => {
+  await session(page, false, false)
+  await page.route('**/api/staff/report?start=*', r => r.fulfill({ status: 503 }))
+  await page.goto('/#/reports')
+  await page.getByText(/Выбрать даты/).click()
+  await page.locator('input[name=start]').fill('2026-11-02')
+  await page.getByText('Показать', { exact: true }).click()
+  await expect(page.getByText(/Ошибка загрузки/)).toBeVisible()
+  await page.getByText('Сбросить даты').click()
+  await expect(page.getByRole('table')).toBeVisible()
+})
+test('install hint opens instructions and stays dismissed', async ({ page }) => {
+  await session(page, false, false)
+  await page.getByText('Установить на телефон').click()
+  await expect(page.getByText(/В Safari нажмите/)).toBeVisible()
+  await page.getByRole('navigation').getByText('Главная').click()
+  await expect(page.getByText('Установить на телефон')).toHaveCount(0)
+})
+
+test('instrument previews can be replaced independently', async ({ page }) => {
+  await session(page, false, false)
+  await page.route('**/api/instruments', r =>
+    r.fulfill({
+      json: {
+        items: [
+          { id: 1, name: 'Набор', room: 'Кабинет', destinations: [{ id: 3, name: 'Стерилизационная' }] },
+        ],
+        history: [],
+      },
+    }),
+  )
+  await page.goto('/#/instruments/1')
+  await page.getByLabel('До перемещения').setInputFiles('public/icon-180.png')
+  await page.getByLabel('После перемещения').setInputFiles('public/icon-192.png')
+  const img = page.getByAltText('Снимок · После перемещения')
+  await expect(img).toBeVisible()
+  const after = await img.getAttribute('src')
+  await page.getByLabel('До перемещения').setInputFiles('public/icon-512.png')
+  await expect(img).toHaveAttribute('src', after)
+  await expect(page.getByAltText('Снимок · До перемещения')).toHaveJSProperty('naturalWidth', 512)
 })

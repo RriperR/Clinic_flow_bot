@@ -73,7 +73,9 @@ export function usePagePosition() {
   const { key } = useLocation()
   const positions = useRef(new Map<string, number>())
   useLayoutEffect(() => {
-    const title = document.querySelector('main h1')?.textContent?.trim()
+    const title = Array.from(document.querySelectorAll('main h1'))
+      .find(h => !h.closest('[hidden]'))
+      ?.textContent?.trim()
     document.title = title && !document.querySelector('.dashboard') ? title + ' · Clinic Flow' : 'Clinic Flow'
     history.scrollRestoration = 'manual'
     const remember = () => positions.current.set(key, window.scrollY)

@@ -202,7 +202,7 @@ export function Directory({ admin }: { admin: boolean }) {
                 )}
                 {original.active && canEdit && (
                   <Link className="link" to={'/directory/' + original.id + '/access'}>
-                    Управление доступом
+                    {admin ? 'Роли и права доступа' : 'Управление доступом'}
                   </Link>
                 )}
               </section>
@@ -299,6 +299,12 @@ export function Directory({ admin }: { admin: boolean }) {
                   onChange={e => setPerson({ ...person, speciality: e.target.value })}
                 />
               </label>
+              {original && admin && (
+                <small>
+                  Права старшей медсестры и администратора меняются в карточке сотрудника → «Роли и права
+                  доступа».
+                </small>
+              )}
               <fieldset>
                 <legend>Должности</legend>
                 {(Object.keys(positions) as Position[])
@@ -405,9 +411,19 @@ export function Directory({ admin }: { admin: boolean }) {
           )}
           {access && original?.active && (
             <>
-              <h2>Управление доступом</h2>
+              <h2>{admin ? 'Роли и права доступа' : 'Управление доступом'}</h2>
               <section className="summary access-panel">
                 <strong>{original.name}</strong>
+                <p>{original.roles.map(r => positions[r]).join(' · ') || 'Нет должности'}</p>
+                {admin && (
+                  <Link
+                    className="choice"
+                    to="/admin"
+                    state={{ parent: '/directory/' + original.id + '/access', worker: original.id }}
+                  >
+                    Права администратора →
+                  </Link>
+                )}
                 {original.active && admin && (
                   <button className="link" disabled={busy} onClick={changeSeniority}>
                     {senior ? 'Снять права старшей медсестры' : 'Назначить старшей медсестрой'}
