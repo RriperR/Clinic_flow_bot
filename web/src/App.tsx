@@ -78,7 +78,7 @@ export function App() {
         <Quizzes manager={profile.can_view_team} assign={tab === 'assign-test'} />
       )}
       {tab === 'knowledge' && <Knowledge edit={profile.can_view_team} />}
-      {tab === 'reports' && <Reports profile={profile} refresh={refresh} />}
+      {tab === 'reports' && <Reports profile={profile} />}
       {tab === 'profile' && (
         <ProfilePage
           refresh={refresh}

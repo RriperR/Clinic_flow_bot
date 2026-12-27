@@ -23,13 +23,15 @@ export type Details = {
     actual: string | null
     planned: string | null
     metrics: Metric[]
+    team?: { name: string | null; room: string | null }[]
     manual: boolean
   }[]
 }
 
-export function reportPath(worker?: number, range?: Range) {
+export function reportPath(worker?: number, range?: Range, doctor = false) {
   const params = new URLSearchParams(range)
   if (worker !== undefined) params.set('worker_id', String(worker))
+  if (doctor) params.set('doctor', 'true')
   return 'staff/report?' + params
 }
 

@@ -48,8 +48,8 @@ export function ReviewJournal() {
         if (e.target === e.currentTarget && e.currentTarget.open && !busy) void load()
       }}
     >
-      <summary>Все оценки с авторами ▾</summary>
-      <p>Только для администраторов. Ответы видны сразу после отправки.</p>
+      <summary>Кто кого оценил ▾</summary>
+      <p>Только администраторы видят авторов и полные ответы сразу после отправки.</p>
       <form
         className="editor"
         onSubmit={e => {

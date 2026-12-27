@@ -1,3 +1,6 @@
+import { ChevronRight } from 'lucide-react'
+import { EmployeeShifts } from '../reports/ShiftReport'
+import { ReviewSummary } from '../reports/ReviewSummary'
 import { Avatar } from '../components/Avatar'
 import { useEffect, useState } from 'react'
 import { request, api, ApiError, positions, type StaffRecord, type Position } from '../api'
@@ -26,7 +29,16 @@ export function Directory({ admin }: { admin: boolean }) {
   const [rows, setRows] = useState<StaffRecord[]>()
   const [person, setPerson] = useState<StaffRecord>()
   const [query, setQuery] = useState('')
-  const [onlyMissing, setOnlyMissing] = useState(false)
+  const [filter, setFilter] = useState<'active' | 'missing' | 'head_nurse'>('active')
+  const [editing, setEditing] = useState(false)
+  const scroll = (top = 0) => window.scrollTo(0, top)
+  const [offset, setOffset] = useState(0)
+  function close() {
+    setPerson(undefined)
+    setEditing(false)
+    setMessage('')
+    requestAnimationFrame(() => scroll(offset))
+  }
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
 
@@ -37,16 +49,20 @@ export function Directory({ admin }: { admin: boolean }) {
       if (change) {
         await change()
         setPerson(undefined)
+        setEditing(false)
         setRows(undefined)
       }
       setRows(await api.directory())
-      if (change) setMessage('Изменения сохранены')
+      if (change) {
+        setMessage('Изменения сохранены')
+        scroll()
+      }
     } catch (e) {
       setMessage(
         e instanceof ApiError && e.status === 403
           ? 'Изменение этой записи запрещено'
           : e instanceof ApiError && e.status === 409
-            ? 'Проверьте уникальность номера и имён графика, затем обновите список'
+            ? 'Данные изменились или номер либо имя в графике заняты. Обновите список.'
             : e instanceof ApiError && e.status === 422
               ? 'Проверьте имя, телефон и повторы специализаций'
               : 'Не удалось выполнить запрос. Обновите список.',
@@ -61,20 +77,45 @@ export function Directory({ admin }: { admin: boolean }) {
   }, [])
 
   const missing = rows?.filter(missingPhone) ?? []
-  const visible = (onlyMissing ? missing : (rows ?? [])).filter(row => matchesEmployee(row, query))
+  const active = rows?.filter(row => row.active) ?? []
+  const groups = {
+    active,
+    missing,
+    head_nurse: active.filter(row => row.roles.includes('head_nurse')),
+  }
+  const visible = groups[filter]
+    .filter(row => matchesEmployee(row, query))
+    .sort((a, b) => (a.name ?? '').localeCompare(b.name ?? '', 'ru'))
+
   const original = rows?.find(row => row.id === person?.id)
 
+  const senior = !!original?.roles.includes('head_nurse')
+  const canEdit = original && !original.self && (admin || !senior)
+  function changeSeniority() {
+    if (!original?.id || !admin) return
+    const action = senior
+      ? 'Снять права старшей медсестры и оставить права ассистента'
+      : 'Назначить старшей медсестрой и открыть доступ к данным сотрудников'
+    if (!confirm(action + ' — ' + original.name + '?')) return
+    const roles: Position[] = original.roles.filter(r => r === 'doctor')
+    roles.push(senior ? 'assistant' : 'head_nurse')
+    const id = original.id
+    setFilter('active')
+    void load(() => api.assign(id, roles, original.roles))
+  }
   return (
     <div className="reports">
       <h1>Сотрудники</h1>
-      {admin && issues.length > 0 && (
-        <section className="summary" role="alert">
+      {(busy || message) && <p role="status">{busy ? 'Загрузка…' : message}</p>}
+      {!person && admin && issues.length > 0 && (
+        <details className="summary">
+          <summary>Пропущенные смены · {issues.length} ▾</summary>
           <strong>Проверьте импорт расписания</strong>
           <p>Некоторые смены пропущены. Проверьте имена и дождитесь повторного импорта.</p>
           {issues.map((s, i) => (
             <p key={i}>{s}</p>
           ))}
-        </section>
+        </details>
       )}
       {person ? (
         <>
@@ -82,13 +123,50 @@ export function Directory({ admin }: { admin: boolean }) {
             className="link"
             disabled={busy}
             onClick={() => {
-              setPerson(undefined)
-              setMessage('')
+              if (editing && original) {
+                setEditing(false)
+                setPerson(original)
+                setMessage('')
+                scroll()
+              } else close()
             }}
           >
-            ← Назад
+            {editing && original ? '← К карточке' : '← К списку сотрудников'}
           </button>
-          {person.active && (
+          {original && !editing && (
+            <>
+              <section className="summary staff-card">
+                <Avatar photo={original.avatar} name={original.name || '?'} />
+                <div>
+                  <strong>{original.name}</strong>
+                  <small>{original.roles.map(r => positions[r]).join(' · ') || original.speciality}</small>
+                  {original.phone && (
+                    <a className="link" href={'tel:' + original.phone}>
+                      {original.phone}
+                    </a>
+                  )}
+                </div>
+                {original.active && canEdit && (
+                  <button className="choice" disabled={busy} onClick={() => setEditing(true)}>
+                    Изменить данные и должности
+                  </button>
+                )}
+                {original.active && admin && (
+                  <button className="link" disabled={busy} onClick={changeSeniority}>
+                    {senior ? 'Снять права старшей медсестры' : 'Назначить старшей медсестрой'}
+                  </button>
+                )}
+              </section>
+              {original.active && original.id !== null && (
+                <>
+                  <ReviewSummary worker={original.id} />
+                  <h2>Статистика смен</h2>
+                  <EmployeeShifts worker={original.id} roles={original.roles} />
+                </>
+              )}
+            </>
+          )}
+          {person.active && editing && (
             <form
               className="editor"
               onSubmit={event => {
@@ -109,7 +187,7 @@ export function Directory({ admin }: { admin: boolean }) {
                 )
               }}
             >
-              <h2>{person.id ? 'Карточка сотрудника' : 'Новый сотрудник'}</h2>
+              <h2>{person.id ? 'Изменить данные' : 'Новый сотрудник'}</h2>
               <label>
                 Фамилия, имя, отчество
                 <input
@@ -142,7 +220,7 @@ export function Directory({ admin }: { admin: boolean }) {
               <fieldset>
                 <legend>Должности</legend>
                 {(Object.keys(positions) as Position[])
-                  .filter(key => admin || key !== 'head_nurse')
+                  .filter(key => (admin && !original) || key !== 'head_nurse')
                   .map(role => (
                     <label key={role}>
                       <input
@@ -246,7 +324,7 @@ export function Directory({ admin }: { admin: boolean }) {
               </button>
             </form>
           )}
-          {original?.active && (
+          {editing && original?.active && (
             <button
               className="logout"
               disabled={busy}
@@ -264,7 +342,7 @@ export function Directory({ admin }: { admin: boolean }) {
               Сбросить доступ при потере телефона
             </button>
           )}
-          {original && (
+          {canEdit && (editing || !original.active) && (
             <button
               className="logout"
               disabled={busy}
@@ -290,6 +368,7 @@ export function Directory({ admin }: { admin: boolean }) {
             className="primary"
             disabled={busy}
             onClick={() => {
+              setEditing(true)
               setPerson(blank)
               setMessage('')
             }}
@@ -309,55 +388,44 @@ export function Directory({ admin }: { admin: boolean }) {
                 value={query}
                 onChange={e => setQuery(e.target.value)}
               />
-              <label className="missing-phone">
-                <input
-                  type="checkbox"
-                  checked={onlyMissing}
-                  onChange={e => setOnlyMissing(e.target.checked)}
-                />
-                Без телефона ({missing.length}) · только активные
-              </label>
+              <div className="staff-tabs">
+                {(
+                  [
+                    ['active', 'Работают'],
+                    ['head_nurse', 'Старшие медсёстры'],
+                    ['missing', 'Без телефона'],
+                  ] as const
+                ).map(([key, title]) => (
+                  <button key={key} aria-pressed={filter === key} onClick={() => setFilter(key)}>
+                    {title} · {groups[key].length}
+                  </button>
+                ))}
+              </div>
               {!visible.length && <p>Нет сотрудников по этим условиям</p>}
               <ul className="list">
                 {visible.map(row => (
                   <li key={row.id}>
-                    <Avatar photo={row.avatar} name={row.name || '?'} />
                     <button
-                      disabled={row.self || (!admin && row.roles.includes('head_nurse'))}
+                      className="staff-row"
                       onClick={() => {
-                        setPerson({
-                          ...row,
-                          jobs: row.roles.reduce(
-                            (all, r) =>
-                              all.some(j => j.role === r)
-                                ? all
-                                : [
-                                    ...all,
-                                    {
-                                      role: r,
-                                      speciality: r === 'doctor' ? (row.speciality ?? '') : '',
-                                      alias: '',
-                                    },
-                                  ],
-                            row.jobs,
-                          ),
-                        })
+                        setOffset(window.scrollY)
+                        setPerson(row)
+                        setEditing(false)
                         setMessage('')
+                        scroll()
                       }}
                     >
-                      {row.name || 'Без ФИО'}
-                      <small>{row.phone?.trim() || 'Без телефона'}</small>
-                      <small>
-                        {row.active
-                          ? row.jobs
-                              .map(j =>
-                                [positions[j.role], j.speciality, j.alias].filter(Boolean).join(' · '),
-                              )
-                              .join(', ') ||
-                            row.roles.map(role => positions[role]).join(' · ') ||
-                            row.speciality
-                          : 'Неактивен'}
-                      </small>
+                      <Avatar photo={row.avatar} name={row.name || '?'} />
+                      <span>
+                        {row.name || 'Без ФИО'}
+                        <small>{row.phone?.trim() || 'Без телефона'}</small>
+                        <small>
+                          {row.active
+                            ? row.roles.map(role => positions[role]).join(' · ') || row.speciality
+                            : 'Неактивен'}
+                        </small>
+                      </span>
+                      <ChevronRight size={18} />
                     </button>
                   </li>
                 ))}
@@ -366,7 +434,6 @@ export function Directory({ admin }: { admin: boolean }) {
           )}
         </>
       )}
-      <p role="status">{busy ? 'Загрузка…' : message}</p>
     </div>
   )
 }

@@ -38,7 +38,7 @@ async function session(page, team, admin) {
 test('opening a response keeps the filtered journal intact', async ({ page }) => {
   const calls = await session(page, true, true)
   await page.getByText('Отчёты', { exact: true }).click()
-  await page.getByText('Все оценки с авторами').click()
+  await page.getByText('Кто кого оценил').click()
   const panel = page.getByText('Оценки и комментарии')
   await panel.click()
   await expect(page.getByText('Всё отлично')).toBeVisible()
@@ -92,3 +92,45 @@ test('employee has no assignment shortcut or access via hash', async ({ page }) 
   await expect(page.getByText('Оценить коллегу')).toBeVisible()
   await expect(page.getByLabel('Название')).toHaveCount(0)
 })
+
+for (const admin of [false, true]) {
+  test('employee card and role controls ' + admin, async ({ page }) => {
+    await session(page, true, admin)
+    const employee = {
+      id: 7,
+      name: 'Тестовый сотрудник',
+      roles: ['doctor', 'assistant'],
+      jobs: [],
+      active: true,
+      self: false,
+    }
+    await page.route('**/api/staff/directory', route => route.fulfill({ json: [employee] }))
+    await page.route('**/api/staff/schedule-issues', route => route.fulfill({ json: [] }))
+    await page.route('**/api/feedback/summary?worker_id=7', route =>
+      route.fulfill({ json: { ratings: [], comments: [], history: [] } }),
+    )
+    await page.getByRole('link', { name: 'Сотрудники' }).click()
+    const report = page.waitForRequest('**/api/staff/report?worker_id=7&doctor=true')
+    await page.getByText(employee.name).click()
+    await report
+    await expect(page.getByRole('rowheader', { name: 'С ассистентом' })).toBeVisible()
+    await page.getByText('Как ассистент').click()
+    await expect(page.getByText('Отдано смен', { exact: true })).toBeVisible()
+    await page.getByText('Оценки коллег').click()
+    await expect(page.getByText('Пока нет опубликованных ответов.')).toBeVisible()
+    const promote = page.getByText('Назначить старшей медсестрой')
+    if (admin) {
+      await page.route('**/api/staff/7/roles', route => {
+        employee.roles = route.request().postDataJSON().roles
+        return route.fulfill({ json: employee.roles })
+      })
+      page.once('dialog', dialog => dialog.accept())
+      await promote.click()
+      await expect(page.getByText('Врач · Старшая медсестра')).toBeVisible()
+    } else {
+      await expect(promote).toHaveCount(0)
+      await page.getByText('Отчёты', { exact: true }).click()
+      await expect(page.getByText('Кто кого оценил')).toHaveCount(0)
+    }
+  })
+}

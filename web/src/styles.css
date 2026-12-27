@@ -1137,3 +1137,48 @@ img.avatar:not(header img, .person img, li > img) {
   margin: 4px 0;
   padding: 8px 0;
 }
+.staff-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 12px 0;
+}
+.staff-tabs button {
+  padding: 10px 12px;
+  border-radius: 16px;
+  background: white;
+  color: var(--teal);
+  font-size: 13px;
+  font-weight: 600;
+}
+.staff-tabs button[aria-pressed='true'] {
+  background: var(--teal);
+  color: white;
+}
+.staff-row,
+.staff-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.staff-row > span:nth-child(2),
+.staff-card > div:nth-child(2) {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.staff-row > svg:last-child {
+  color: var(--teal);
+  flex-shrink: 0;
+}
+.staff-card {
+  flex-wrap: wrap;
+}
+.staff-card button {
+  width: 100%;
+  min-height: 44px;
+}
+.staff-card small {
+  display: block;
+  color: var(--muted);
+}

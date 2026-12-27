@@ -54,9 +54,10 @@ export function Assistant({ open }: { open: (id: number) => void }) {
     >
       <summary>
         <MessageCircleQuestion />
-        Спросить по базе знаний
+        Задать вопрос ИИ-помощнику
         <ChevronDown />
       </summary>
+      <p>ИИ отвечает по статьям клиники и может ошибаться. Проверяйте источники.</p>
       {!!turns.length && (
         <button
           className="link"
@@ -73,10 +74,11 @@ export function Assistant({ open }: { open: (id: number) => void }) {
           Очистить чат
         </button>
       )}
-      <div className="dialogue" ref={transcript} role="log" aria-label="Диалог с помощником">
+      <div className="dialogue" ref={transcript} role="log" aria-label="Диалог с ИИ-помощником">
         {turns.map((turn, i) => (
           <div key={i}>
             <p className="question">{turn.question}</p>
+            <small>ИИ-помощник</small>
             <p>{turn.answer || fallback(turn)}</p>
             {!!turn.sources.length && <small>{turn.answer ? 'Источники' : 'Похожие статьи'}</small>}
             {turn.sources.map(s => (
@@ -120,12 +122,12 @@ export function Assistant({ open }: { open: (id: number) => void }) {
           value={text}
           onChange={e => setText(e.target.value)}
           disabled={busy}
-          placeholder={turns.length ? 'Что уточнить?' : 'Что хотите найти?'}
+          placeholder={turns.length ? 'Что уточнить?' : 'Задайте вопрос по базе знаний'}
           aria-label="Ваш вопрос"
         />
         <small>
-          Не указывайте личные данные. Сверяйте ответ со статьёй. Вопросы без ответа видят администраторы и
-          старшие медсёстры без имени автора.
+          Не указывайте личные данные. Вопросы без ответа видят администраторы и старшие медсёстры без имени
+          автора.
         </small>
         <button className="primary" disabled={!loaded || busy || text.trim().length < 2}>
           Отправить

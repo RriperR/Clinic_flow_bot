@@ -97,7 +97,8 @@ export const api = {
     }),
   toggle: (row: StaffRecord) => request(`staff/directory/${row.id}/toggle?active=${!row.active}`, {}),
   staff: () => request<Employee[]>('staff'),
-  assign: (id: number, roles: Position[]) => request<Position[]>(`staff/${id}/roles`, { roles }),
+  assign: (id: number, roles: Position[], expected: Position[]) =>
+    request<Position[]>(`staff/${id}/roles`, { roles, expected }),
   async profile() {
     try {
       return await request<Profile>('auth/me')

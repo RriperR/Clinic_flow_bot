@@ -13,11 +13,34 @@ import {
   type Metric,
   type Period,
 } from './model'
-export function ShiftReport({ worker }: { worker?: number }) {
+import type { Position } from '../api'
+
+export function EmployeeShifts({ roles, worker }: { roles: Position[]; worker?: number }) {
+  const [doctor, setDoctor] = useState(roles.includes('doctor'))
+  const both = roles.includes('doctor') && roles.some(role => role !== 'doctor')
+  return (
+    <>
+      {both && (
+        <div className="staff-tabs">
+          <button aria-pressed={doctor} onClick={() => setDoctor(true)}>
+            Как врач
+          </button>
+          <button aria-pressed={!doctor} onClick={() => setDoctor(false)}>
+            Как ассистент
+          </button>
+        </div>
+      )}
+      {doctor && <p>Считаем каждую смену один раз, даже если к врачу записались несколько ассистентов.</p>}
+      <ShiftReport key={String(doctor)} worker={worker} doctor={doctor} />
+    </>
+  )
+}
+
+function ShiftReport({ worker, doctor }: { worker?: number; doctor: boolean }) {
   const [range, setRange] = useState<Range>()
   const [metric, setMetric] = useState<Metric>('shifts')
   const [period, setPeriod] = useState<Period>('week')
-  const { data, failed, reload } = useQuery<Details>(reportPath(worker, range))
+  const { data, failed, reload } = useQuery<Details>(reportPath(worker, range, doctor))
   if (!data)
     return failed ? (
       <button className="link" onClick={reload}>
@@ -30,7 +53,8 @@ export function ShiftReport({ worker }: { worker?: number }) {
   const selected = columns.find(c => c.period === period) ?? columns[0]
   const { start, end } = selected
   const rows = selected.byMetric[metric]
-  const doctors = metric === 'shifts' ? doctorCounts(rows) : []
+  const visibleMetrics = doctor ? [['shifts', 'С ассистентом'] as const] : metrics
+  const doctors = !doctor && metric === 'shifts' ? doctorCounts(rows) : []
 
   return (
     <section className="summary shift-report">
@@ -51,7 +75,7 @@ export function ShiftReport({ worker }: { worker?: number }) {
           </tr>
         </thead>
         <tbody>
-          {metrics.map(([key, title]) => (
+          {visibleMetrics.map(([key, title]) => (
             <tr key={key}>
               <th>{title}</th>
               {columns.map(({ period: col, byMetric }) => (
@@ -109,7 +133,7 @@ export function ShiftReport({ worker }: { worker?: number }) {
           <button className="primary">Показать</button>
         </form>
       </details>
-      <h3>{metrics.find(([key]) => key === metric)?.[1]}</h3>
+      <h3>{visibleMetrics.find(([key]) => key === metric)?.[1]}</h3>
       <p>
         {displayDate(start)}
         {end !== start && ' — ' + displayDate(end)}
@@ -130,14 +154,25 @@ export function ShiftReport({ worker }: { worker?: number }) {
           <strong>
             {displayDate(row.day)} · {shiftLabel(row.type)}
           </strong>
-          <p>
-            {row.doctor || 'Врач не указан'}
-            {row.speciality && ' · ' + row.speciality}
-            {row.room && ' · каб. ' + row.room}
-          </p>
-          <small>По графику · {row.planned || 'Не назначен'}</small>
-          <small>По записи · {row.actual || 'Имя не указано'}</small>
-          {row.manual && <small>Ручной выбор</small>}
+          {row.team ? (
+            row.team.map((member, i) => (
+              <p key={i}>
+                {member.name || 'Ассистент'}
+                {member.room && ' · каб. ' + member.room}
+              </p>
+            ))
+          ) : (
+            <>
+              <p>
+                {row.doctor || 'Врач не указан'}
+                {row.speciality && ' · ' + row.speciality}
+                {row.room && ' · каб. ' + row.room}
+              </p>
+              <small>По графику · {row.planned || 'Не назначен'}</small>
+              <small>По записи · {row.actual || 'Имя не указано'}</small>
+              {row.manual && <small>Ручной выбор</small>}
+            </>
+          )}
         </article>
       ))}
     </section>

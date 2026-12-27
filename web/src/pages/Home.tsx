@@ -1,4 +1,5 @@
 import {
+  UsersRound,
   ArrowUpRight,
   MessageSquareText,
   PackageOpen,
@@ -11,12 +12,14 @@ import type { Profile } from '../api'
 import { NextShift, ShiftList } from '../components/Shifts'
 
 export function Home({ data }: { data: Profile }) {
+  const doctor = data.roles.includes('doctor')
   const pending = usePendingReviews()
   return (
     <>
       <h1>{data.name || 'Личный кабинет'}</h1>
       <p className="role">{data.role || 'Сотрудник'}</p>
       <NextShift shift={data.shifts[0]} />
+      {doctor && <small>Смены врача с записью ассистента</small>}
       <div className="stats">
         <article>
           <CalendarRange />
@@ -30,6 +33,13 @@ export function Home({ data }: { data: Profile }) {
         </article>
       </div>
       <div className="work-links">
+        {data.can_view_team && (
+          <a href="#directory">
+            <UsersRound />
+            Сотрудники
+            <ArrowUpRight />
+          </a>
+        )}
         <a href="#feedback">
           <MessageSquareText />
           Оценить коллегу{pending > 0 && <b>{pending}</b>}
