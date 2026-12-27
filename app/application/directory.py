@@ -13,11 +13,12 @@ class StaffStore(Transaction, Protocol):
     async def admin(self, worker): ...
     async def positions(self, worker_id): ...
     async def roster(self): ...
-    async def reports(self): ...
+    async def report(self, worker_id): ...
+    async def doctor_slots(self, worker_id, start, end): ...
     async def details(self, worker_id, start, end, doctor=False): ...
     async def lock_phone(self, phone): ...
     async def lock_worker(self, worker_id): ...
-    async def workers(self): ...
+    async def workers(self, include_archived=False): ...
     async def phones(self): ...
     async def active(self, worker_id): ...
     async def issues(self, today): ...
@@ -25,7 +26,7 @@ class StaffStore(Transaction, Protocol):
     async def roles_by_worker(self): ...
     async def reset(self, worker_id): ...
     async def save_jobs(self, worker_id, roles, jobs): ...
-    async def plan(self, worker_id, today, assigned_only): ...
+    async def plan(self, worker_id, today, roles): ...
 
 
 async def require_admin(store: StaffStore, actor):
@@ -45,7 +46,6 @@ async def list_staff(
     actor,
 ):
     workers = await store.workers()
-    reports = await store.reports()
     by_worker = await store.roles_by_worker()
     return [
         {
@@ -53,7 +53,6 @@ async def list_staff(
             "name": worker.full_name,
             "avatar": worker.avatar_key,
             "roles": sorted(by_worker.get(worker.id, [])),
-            "report": reports[worker.id],
         }
         for worker in workers
     ]
@@ -79,7 +78,9 @@ async def shift_report(store: StaffStore, actor, start, end, worker_id, doctor=F
             slot = slots.setdefault(
                 key, dict(id=row["id"], day=row["day"], type=row["type"], team=[], metrics=["shifts"])
             )
-            slot["team"].append(dict(name=row["actual"], room=row["room"]))
+            slot["team"].append(
+                dict(name=row["actual"], room=row["room"], assistant_required=row["assistant_required"])
+            )
         rows = list(slots.values())
     return {"today": today, "starts": starts, "rows": rows}
 
@@ -91,6 +92,7 @@ async def assign_roles(store: StaffStore, actor, worker_id, data):
     previous = await store.positions(worker_id)
     if data.expected is not None and set(previous) != data.expected:
         raise errors.ConflictError("Должности уже изменились")
+    target.staff_version += 1
     saved = await replace_roles(store, worker_id, data.roles)
     store.audit(actor.id, "staff.roles", worker_id, previous=previous, roles=sorted(saved))
     await store.commit()
@@ -100,9 +102,7 @@ async def assign_roles(store: StaffStore, actor, worker_id, data):
 async def upcoming(store: StaffStore, actor, roles):
     worker = actor
     result = []
-    people, cabinets, shifts = await store.plan(
-        worker.id, date.today(), not set(roles).intersection((*ASSISTANT_POSITIONS, Position.DOCTOR))
-    )
+    people, cabinets, shifts = await store.plan(worker.id, date.today(), roles)
     names = {w.id: w.full_name for w in people}
     avatars = {w.id: w.avatar_key for w in people if w.is_active and w.avatar_key}
     for shift in shifts:
@@ -124,6 +124,7 @@ async def upcoming(store: StaffStore, actor, roles):
             item["team"] = {
                 **({"planned_avatar": avatars[shift.planned_id]} if shift.planned_id in avatars else {}),
                 **({"actual_avatar": avatars[shift.assistant_id]} if shift.assistant_id in avatars else {}),
+                **({"assistant_required": False} if shift.assistant_required is False else {}),
                 "planned": names.get(shift.planned_id) or shift.scheduled_assistant_name,
                 "actual": (assistant or shift.assistant_name or "Имя не указано")
                 if shift.assistant_id is not None
@@ -146,17 +147,17 @@ async def me(
     worker = actor
     permissions = await store.access(worker)
     shifts = await upcoming(store, worker, permissions["roles"])
-    report = (await store.reports())[worker.id]
-    week, month = report["shifts_week"], report["shifts_month"]
     if Position.DOCTOR in permissions["roles"]:
-        details = await shift_report(store, worker, None, None, None, doctor=True)
-        week, month = (
-            sum(row["day"] >= details["starts"][period] for row in details["rows"]) for period in ("week", "month")
-        )
+        today = date.today()
+        starts = period_starts(today)
+        slots = await store.doctor_slots(worker.id, min(starts.values()), today)
+        week, month = (sum(day >= starts[period] for day, _ in slots) for period in ("week", "month"))
+    else:
+        report = await store.report(worker.id)
+        week, month = report["shifts_week"], report["shifts_month"]
     return {
         **permissions,
         "avatar": worker.avatar_key,
-        "report": report,
         "name": worker.full_name,
         "role": worker.speciality,
         "week": week,
@@ -177,31 +178,34 @@ async def editable(store: StaffStore, actor, target, roles):
         raise errors.DeniedError("Только администратор может менять старших медсестёр")
 
 
-async def directory(
-    store: StaffStore,
-    actor,
-):
+async def directory(store: StaffStore, actor, include_archived=False):
+    workers = list(await store.workers(include_archived))
     jobs = {}
     for a, alias, _ in await store.roster():
         jobs.setdefault(a.worker_id, []).append(
             dict(id=a.id, role=a.role, speciality=a.speciality, alias=alias.label if alias else "")
         )
-    workers = await store.workers()
-    by_worker = await store.roles_by_worker()
     return [
         {
             "id": w.id,
+            "version": w.staff_version,
             "jobs": jobs.get(w.id, []),
             "name": w.full_name,
             "avatar": w.avatar_key,
             "speciality": w.speciality,
             "phone": w.phone,
             "active": w.is_active,
-            "roles": by_worker.get(w.id, []),
+            "roles": sorted({job["role"] for job in jobs.get(w.id, [])}),
             "self": actor.id == w.id,
         }
         for w in workers
     ]
+
+
+def check_version(target, expected):
+    if expected != target.staff_version:
+        raise errors.ConflictError("Карточка уже изменена. Откройте её заново.")
+    target.staff_version += 1
 
 
 async def save_worker(store: StaffStore, actor, data, worker_id):
@@ -226,6 +230,7 @@ async def save_worker(store: StaffStore, actor, data, worker_id):
                 raise errors.ConflictError("Номер уже есть в справочнике")
     changes = {}
     if target:
+        check_version(target, data.version)
         previous = await store.positions(target.id)
         if target.full_name != data.name.strip():
             changes["name"] = [target.full_name, data.name.strip()]
@@ -270,12 +275,13 @@ async def reset_access(store: StaffStore, actor, worker_id):
     return {"ok": True}
 
 
-async def change_status(store: StaffStore, actor, worker_id, active):
+async def change_status(store: StaffStore, actor, worker_id, active, version):
     await editable(store, actor, None, set())
     target = await store.lock_worker(worker_id)
     if not target:
         raise errors.MissingError()
     await editable(store, actor, target, set())
+    check_version(target, version)
     store.audit(actor.id, "staff.activate" if active else "staff.deactivate", target.id)
     target.is_active = active
     if not active:

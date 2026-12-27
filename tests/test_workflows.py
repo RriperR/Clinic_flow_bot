@@ -727,15 +727,22 @@ async def test_staff_audit_and_active_directory(client):
     assert (await client.post(path, json=body)).status_code == 200
     worker = next(w for w in (await client.get(path)).json() if not w["self"])
     url = f"{path}/{worker['id']}"
-    body.update(phone="79000000022", name="АВ", roles=["assistant"])
+    body.update(version=worker["version"], phone="79000000022", name="АВ", roles=["assistant"])
     assert (await client.post(url, json=body)).status_code == 200
-    assert (await client.post(url + "/toggle?active=false")).status_code == 200
+    assert (await client.post(url, json={**body, "name": "Устаревшее"})).status_code == 409
+    assert (await client.post(url + "/toggle?active=false&version=1")).status_code == 409
+    assert (await client.post(url + "/toggle?active=false&version=2")).status_code == 200
     assert all(w["self"] for w in (await client.get(path)).json())
     deleted, updated, created = (await client.get("admin/audit")).json()["items"]
     assert deleted["action"] == "staff.deactivate" and deleted["actor_id"] == 1
     assert updated["details"]["changes"] == {"name": ["АБ", "АВ"], "phone": ["79000000011", "79000000022"]}
     assert updated["details"]["previous"] == ["doctor"] and updated["details"]["roles"] == ["assistant"]
     assert created["target_id"] == updated["target_id"] == deleted["target_id"] == worker["id"]
+    archived = next(w for w in (await client.get(path + "?include_archived=true")).json() if not w["active"])
+    assert archived["name"] == "АВ" and archived["version"] == 3
+    assert (await client.post(url + "/toggle?active=true&version=3")).status_code == 200
+    restored = next(w for w in (await client.get(path)).json() if not w["self"])
+    assert restored["id"] == worker["id"] and restored["roles"] == ["assistant"]
 
 
 async def test_profile_avatar_lifecycle(client, tmp_path):
@@ -1018,7 +1025,7 @@ async def test_doctor_schedule_includes_empty_slots_without_counting_manual_book
             [
                 Shift(**common, type="morning", from_schedule=True, scheduled_assistant_name="N/A"),
                 Shift(**common, type="evening", from_schedule=True, scheduled_assistant_name="Б"),
-                Shift(**common, type="legacy", speciality="", cabinet="1", manual=False),
+                Shift(**common, type="legacy", speciality="", cabinet="1", manual=False, from_schedule=True),
                 Shift(**common, type="manual", speciality="", cabinet="1", manual=True, assistant_id=2),
                 Shift(**common, type="extra", manual=False),
             ]

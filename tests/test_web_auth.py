@@ -81,7 +81,7 @@ async def login_scenario(monkeypatch):
         assert profile.json()["name"] == "Тест"
         assert [shift["doctor"] for shift in profile.json()["shifts"]] == ["Свой"]
         assert not {"phone", "chat_id"} & profile.json().keys()
-        assert profile.json()["report"]["given_week"] == 0
+        assert "report" not in profile.json()
         assert profile.json()["week"] == 1 + int(date.today().weekday() > 0)
         url = "https://clinic.test/api/staff/report"
         params = {"start": str(date.today()), "end": str(date.today())}
@@ -149,8 +149,8 @@ async def login_scenario(monkeypatch):
         listing = (await client.get(directory)).json()
         new_id = next(row["id"] for row in listing if row["name"] == "Врач")
         url = f"{directory}/{new_id}"
-        assert (await client.post(url, json={**item, "name": "Врач 2"})).status_code == 200
-        missing = {**item, "phone": None, "name": "Исправленное имя"}
+        assert (await client.post(url, json={**item, "name": "Врач 2", "version": 1})).status_code == 200
+        missing = {**item, "version": 2, "phone": None, "name": "Исправленное имя"}
         assert (await client.post(directory, json=missing)).status_code == 422
         assert (await client.post(url, json=missing)).status_code == 422
         async with sessions.begin() as db:
@@ -162,22 +162,22 @@ async def login_scenario(monkeypatch):
             worker = await db.get(Worker, new_id)
             assert worker.full_name == missing["name"] and worker.chat_id == "77" and worker.phone is None
         assert (await client.post(url, json={**missing, "phone": "123"})).status_code == 422
-        assert (await client.post(url, json={**missing, "phone": number})).status_code == 409
-        assert (await client.post(url, json=item)).status_code == 200
+        assert (await client.post(url, json={**missing, "version": 3, "phone": number})).status_code == 409
+        assert (await client.post(url, json={**item, "version": 3})).status_code == 200
         async with sessions.begin() as db:
             worker = await db.get(Worker, new_id)
             assert worker.phone == "79000000123" and worker.chat_id is None
             worker.phone = "8 (900) 000-01-23"
             worker.chat_id = "77"
-        assert (await client.post(url, json=item)).status_code == 200
+        assert (await client.post(url, json={**item, "version": 4})).status_code == 200
         async with sessions.begin() as db:
             worker = await db.get(Worker, new_id)
             assert worker.phone == "8 (900) 000-01-23" and worker.chat_id == "77"
-        assert (await client.post(url + "/toggle?active=false")).status_code == 200
+        assert (await client.post(url + "/toggle?active=false&version=5")).status_code == 200
         assert (await client.post(directory + "/1/toggle?active=false")).status_code == 403
         employees = (await client.get(team)).json()
         assert {row["id"] for row in employees} == {1, 3}
-        assert all(set(row) == {"name", "id", "roles", "report", "avatar"} for row in employees)
+        assert all(set(row) == {"name", "id", "roles", "avatar"} for row in employees)
         async with sessions.begin() as db:
             (await db.get(Worker, 1)).is_active = False
         assert (await client.get("me")).status_code == 401

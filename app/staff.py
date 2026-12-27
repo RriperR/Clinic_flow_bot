@@ -22,6 +22,7 @@ class Assignment(BaseModel):
 
 
 class StaffData(BaseModel):
+    version: int | None = None
     jobs: list[Job] | None = None
     name: str
     phone: str | None
@@ -65,12 +66,9 @@ async def me(employee=employee_dependency):
 
 
 @router.get("/directory")
-async def directory(employee=manager_dependency):
+async def directory(include_archived: bool = False, employee=manager_dependency):
     db, actor = employee
-    return await use_cases.directory(
-        SqlStaffStore(db),
-        actor,
-    )
+    return await use_cases.directory(SqlStaffStore(db), actor, include_archived)
 
 
 @router.post("/directory")
@@ -87,9 +85,9 @@ async def reset_access(worker_id: int, employee=manager_dependency):
 
 
 @router.post("/directory/{worker_id}/toggle")
-async def change_status(worker_id: int, active: bool, employee=employee_dependency):
+async def change_status(worker_id: int, active: bool, version: int | None = None, employee=employee_dependency):
     db, actor = employee
-    return await use_cases.change_status(SqlStaffStore(db), actor, worker_id, active)
+    return await use_cases.change_status(SqlStaffStore(db), actor, worker_id, active, version)
 
 
 @router.get("/schedule-issues")

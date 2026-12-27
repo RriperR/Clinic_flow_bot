@@ -1,40 +1,34 @@
 from datetime import date
 
-from sqlalchemy import and_, or_, select
+from sqlalchemy import select
 
 from app.application.reports.actual import actual_reports, contributions, period_starts
 from app.infrastructure.db.models import async_session, Shift, Worker
+from app.infrastructure.db.shift_queries import employee_shifts, participants
 from app.infrastructure.db.sterilization import rooms
 
 
-async def report_data(db, start, end, *, doctor=False):
-    source = Shift.assistant_id.is_not(None)
-    if doctor:
-        # Migration 0004 marked imports only from the migration day onward.
-        legacy_import = and_(
-            Shift.id > 0,
-            Shift.legacy_doctor_id.is_not(None),
-            Shift.manual.is_(False),
-            Shift.speciality.is_not(None),
-            Shift.cabinet.is_not(None),
-            ~Shift.plan.has(),
-        )
-        source = or_(Shift.from_schedule, legacy_import)
-    workers = dict((await db.execute(select(Worker.id, Worker.full_name))).all())
-    shifts = await db.scalars(
-        select(Shift).where(Shift.date.between(start, end), source).order_by(Shift.date.desc(), Shift.type, Shift.id)
-    )
-    return workers, shifts
+async def report_data(db, start, end, *, worker_id=None, doctor=False):
+    stmt = select(Shift)
+    people = select(Worker.id, Worker.full_name)
+    if worker_id is not None:
+        stmt = employee_shifts(worker_id, actual=not doctor, planned=not doctor, doctor=doctor)
+    source = Shift.from_schedule if doctor else Shift.assistant_id.is_not(None)
+    stmt = stmt.where(Shift.date.between(start, end), source).order_by(Shift.date.desc(), Shift.type, Shift.id)
+    shifts = (await db.scalars(stmt)).all()
+    if worker_id is not None:
+        people = people.where(Worker.id.in_(participants(shifts) | {worker_id}))
+    return dict((await db.execute(people)).all()), shifts
 
 
-async def reports_for_staff(db):
+async def personal_report(db, worker_id):
     today = date.today()
-    workers, shifts = await report_data(db, min(period_starts(today).values()), today)
-    return actual_reports(workers, shifts, today)
+    workers, shifts = await report_data(db, min(period_starts(today).values()), today, worker_id=worker_id)
+    return actual_reports(workers, shifts, today)[worker_id]
 
 
 async def report_details(db, worker_id, start, end, doctor=False):
-    workers, shifts = await report_data(db, start, end, doctor=doctor)
+    workers, shifts = await report_data(db, start, end, worker_id=worker_id, doctor=doctor)
     if doctor:
         return [
             dict(
@@ -43,10 +37,9 @@ async def report_details(db, worker_id, start, end, doctor=False):
                 type=row.type,
                 room=row.room_label,
                 actual=workers.get(row.assistant_id) or row.assistant_name,
-                metrics=["shifts"],
+                assistant_required=row.assistant_required,
             )
             for row in shifts
-            if row.doctor_id == worker_id
         ]
     cabinets = await rooms(db, active=False)
     return [
@@ -59,6 +52,7 @@ async def report_details(db, worker_id, start, end, doctor=False):
             doctor_id=row.doctor_id,
             speciality=row.speciality,
             planned=workers.get(row.planned_id) or row.scheduled_assistant_name,
+            assistant_required=row.assistant_required,
             actual=workers[row.assistant_id] or row.assistant_name,
             metrics=metrics,
             manual=bool(row.manual),
@@ -70,4 +64,4 @@ async def report_details(db, worker_id, start, end, doctor=False):
 
 async def worker_stats(worker_id: int) -> dict[str, int]:
     async with async_session() as db:
-        return (await reports_for_staff(db))[worker_id]
+        return await personal_report(db, worker_id)

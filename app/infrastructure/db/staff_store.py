@@ -2,7 +2,7 @@ from sqlalchemy import delete, select
 
 from app.application import errors
 from app.domain.workers.jobs import InvalidJobError
-from app.domain.workers.roles import MAIN_BRANCH
+from app.domain.workers.roles import ASSISTANT_POSITIONS, MAIN_BRANCH, Position
 from app.infrastructure.db.access import access, is_admin
 from app.infrastructure.db.auth import lock_phone
 from app.infrastructure.db.models import (
@@ -17,7 +17,8 @@ from app.infrastructure.db.models import (
     Worker,
 )
 from app.infrastructure.db.positions import JobConflictError, positions, roster, save_jobs
-from app.infrastructure.db.reports import report_details, reports_for_staff
+from app.infrastructure.db.reports import personal_report, report_details
+from app.infrastructure.db.shift_queries import employee_shifts, participants
 from app.infrastructure.db.sterilization import rooms
 from app.infrastructure.db.store import SqlStore
 
@@ -35,8 +36,12 @@ class SqlStaffStore(SqlStore):
     async def roster(self):
         return await roster(self.session)
 
-    async def reports(self):
-        return await reports_for_staff(self.session)
+    async def doctor_slots(self, worker_id, start, end):
+        stmt = employee_shifts(worker_id, doctor=True).where(Shift.from_schedule, Shift.date.between(start, end))
+        return (await self.session.execute(stmt.with_only_columns(Shift.date, Shift.type).distinct())).all()
+
+    async def report(self, worker_id):
+        return await personal_report(self.session, worker_id)
 
     async def details(self, worker_id, start, end, doctor=False):
         return await report_details(self.session, worker_id, start, end, doctor)
@@ -45,10 +50,11 @@ class SqlStaffStore(SqlStore):
         return await lock_phone(self.session, phone)
 
     async def lock_worker(self, worker_id):
-        return await self.session.get(Worker, worker_id, with_for_update=True)
+        return await self.session.get(Worker, worker_id, with_for_update=True, populate_existing=True)
 
-    async def workers(self):
-        return await self.session.scalars(select(Worker).where(Worker.active_employee).order_by(Worker.full_name))
+    async def workers(self, include_archived=False):
+        stmt = select(Worker).order_by(Worker.full_name)
+        return await self.session.scalars(stmt if include_archived else stmt.where(Worker.active_employee))
 
     async def phones(self):
         return await self.session.execute(select(Worker.id, Worker.phone))
@@ -97,11 +103,20 @@ class SqlStaffStore(SqlStore):
         except JobConflictError as exc:
             raise errors.ConflictError(str(exc)) from exc
 
-    async def plan(self, worker_id, today, assigned_only):
-        stmt = select(Shift).where(Shift.date >= today).order_by(Shift.date, Shift.type.desc(), Shift.id)
-        if assigned_only:
-            stmt = stmt.where(Shift.assistant_id == worker_id).limit(10)
-        people = (
-            await self.session.execute(select(Worker.id, Worker.full_name, Worker.avatar_key, Worker.is_active))
-        ).all()
-        return people, await rooms(self.session, active=False), await self.session.scalars(stmt)
+    async def plan(self, worker_id, today, roles):
+        stmt = employee_shifts(
+            worker_id,
+            actual=True,
+            doctor=Position.DOCTOR in roles,
+            planned=bool(set(roles).intersection(ASSISTANT_POSITIONS)),
+        )
+        stmt = stmt.where(Shift.date >= today).order_by(Shift.date, Shift.type.desc(), Shift.id).limit(10)
+        shifts = (await self.session.scalars(stmt)).all()
+        if not shifts:
+            return [], {}, []
+        people = await self.session.execute(
+            select(Worker.id, Worker.full_name, Worker.avatar_key, Worker.is_active).where(
+                Worker.id.in_(participants(shifts))
+            )
+        )
+        return people.all(), await rooms(self.session, active=False), shifts
