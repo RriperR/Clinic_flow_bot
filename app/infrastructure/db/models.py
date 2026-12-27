@@ -265,6 +265,7 @@ class KnowledgeManipulation(Base):
 
 class KnowledgeItem(Base):
     __tablename__ = "knowledge_items"
+    markdown: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     id: Mapped[int] = mapped_column(BigInteger().with_variant(Integer, "sqlite"), primary_key=True, autoincrement=True)
     manipulation_id: Mapped[int] = mapped_column(ForeignKey("knowledge_manipulations.id"))
     title: Mapped[str | None] = mapped_column(Text)
@@ -348,7 +349,12 @@ class Branch(Base):
 
 class AssistantTurn(Base):
     __tablename__ = "assistant_turns"
-    __table_args__ = (Index("ix_assistant_worker_turn", "worker_id", "id"),)
+    __table_args__ = (
+        Index("ix_assistant_worker_turn", "worker_id", "id"),
+        Index("ix_assistant_chat_turn", "worker_id", "chat_id", "id"),
+    )
+    chat_id: Mapped[str] = mapped_column(String(32), default="legacy", server_default="legacy")
+    unanswered: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     id: Mapped[int] = mapped_column(primary_key=True)
     worker_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("workers.id", ondelete="CASCADE"))
     question: Mapped[str] = mapped_column(Text)

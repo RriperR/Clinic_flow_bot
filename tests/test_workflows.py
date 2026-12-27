@@ -1125,3 +1125,50 @@ async def test_system_status_admin_only(client, tmp_path, monkeypatch):
     data = (await client.get("admin/status")).json()
     assert data["host"] is None and data["services"] is None
     assert data["scheduler"] is False
+
+
+async def test_chat_isolation_history_and_delete(client, monkeypatch):
+    from app.infrastructure.db.models import AssistantTurn
+
+    for field in ("api_key", "model", "base_url"):
+        monkeypatch.setattr(web_assistant.settings, field, "test")
+    seen = []
+
+    async def complete(self, messages, *, system, tools):
+        if messages[-1].role == "tool":
+            return LlmCompletion(text="Ответ")
+        seen.append([m.content for m in messages])
+        return LlmCompletion(tool_calls=(ToolCall("1", "get_manipulation_content", {"manipulation_id": 1}),))
+
+    monkeypatch.setattr(web_assistant.OpenAICompatibleLlmClient, "complete", complete)
+    foreign = "a" * 32
+    async with repositories.async_session.begin() as db:
+        db.add(Worker(id=2, full_name="Б"))
+        await db.flush()
+        db.add(AssistantTurn(worker_id=2, chat_id=foreign, question="Другой чат", answer="Ответ", sources=[{"id": 1}]))
+    assert (await client.get(f"assistant/history?chat_id={foreign}")).json() == []
+    assert (await client.post("assistant", json={"chat_id": foreign, "text": "Чужой"})).status_code == 404
+    await client.post(f"assistant/clear?chat_id={foreign}", json={})
+    first = (await client.post("assistant", json={"chat_id": "new", "text": "Первый"})).json()["chat_id"]
+    second = (await client.post("assistant", json={"chat_id": "new", "text": "Второй"})).json()["chat_id"]
+    await client.post("assistant", json={"chat_id": first, "text": "Уточнение"})
+    assert seen == [["Первый"], ["Второй"], ["Первый", "Ответ", "Уточнение"]]
+    assert [c["id"] for c in (await client.get("assistant/chats")).json()] == [first, second]
+    assert len((await client.get(f"assistant/history?chat_id={first}")).json()) == 2
+    await client.post(f"assistant/clear?chat_id={first}", json={})
+    assert (await client.get("assistant/chats")).json() == [{"id": second, "title": "Второй"}]
+    async with repositories.async_session() as db:
+        assert await db.scalar(select(AssistantTurn).where(AssistantTurn.chat_id == foreign))
+
+
+async def test_markdown_roundtrip_and_search(client):
+    async with repositories.async_session.begin() as db:
+        db.add(Appointment(worker_id=1, branch_id=1, role="head_nurse"))
+    old = (await client.get("knowledge/articles/1")).json()
+    assert not any(i.get("markdown") for i in old["items"])
+    block = {"text": "## Порядок\n\n- **ПроверкаИмпорта**", "markdown": True}
+    body = {"section_id": old["section_id"], "title": "Порядок", "items": [block]}
+    saved = (await client.post("knowledge/articles", json=body)).json()
+    data = (await client.get(f"knowledge/articles/{saved['id']}")).json()
+    assert data["items"][0]["markdown"] and data["items"][0]["text"] == block["text"]
+    assert (await client.post("knowledge/search", json={"query": "ПроверкаИмпорта"})).json()[0]["id"] == saved["id"]

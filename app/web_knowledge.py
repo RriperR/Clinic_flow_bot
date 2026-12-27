@@ -35,6 +35,7 @@ async def rename(section_id: int, data: Rename, employee=manager_dependency):
 
 
 class Block(BaseModel):
+    markdown: bool | None = None
     id: int | None = None
     title: str | None = None
     item_number: str | None = None

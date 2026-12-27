@@ -45,6 +45,9 @@ async def contents(store: KnowledgeStore, actor, article):
     blocks = [
         {field: getattr(item, field) for field in ("id", "title", "item_number", "text", "extra")} for item in items
     ]
+    for item, block in zip(items, blocks, strict=True):
+        if item.markdown:
+            block["markdown"] = True
     version = hashlib.sha256(json.dumps([article.title, blocks]).encode()).hexdigest()
     return items, blocks, version
 
@@ -121,6 +124,8 @@ async def save_article(store: KnowledgeStore, actor, data):
     by_id = {item.id: item for item in existing}
     for pos, block in enumerate(data.items):
         item = by_id.get(block.id) or store.new_item(article.id)
+        if block.markdown is not None:
+            item.markdown = block.markdown
         item.position = pos
         item.title, item.item_number, item.text, item.extra = block.title, block.item_number, block.text, block.extra
     store.audit(actor.id, "article.create" if data.id is None else "article.update", article.id)

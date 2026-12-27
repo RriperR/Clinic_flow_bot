@@ -35,12 +35,16 @@ INSERT INTO login_codes (worker_id,challenge,digest,issued,attempts) VALUES (1,'
 SQL
 migrate 'alembic upgrade 0020_photo_cleanup'
 sql <<'SQL'
+INSERT INTO assistant_turns (worker_id,question,answer,sources) VALUES (1,'Первый','Ответ','[]');
 UPDATE shifts SET manual=false,speciality='',cabinet='1' WHERE id=1;
 UPDATE shifts SET from_schedule=true,scheduled_assistant_name='N/A' WHERE id=2;
 SQL
 migrate 'alembic upgrade head && alembic upgrade head'
 sql <<'SQL'
 DO $$ BEGIN
+  IF NOT EXISTS (SELECT FROM assistant_turns WHERE worker_id=1 AND chat_id='legacy' AND question='Первый'
+    AND answer='Ответ' AND NOT unanswered)
+    THEN RAISE EXCEPTION 'chat history changed'; END IF;
   IF NOT EXISTS (SELECT FROM shifts WHERE id=1 AND from_schedule AND assistant_required IS NULL)
     OR NOT EXISTS (SELECT FROM shifts WHERE id=2 AND assistant_required IS FALSE)
     OR EXISTS (SELECT FROM workers WHERE staff_version<>1)

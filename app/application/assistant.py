@@ -3,10 +3,12 @@ import logging
 import re
 from hashlib import sha256
 from typing import Protocol
+from uuid import uuid4
 
 from app.application.agent.catalog import knowledge_tools
 from app.application.agent.tools import ToolRegistry
 from app.application.agent.use_case import AgentService
+from app.application.errors import MissingError
 from app.application.llm.ports import LlmMessage, LlmRole
 from app.application.store import Transaction
 
@@ -21,40 +23,42 @@ HISTORY_LIMIT = 30
 
 
 class AssistantStore(Transaction, Protocol):
-    async def recent_turns(self, worker_id, limit): ...
+    async def chats(self, worker_id): ...
+    async def has_chat(self, worker_id, chat_id, lock=False): ...
+    async def recent_turns(self, worker_id, chat_id, limit): ...
     async def active(self, ids): ...
-    async def clear(self, worker_id): ...
+    async def clear(self, worker_id, chat_id): ...
     async def gaps(self): ...
     async def resolve(self, gap_id): ...
     async def gap(self, question, fingerprint): ...
     async def search(self, query): ...
-    async def remember(self, worker_id, question, answer, sources, limit): ...
+    async def remember(self, worker_id, chat_id, question, answer, sources, unanswered): ...
 
 
-async def visible_turns(store: AssistantStore, actor, worker_id):
-    turns = await store.recent_turns(worker_id, HISTORY_LIMIT)
+async def chats(store: AssistantStore, actor):
+    return [dict(id=key, title=" ".join(question.split())[:90]) for key, question in await store.chats(actor.id)]
+
+
+async def visible_turns(store: AssistantStore, worker_id, chat_id, limit=None):
+    turns = await store.recent_turns(worker_id, chat_id, limit)
     ids = {source["id"] for turn in turns for source in turn.sources}
-    if not ids:
-        return []
-    active = await store.active(ids)
-    return [t for t in reversed(turns) if t.sources and all(s["id"] in active for s in t.sources)]
+    active = await store.active(ids) if ids else set()
+    return [
+        t for t in reversed(turns)
+        if (t.sources or not t.answer) and all(s["id"] in active for s in t.sources)
+    ]
 
 
-async def history(
-    store: AssistantStore,
-    actor,
-):
-    worker = actor
-    turns = await visible_turns(store, actor, worker.id)
-    return [dict(question=t.question, answer=t.answer, sources=t.sources) for t in turns]
+async def history(store: AssistantStore, actor, chat_id="legacy"):
+    turns = await visible_turns(store, actor.id, chat_id)
+    return [
+        dict(question=t.question, answer=t.answer or None, sources=t.sources, unanswered=t.unanswered)
+        for t in turns
+    ]
 
 
-async def clear(
-    store: AssistantStore,
-    actor,
-):
-    worker = actor
-    await store.clear(worker.id)
+async def clear(store: AssistantStore, actor, chat_id="legacy"):
+    await store.clear(actor.id, chat_id)
     await store.commit()
     return {"ok": True}
 
@@ -78,19 +82,33 @@ async def remember_gap(store: AssistantStore, actor, question):
     question = re.sub(r"\S+@\S+|\+?\d[\d ()-]{6,}\d", "[контакт]", " ".join(question.split()))
     fingerprint = sha256(question.casefold().encode()).hexdigest()
     await store.gap(question, fingerprint)
-    await store.commit()
 
 
 async def ask(store: AssistantStore, actor, data, client, library_factory):
-    worker = actor
-    worker_id = worker.id
+    worker_id = actor.id
+    requested = data.chat_id
+    new = requested == "new"
+    chat_id = uuid4().hex if new else requested or "legacy"
+    if not new and requested and not await store.has_chat(worker_id, chat_id):
+        raise MissingError()
+
+    async def finish(answer, sources, *, unanswered=False):
+        if requested or answer:
+            if requested and not new and not await store.has_chat(worker_id, chat_id, lock=True):
+                raise MissingError()
+            await store.remember(worker_id, chat_id, query, answer, sources, unanswered)
+        if requested or answer or unanswered:
+            await store.commit()
+        return dict(chat_id=chat_id, answer=answer, sources=sources, configured=configured, unanswered=unanswered)
+
     query = data.text.strip()
     configured = client is not None
     matches = await store.search(query)
     if not configured:
-        return dict(answer=None, configured=False, sources=matches)
+        return await finish(None, matches)
     context = []
-    for turn in (await visible_turns(store, actor, worker_id))[-6:]:
+    previous = [] if new else await visible_turns(store, worker_id, chat_id, HISTORY_LIMIT)
+    for turn in [item for item in previous if item.answer][-6:]:
         context.extend([LlmMessage(LlmRole.USER, turn.question), LlmMessage(LlmRole.ASSISTANT, turn.answer[:2500])])
     await store.release()
     library = library_factory(query + (" " + context[-2].content if context else ""))
@@ -102,13 +120,11 @@ async def ask(store: AssistantStore, actor, data, client, library_factory):
             answer = (await agent.run(query, context)).strip()
     except Exception as exc:
         logging.getLogger(__name__).warning("Assistant unavailable: %s", type(exc).__name__)
-        return dict(answer=None, configured=True, sources=matches)
+        return await finish(None, matches)
     if answer.startswith("NO_ANSWER") or (answer and not library.sources):
         await remember_gap(store, actor, query)
-        return dict(answer=None, configured=True, unanswered=True, sources=matches)
+        return await finish(None, matches, unanswered=True)
     if not answer:
-        return dict(answer=None, configured=True, sources=matches)
+        return await finish(None, matches)
     sources = [dict(id=k, title=v) for k, v in library.sources.items()]
-    await store.remember(worker_id, query, answer, sources, HISTORY_LIMIT)
-    await store.commit()
-    return dict(answer=answer, sources=sources)
+    return await finish(answer, sources)

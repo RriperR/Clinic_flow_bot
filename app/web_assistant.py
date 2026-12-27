@@ -12,27 +12,36 @@ router = APIRouter(prefix="/api/assistant")
 
 
 class Question(BaseModel):
+    chat_id: str | None = Field(default=None, pattern=r"^(legacy|new|[0-9a-f]{32})$")
     text: str = Field(min_length=2, max_length=1000, pattern=r"\S")
 
 
 settings = LlmSettings()
 
 
+@router.get("/chats")
+async def chats(employee=employee_dependency):
+    db, actor = employee
+    return await use_cases.chats(SqlAssistantStore(db), actor)
+
+
 @router.get("/history")
-async def history(employee=employee_dependency):
+async def history(chat_id: str = "legacy", employee=employee_dependency):
     db, actor = employee
     return await use_cases.history(
         SqlAssistantStore(db),
         actor,
+        chat_id,
     )
 
 
 @router.post("/clear")
-async def clear(employee=employee_dependency):
+async def clear(chat_id: str = "legacy", employee=employee_dependency):
     db, actor = employee
     return await use_cases.clear(
         SqlAssistantStore(db),
         actor,
+        chat_id,
     )
 
 
