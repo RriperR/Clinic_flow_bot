@@ -1,3 +1,4 @@
+import { KnowledgeGaps } from './KnowledgeGaps'
 import { Archive, ChevronRight, FilePlus2, Pencil, Plus, RotateCcw } from 'lucide-react'
 import { useState } from 'react'
 import { knowledge, request, type Section } from '../api'
@@ -64,6 +65,7 @@ export function Catalog({
         )}
       </div>
       <KnowledgeTabs />
+      {edit && <KnowledgeGaps />}
       <ArticleSearch query={query} change={change} />
       <div className="kb-heading">
         <h2>{keyword ? 'По названию' : 'Разделы'}</h2>

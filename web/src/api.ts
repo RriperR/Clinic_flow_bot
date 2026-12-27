@@ -125,7 +125,14 @@ export type Article = {
   title: string
   section_id: number
   version?: string
-  items: { id?: number; title?: string; text?: string; extra?: string; item_number?: string }[]
+  items: {
+    markdown?: boolean
+    id?: number
+    title?: string
+    text?: string
+    extra?: string
+    item_number?: string
+  }[]
   files: { id: string; name: string; mime: string; indexed?: boolean | null }[]
 }
 

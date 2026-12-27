@@ -110,7 +110,7 @@ export function Knowledge({ edit }: { edit: boolean }) {
         <div className="chat-pane" hidden={!chat}>
           <h1>База знаний</h1>
           <KnowledgeTabs />
-          <Assistant edit={edit} open={id => void open('/knowledge/' + id)} />
+          <Assistant open={id => void open('/knowledge/' + id)} />
         </div>
       )}
       {screen()}

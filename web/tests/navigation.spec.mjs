@@ -448,7 +448,8 @@ test('knowledge search and chat open source without management privileges', asyn
   await page.route('**/api/knowledge/articles/4', r =>
     r.fulfill({ json: { ...source, items: [], files: [] } }),
   )
-  await page.route('**/api/assistant/history', r =>
+  await page.route('**/api/assistant/chats', r => r.fulfill({ json: [{ id: 'legacy', title: 'Вопрос' }] }))
+  await page.route('**/api/assistant/history?chat_id=legacy', r =>
     r.fulfill({ json: [{ question: 'Вопрос', answer: 'Ответ из статьи', sources: [source] }] }),
   )
   await page.goto('/#/knowledge/manage')
@@ -499,22 +500,34 @@ test('searching recipients keeps selections across queries and groups', async ({
   expect((await sent).postDataJSON().workers).toEqual([7, 9])
 })
 
-test('article preview preserves new blocks and safe links', async ({ page }) => {
+test('Markdown import, formatting and preview keep safe links and the draft', async ({ page }) => {
   await session(page, true, false)
   await page.route('**/api/knowledge', r => r.fulfill({ json: [{ id: 1, title: 'Памятки', articles: [] }] }))
-  await page.route('**/api/knowledge/archive', r => r.fulfill({ json: [] }))
   await page.goto('/#/knowledge/manage')
   await page.getByRole('button', { name: /Добавить статью в раздел/ }).click()
-  await page.getByLabel('Название статьи').fill('Инструкция')
-  await page.getByLabel('Ссылка или примечание').fill('https://example.org')
-  await page.getByText('+ Блок текста').click()
-  await page.getByLabel('Подзаголовок').last().fill('Дополнительно')
+  const field = page.getByLabel('Текст статьи')
+  await page.getByLabel('Импорт Markdown').setInputFiles({
+    name: 'file.md',
+    mimeType: 'text/markdown',
+    buffer: Buffer.from(
+      '# Инструкция\n\n## Подготовка\n\n- Важно\n- [Сайт](https://example.org)\n- [Опасно](javascript:alert(1))\n![Нет](https://example.org/x.png)',
+    ),
+  })
+  await expect(page.getByLabel('Название статьи')).toHaveValue('Инструкция')
+  await field.evaluate(el => {
+    const i = el.value.indexOf('Важно')
+    el.setSelectionRange(i, i + 5)
+  })
+  await page.getByRole('button', { name: 'Жирный' }).click()
+  await expect(field).toHaveValue(/\*\*Важно\*\*/)
   await page.getByText('Предпросмотр').click()
-  await expect(page.getByRole('link', { name: /example.org/ })).toHaveAttribute('href', 'https://example.org')
+  await expect(page.locator('.markdown strong')).toHaveText('Важно')
+  await expect(page.locator('.markdown img')).toHaveCount(0)
+  await expect(page.locator('.markdown a')).toHaveCount(1)
+  await expect(page.getByRole('link', { name: 'Сайт' })).toHaveAttribute('href', 'https://example.org')
   await page.getByText('К редактированию').click()
-  await expect(page.getByLabel('Подзаголовок').last()).toHaveValue('Дополнительно')
+  await expect(field).toHaveValue(/Подготовка/)
 })
-
 test('system status is admin-only and unknown services are not presented as healthy', async ({ page }) => {
   await session(page, true, false)
   await page.goto('/#/admin/status')
@@ -702,7 +715,8 @@ test('knowledge preserves full text results, scroll and question while reading s
   await page.route('**/api/knowledge/search', r =>
     r.fulfill({ json: [{ id: 1, title: 'Результат', excerpt: 'По тексту' }] }),
   )
-  await page.route('**/api/assistant/history', r =>
+  await page.route('**/api/assistant/chats', r => r.fulfill({ json: [{ id: 'legacy', title: 'Вопрос' }] }))
+  await page.route('**/api/assistant/history?chat_id=legacy', r =>
     r.fulfill({ json: [{ question: 'Вопрос', answer: 'Ответ', sources: [{ id: 1, title: 'Источник' }] }] }),
   )
   await page.goto('/#/knowledge')
@@ -780,4 +794,38 @@ test('instrument previews can be replaced independently', async ({ page }) => {
   await page.getByLabel('До перемещения').setInputFiles('public/icon-512.png')
   await expect(img).toHaveAttribute('src', after)
   await expect(page.getByAltText('Снимок · До перемещения')).toHaveJSProperty('naturalWidth', 512)
+})
+
+test('assistant starts a clean chat and reopens or deletes just one thread', async ({ page }) => {
+  await session(page, false, false)
+  let chats = [{ id: 'legacy', title: 'Старый вопрос' }]
+  await page.route('**/api/assistant/chats', r => r.fulfill({ json: chats }))
+  await page.route('**/api/assistant/history?chat_id=legacy', r =>
+    r.fulfill({ json: [{ question: 'Старый вопрос', answer: 'Ответ из истории', sources: [] }] }),
+  )
+  await page.route('**/api/assistant', r => {
+    expect(r.request().postDataJSON().chat_id).toBe('new')
+    chats.unshift({ id: 'abc', title: 'Новый вопрос' })
+    return r.fulfill({ json: { chat_id: 'abc', answer: '**Ответ**', sources: [] } })
+  })
+  await page.route('**/api/assistant/clear?chat_id=abc', r => {
+    chats = chats.slice(1)
+    return r.fulfill({ json: { ok: true } })
+  })
+  await page.goto('/#/knowledge/chat')
+  await expect(page.getByText('Ответ из истории')).toBeVisible()
+  await expect(page.getByText('О чате')).toHaveCount(0)
+  await page.getByText('Новый чат').click()
+  await expect(page.getByText('Ответ из истории')).toHaveCount(0)
+  await page.getByLabel('Ваш вопрос').fill('Новый вопрос')
+  await page.getByRole('button', { name: 'Отправить' }).click()
+  await expect(page.locator('.reply strong')).toHaveText('Ответ')
+  await page.getByText('История').click()
+  await page.getByText('Старый вопрос').click()
+  await expect(page.getByText('Ответ из истории')).toBeVisible()
+  await page.getByText('История').click()
+  await page.getByRole('button', { name: /Удалить чат «Новый вопрос/ }).click()
+  await page.getByRole('dialog').getByText('Удалить', { exact: true }).click()
+  await expect(page.getByText('Новый вопрос')).toHaveCount(0)
+  await expect(page.getByText('Старый вопрос')).toBeVisible()
 })

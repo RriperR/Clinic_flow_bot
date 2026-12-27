@@ -18,9 +18,11 @@ import { Results } from './quizzes/Results'
 import { Reports } from './pages/Reports'
 import { Directory } from './pages/Directory'
 import { Home } from './pages/Home'
-import { Knowledge } from './pages/Knowledge'
+import { lazy, Suspense } from 'react'
 import { Login } from './pages/Login'
 import { ProfilePage } from './pages/ProfilePage'
+
+const Knowledge = lazy(async () => ({ default: (await import('./pages/Knowledge')).Knowledge }))
 
 export function App() {
   const { profile, failed, online, refresh, logout } = useSession()
@@ -83,7 +85,11 @@ export function App() {
           />
           <Route
             path="/knowledge/:articleId?/:mode?"
-            element={<Knowledge key={profile.worker_id} edit={profile.can_view_team} />}
+            element={
+              <Suspense fallback={<p role="status">Открываю базу знаний…</p>}>
+                <Knowledge key={profile.worker_id} edit={profile.can_view_team} />
+              </Suspense>
+            }
           />
           <Route path="/reports/:view?" element={<Reports profile={profile} />} />
           <Route
