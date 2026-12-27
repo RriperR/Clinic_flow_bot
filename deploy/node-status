@@ -1,0 +1,34 @@
+#!/usr/bin/env python3
+"""Publish a whitelist of host counters. Never mount Docker or ops into the API."""
+import json
+import os
+import shutil
+import subprocess
+import time
+from pathlib import Path
+
+ops = Path("/opt/clinic/ops")
+directory = ops / "public"
+memory = {}
+for line in Path("/proc/meminfo").read_text().splitlines():
+    key, value = line.split(":", 1)
+    memory[key] = int(value.split()[0])
+disk = shutil.disk_usage("/opt/clinic")
+backup = ops / "backup.ok"
+containers = subprocess.check_output(
+    ["docker", "ps", "--format", "{{.Names}} {{.Status}}"], timeout=10, text=True
+).splitlines()
+bot = any(line.startswith("clinic_flow_bot-bot-1 Up ") for line in containers)
+state = {
+    "updated": int(time.time()),
+    "backup": int(backup.stat().st_mtime) if backup.exists() else None,
+    "disk": round(100 * disk.used / disk.total),
+    "ram": round(100 * (1 - memory["MemAvailable"] / memory["MemTotal"])),
+    "bot": bot,
+    "release": not (ops / "release.failed").exists(),
+    "backup_failed": (ops / "backup.failed").exists(),
+}
+tmp = directory / "node.tmp"
+tmp.write_text(json.dumps(state))
+os.chmod(tmp, 0o644)
+tmp.replace(directory / "node.json")

@@ -118,3 +118,28 @@ async def test_admin_only_alerts(sessions, tmp_path):
     assert "web" in await admin_alerts.problems(client, tmp_path)
     await admin_alerts.notify(client, settings, tmp_path, set(), chats)
     assert client.post.await_count == 6
+
+
+def test_host_snapshot_is_fresh_and_allowlisted(tmp_path):
+    from app.diagnostics import snapshot
+
+    path = tmp_path / "node.json"
+    path.write_text('{"updated":10,"disk":92,"other":"hidden"}')
+    assert snapshot(path, ("disk",), 11) == {"disk": 92}
+    assert snapshot(path, ("disk",), 1000) is None
+    assert snapshot(path, ("disk",), 5) is None
+    path.write_text("invalid")
+    assert snapshot(path, ("disk",), 11) is None
+
+
+def test_resource_and_deploy_alerts(tmp_path, monkeypatch):
+    monkeypatch.setattr(admin_alerts.time, "time", lambda: 1000)
+    public = tmp_path / "public"
+    public.mkdir()
+    assert admin_alerts.host_issues(tmp_path) == {"metrics"}
+    node = public / "node.json"
+    node.write_text('{"updated":999,"bot":false,"disk":85,"ram":94}')
+    (tmp_path / "release.failed").touch()
+    assert admin_alerts.host_issues(tmp_path) == {"release", "bot", "disk"}
+    node.write_text('{"updated":999,"bot":true,"disk":50,"ram":97}')
+    assert admin_alerts.host_issues(tmp_path) == {"release", "ram"}

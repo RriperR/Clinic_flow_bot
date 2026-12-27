@@ -1465,3 +1465,39 @@ nav a {
 .quizzes .phone {
   width: 100%;
 }
+.system .indicator {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 14px;
+  padding: 12px 0;
+}
+.system .indicator + .indicator {
+  border-top: 1px solid var(--line);
+}
+.system .indicator small {
+  display: block;
+  font-size: 12px;
+}
+.system .indicator span {
+  font-size: 12px;
+  background: var(--bg);
+  border-radius: 16px;
+  padding: 6px 9px;
+  white-space: nowrap;
+}
+.system .indicator span[data-state='true'] {
+  background: var(--mint);
+  color: var(--teal);
+}
+.system .indicator span[data-state='false'] {
+  background: #ffede7;
+  color: #973919;
+}
+.system progress {
+  accent-color: var(--teal);
+  display: block;
+  width: 100%;
+  margin: 6px 0 15px;
+}

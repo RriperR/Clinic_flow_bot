@@ -507,3 +507,22 @@ test('article preview preserves new blocks and safe links', async ({ page }) => 
   await page.getByText('К редактированию').click()
   await expect(page.getByLabel('Подзаголовок').last()).toHaveValue('Дополнительно')
 })
+
+test('system status is admin-only and unknown services are not presented as healthy', async ({ page }) => {
+  await session(page, true, false)
+  await page.goto('/#/admin/status')
+  await expect(page).toHaveURL(/#\/home$/)
+  await page.route('**/api/auth/me', r =>
+    r.fulfill({ json: { name: 'Тест', roles: [], can_view_team: true, can_manage_roles: true, shifts: [] } }),
+  )
+  await page.route('**/api/admin/status', r =>
+    r.fulfill({
+      json: { version: 'abcdef', scheduler: false, failed: [], sync: null, host: null, services: null },
+    }),
+  )
+  await page.reload()
+  await page.goto('/#/admin/status')
+  await expect(page.getByText('Версия · abcdef')).toBeVisible()
+  await expect(page.getByText('Нет свежих показателей')).toBeVisible()
+  await expect(page.getByText('Проверить', { exact: true })).toBeVisible()
+})

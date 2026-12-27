@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom'
 import { useDialog } from '../components/Dialog'
 import { Back } from '../components/Navigation'
 import { AuditLog } from '../components/AuditLog'
@@ -115,6 +116,9 @@ export function Admin() {
     <div className="workflow admin">
       <Back to="/profile">Профиль</Back>
       <h1>Управление</h1>
+      <Link to="/admin/status" className="choice">
+        Состояние системы →
+      </Link>
       <button className="link" disabled={busy} onClick={() => void load()}>
         Обновить список
       </button>

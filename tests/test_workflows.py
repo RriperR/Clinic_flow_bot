@@ -1109,3 +1109,19 @@ async def test_doctor_schedule_includes_empty_slots_without_counting_manual_book
     assert (await client.get("staff/report")).json()["rows"] == []
     profile = (await client.get("auth/me")).json()
     assert profile["week"] == profile["month"] == 3
+
+
+async def test_system_status_admin_only(client, tmp_path, monkeypatch):
+    from app import diagnostics
+    from app.infrastructure.db.models import AdminUser
+
+    monkeypatch.setattr(diagnostics, "STATUS", tmp_path)
+    assert (await client.get("admin/status")).status_code == 403
+    async with repositories.async_session.begin() as db:
+        db.add(Appointment(worker_id=1, branch_id=1, role="head_nurse"))
+    assert (await client.get("admin/status")).status_code == 403
+    async with repositories.async_session.begin() as db:
+        db.add(AdminUser(worker_id=1))
+    data = (await client.get("admin/status")).json()
+    assert data["host"] is None and data["services"] is None
+    assert data["scheduler"] is False

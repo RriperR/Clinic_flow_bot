@@ -10,10 +10,15 @@ import httpx
 from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 
-from app.config import BotSettings
+from app.config import BotSettings, LlmSettings
 from app.infrastructure.db.models import AdminUser, async_session, Worker
 
 MESSAGES = {
+    "disk": "На диске занято 85% или больше.",
+    "ram": "Оперативная память занята на 95% или больше.",
+    "release": "Выпуск не завершён. Проверьте CI и журнал выкладки.",
+    "bot": "Процесс Telegram-бота остановлен.",
+    "metrics": "Не обновляются показатели сервера.",
     "backup": "Ошибка резервного копирования или ротации.",
     "stale": "Успешная резервная копия не отмечена более 26 часов.",
     "check": "Не прошла проверка хранилища резервных копий.",
@@ -41,14 +46,63 @@ async def recipients(settings):
     return {c for c in chats if c and c.isascii() and c.isdecimal() and not c.startswith("0")}
 
 
+async def integration_checks(client, token, llm, directory):
+    result = {"updated": int(time.time())}
+    if token:
+        try:
+            response = await client.get(f"https://api.telegram.org/bot{token}/getMe")
+            result["telegram"] = response.is_success and bool(response.json().get("ok"))
+        except (httpx.HTTPError, ValueError, AttributeError):
+            result["telegram"] = False
+    if llm.api_key and llm.base_url.startswith("https://") and llm.model:
+        try:
+            response = await client.get(
+                llm.base_url + "/models", headers={"Authorization": "Bearer " + llm.api_key}
+            )
+            if response.is_success:
+                models = response.json()["data"]
+                result["llm"] = any(item["id"].split("/")[-1] == llm.model for item in models)
+            elif response.status_code != 404:
+                result["llm"] = False
+        except (httpx.HTTPError, ValueError, TypeError, KeyError):
+            result["llm"] = False
+    tmp = directory / "services.tmp"
+    tmp.write_text(json.dumps(result))
+    tmp.replace(directory / "services.json")
+
+
+def host_issues(state):
+    issues = set()
+    if (state / "release.failed").exists():
+        issues.add("release")
+    if not (state / "public").exists():
+        return issues
+    try:
+        node = json.loads((state / "public/node.json").read_text())
+        if not 0 <= time.time() - node["updated"] < 720:
+            return issues | {"metrics"}
+        if node["disk"] >= 85:
+            issues.add("disk")
+        if node["ram"] >= 95:
+            issues.add("ram")
+        if not node["bot"]:
+            issues.add("bot")
+    except (OSError, KeyError, TypeError, ValueError):
+        issues.add("metrics")
+    return issues
+
+
 async def problems(client, state, origin=""):
     issues = {name for name in ("backup", "cleanup", "check") if (state / f"{name}.failed").exists()}
+    issues.update(host_issues(state))
     ok = state / "backup.ok"
     since = ok if ok.exists() else state / "monitor.started"
     if "backup" not in issues and time.time() - since.stat().st_mtime > 26 * 3600:
         issues.add("stale")
     try:
-        response = await client.get("http://web:8148/api/health")
+        green = (state / "green").exists()
+        service = "web_green" if green else "web"
+        response = await client.get(f"http://{service}:8148/api/health")
         health = response.json()
         if response.status_code not in (200, 503) or not isinstance(health, dict) or "database" not in health:
             issues.add("web")
@@ -118,6 +172,15 @@ async def run():
         raise SystemExit("Telegram alerts require BOT_TOKEN")
     async with httpx.AsyncClient(timeout=8, trust_env=False) as client:
         issues = await problems(client, state, os.getenv("PASSKEY_ORIGIN", ""))
+        if (state / "public").is_dir():
+            await integration_checks(client, settings.token, LlmSettings(), state / "public")
+        owner = state / "recipient"
+        if owner.is_file():
+            chat = owner.read_text().strip()
+            if not chat.isascii() or not chat.isdecimal():
+                raise SystemExit("Invalid operations recipient")
+            await notify(client, settings, state, issues, {chat})
+            return
         try:
             async with asyncio.timeout(6):
                 chats = await recipients(settings)

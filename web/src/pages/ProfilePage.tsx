@@ -95,7 +95,7 @@ export function ProfilePage({ refresh, user, installation, logout, preview }: Pr
       )}
       {user.can_manage_roles && (
         <Link className="choice admin-link" to="/admin">
-          Администраторы, кабинеты и инструменты →
+          Управление и состояние системы →
         </Link>
       )}
       {!preview && <Passkeys />}

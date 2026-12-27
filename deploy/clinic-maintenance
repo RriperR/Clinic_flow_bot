@@ -1,0 +1,13 @@
+#!/bin/bash
+set -euo pipefail
+umask 077
+cd /opt/clinic/app
+export CLINIC_OPS_DIR=/opt/clinic/ops BACKUP_DIR=/opt/clinic/backups
+[[ -f "$CLINIC_OPS_DIR/live" ]] || exit 0
+case "${1:-}" in
+  local) ;;
+  monitor) "$CLINIC_OPS_DIR/node-status" || echo "Host metrics unavailable" >&2 ;;
+  *) exit 2 ;;
+esac
+export COMPOSE_IGNORE_ORPHANS=true
+exec flock -n "$CLINIC_OPS_DIR/$1.lock" deploy/maintenance single "$1"

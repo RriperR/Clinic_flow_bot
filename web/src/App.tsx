@@ -1,5 +1,6 @@
 import { Passkeys } from './components/Passkeys'
 import { Avatar } from './components/Avatar'
+import { SystemStatus } from './pages/SystemStatus'
 import { Admin } from './pages/Admin'
 import { DemoPicker, switchProfile, useDemo } from './components/Demo'
 import { Instruments } from './pages/Instruments'
@@ -111,6 +112,7 @@ export function App() {
               />
             </>
           )}
+          {profile.can_manage_roles && <Route path="/admin/status" element={<SystemStatus />} />}
           {profile.can_manage_roles && <Route path="/admin" element={<Admin />} />}
           <Route path="*" element={<Navigate to="/home" replace />} />
         </Routes>

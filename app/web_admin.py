@@ -57,3 +57,11 @@ async def catalog(data: Edit, employee=admin_dependency):
 async def audit(before: int | None = None, employee=admin_dependency):
     db, actor = employee
     return await use_cases.audit(SqlAdminStore(db), actor, before)
+
+
+@router.get("/status")
+async def status(employee=admin_dependency):
+    from app.diagnostics import diagnostics
+
+    db, _ = employee
+    return await diagnostics(db)
