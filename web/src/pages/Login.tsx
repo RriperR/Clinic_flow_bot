@@ -46,15 +46,38 @@ export function Login({ refresh, picker }: Props) {
   const [deadline, setDeadline] = useState(0)
   const [wait, setWait] = useState(0)
   const [expired, setExpired] = useState(false)
+  const [bot, setBot] = useState('')
+  const [retryMethods, reload] = useState(0)
+  const [methodsFailed, fail] = useState(false)
   useEffect(() => {
+    let current = true
+    fail(false)
     auth
       .methods()
-      .then(({ methods }) => {
-        setMethods(methods)
-        setMethod(methods.find(m => m !== 'passkey'))
+      .then(({ methods, bot_username }) => {
+        if (!current) return
+        const usable = methods.filter(m => m !== 'passkey' || supportsKeys)
+        setMethods(usable)
+        if (!usable.length) {
+          fail(true)
+          return
+        }
+        if (bot_username && /^[a-zA-Z0-9_]{5,32}$/.test(bot_username)) setBot('https://t.me/' + bot_username)
+        setMethod(usable.find(m => m !== 'passkey'))
       })
-      .catch(() => setError('Не удалось загрузить способы входа. Обновите страницу.'))
-  }, [])
+      .catch(() => {
+        if (current) fail(true)
+      })
+    return () => {
+      current = false
+    }
+  }, [retryMethods])
+  useEffect(() => {
+    if (!methodsFailed) return
+    const retry = () => reload(i => i + 1)
+    window.addEventListener('online', retry)
+    return () => window.removeEventListener('online', retry)
+  }, [methodsFailed])
   useEffect(() => {
     if (!deadline) return
     const update = () => {
@@ -215,7 +238,21 @@ export function Login({ refresh, picker }: Props) {
                       ))}
                     </div>
                   )}
-                  <p>{labels[method][2]}</p>
+                  {method === 'telegram' ? (
+                    <p>
+                      Если входите впервые,{' '}
+                      {bot ? (
+                        <a className="bot-link" href={bot} target="_blank" rel="noreferrer">
+                          откройте бота клиники
+                        </a>
+                      ) : (
+                        'откройте чат с ботом клиники'
+                      )}
+                      , нажмите /start и поделитесь номером телефона.
+                    </p>
+                  ) : (
+                    <p>{labels[method][2]}</p>
+                  )}
                   <label className="phone">
                     <Phone size={20} />
                     <input
@@ -254,7 +291,7 @@ export function Login({ refresh, picker }: Props) {
                     {method === 'telegram'
                       ? 'Если номер привязан к боту, код придёт в Telegram.'
                       : labels[method][2]}{' '}
-                    Код действует 5 минут.
+                    Номер •••• {phone.replace(/\D/g, '').slice(-4)}. Код действует 5 минут.
                   </p>
                   <input
                     key="code"
@@ -270,6 +307,23 @@ export function Login({ refresh, picker }: Props) {
                     autoFocus
                   />
                 </>
+              )}
+              {ticket && method === 'telegram' && (
+                <details>
+                  <summary>Код не пришёл?</summary>
+                  <p>
+                    Проверьте номер и{' '}
+                    {bot ? (
+                      <a className="bot-link" href={bot} target="_blank" rel="noreferrer">
+                        чат с ботом
+                      </a>
+                    ) : (
+                      'чат с ботом'
+                    )}
+                    . Отправьте свой контакт через /start и запросите код повторно. Если это не помогло,
+                    обратитесь к администратору клиники.
+                  </p>
+                </details>
               )}
               {!ticket?.number && (
                 <button className="primary" disabled={busy || (!ticket && wait > 0)}>
@@ -289,7 +343,15 @@ export function Login({ refresh, picker }: Props) {
               )}
             </>
           )}
-          {!method && !error && <p>Загружаем способы входа…</p>}
+          {methodsFailed && (
+            <div role="alert">
+              <p>Способы входа недоступны. Проверьте соединение или обратитесь к администратору клиники.</p>
+              <button className="primary" type="button" onClick={() => reload(i => i + 1)}>
+                Повторить
+              </button>
+            </div>
+          )}
+          {!methodsFailed && !methods.length && !error && <p>Загружаем способы входа…</p>}
           {error && <p role="alert">{error}</p>}
         </form>
       </div>

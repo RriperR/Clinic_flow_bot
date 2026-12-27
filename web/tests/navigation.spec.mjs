@@ -489,7 +489,13 @@ test('searching recipients keeps selections across queries and groups', async ({
   await search.fill('Мари')
   await page.getByText('Мария').click()
   const sent = page.waitForRequest('**/api/quizzes/2/assign')
-  await page.getByRole('button', { name: 'Назначить · 2' }).click()
+  await expect(page.getByText('Вне фильтра · 1')).toBeVisible()
+  await page.getByRole('button', { name: 'Проверить список · 2' }).click()
+  await expect(page.getByText('Анна')).toBeVisible()
+  await page.getByRole('button', { name: 'К выбору' }).click()
+  await expect(search).toHaveValue('Мари')
+  await page.getByRole('button', { name: 'Проверить список · 2' }).click()
+  await page.getByRole('button', { name: 'Подтвердить назначение · 2' }).click()
   expect((await sent).postDataJSON().workers).toEqual([7, 9])
 })
 
@@ -557,4 +563,60 @@ test('head nurse can manage a long article on a narrow phone', async ({ page }) 
   await expect(button('Предпросмотр')).toBeInViewport()
   await button('Предпросмотр').click()
   await expect(button('К редактированию')).toBeInViewport()
+})
+
+test('login retries failed methods and opens the configured bot', async ({ page }) => {
+  let ok = false
+  await page.route('**/api/**', r => r.fulfill({ status: 401 }))
+  await page.route('**/api/auth/methods', r =>
+    r.fulfill(ok ? { json: { methods: ['telegram'], bot_username: 'example_bot' } } : { status: 503 }),
+  )
+  await page.goto('/')
+  await expect(page.getByText('Повторить')).toBeVisible()
+  ok = true
+  await page.getByText('Повторить').click()
+  await expect(page.getByText('откройте бота клиники')).toHaveAttribute('href', 'https://t.me/example_bot')
+})
+test('quiz load failure is distinct from empty and retry keeps the answer', async ({ page }) => {
+  await session(page, false, false)
+  let loaded = false,
+    saved = false
+  const questions = Array.from({ length: 12 }, (_, i) => ({
+    text: 'Вопрос ' + i,
+    options: ['Да', 'Нет'],
+    multiple: false,
+  }))
+  await page.route('**/api/quizzes', r =>
+    r.fulfill(
+      loaded
+        ? {
+            json: [
+              {
+                id: 2,
+                version: 1,
+                title: 'Проверка',
+                questions,
+                answers: questions.map(() => null),
+                done: false,
+              },
+            ],
+          }
+        : { status: 503 },
+    ),
+  )
+  await page.route('**/api/quizzes/2', r => r.fulfill(saved ? { json: { score: null } } : { status: 503 }))
+  await page.goto('/#/tests')
+  await expect(page.getByText('Не удалось загрузить тесты')).toBeVisible()
+  await expect(page.getByText('Вам пока не назначили тесты')).toHaveCount(0)
+  loaded = true
+  await page.getByText('Повторить').click()
+  await page.getByText('Проверка', { exact: false }).first().click()
+  await page.getByRole('radio').first().check()
+  await expect(page.getByText('Не сохранено')).toBeInViewport()
+  await page.evaluate(() => window.scrollTo(0, 1200))
+  await expect(page.getByText('Не сохранено')).toBeInViewport()
+  saved = true
+  await page.getByText('Повторить сохранение').click()
+  await expect(page.locator('.attempt-status')).toContainText('Сохранено')
+  await expect(page.getByRole('radio').first()).toBeChecked()
 })

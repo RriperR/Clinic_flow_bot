@@ -22,6 +22,7 @@ export function Quizzes({
   worker: number
   library?: boolean
 }) {
+  const [listStatus, setListStatus] = useState<'loading' | 'ready' | 'failed'>('loading')
   const [mine, setMine] = useState<Attempt[]>([])
   const [resultsRevision, refreshResults] = useState(0)
   const [template, setTemplate] = useState<Template>()
@@ -60,8 +61,14 @@ export function Quizzes({
     }
   }
   async function load() {
-    const attempts = await request<Attempt[]>('quizzes')
-    setMine(previous => mergeAttempts(previous, attempts))
+    setListStatus('loading')
+    try {
+      const attempts = await request<Attempt[]>('quizzes')
+      setMine(previous => mergeAttempts(previous, attempts))
+      setListStatus('ready')
+    } catch {
+      setListStatus('failed')
+    }
   }
   useEffect(() => {
     let current = true
@@ -185,9 +192,16 @@ export function Quizzes({
       {!creating && !assign && !library && (
         <>
           {!testId && <h2>Мои тесты</h2>}
-          {!busy && !message && testId && !selected && <State empty>Тест не найден</State>}
-          {!busy && !testId && !mine.length && <State empty>Вам пока не назначили тесты</State>}
-          {!testId &&
+          {listStatus === 'failed' && <State retry={load}>Не удалось загрузить тесты</State>}
+          {listStatus === 'loading' && <State>Загружаю тесты…</State>}
+          {listStatus === 'ready' && !busy && !message && testId && !selected && (
+            <State empty>Тест не найден</State>
+          )}
+          {listStatus === 'ready' && !busy && !testId && !mine.length && (
+            <State empty>Вам пока не назначили тесты</State>
+          )}
+          {listStatus === 'ready' &&
+            !testId &&
             mine.map(a => (
               <button key={a.id} className="choice" onClick={() => open('/tests/' + a.id)}>
                 {a.title}
@@ -200,7 +214,7 @@ export function Quizzes({
                 </small>
               </button>
             ))}
-          {selected && (
+          {listStatus === 'ready' && selected && (
             <QuizAttempt
               key={selected.id}
               attempt={selected}

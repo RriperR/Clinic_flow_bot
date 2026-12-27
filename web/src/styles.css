@@ -1681,3 +1681,38 @@ nav a {
     padding: 0 9px;
   }
 }
+
+.bot-link {
+  color: var(--teal);
+  text-decoration: underline;
+}
+.attempt-status,
+.recipients-bar {
+  position: sticky;
+  top: env(safe-area-inset-top, 0px);
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+  background: white;
+  border-bottom: 1px solid var(--line);
+  padding: 10px 0;
+  font-size: 14px;
+  color: var(--teal);
+}
+.attempt-status[role='alert'] {
+  color: #a03920;
+}
+.recipients-bar strong {
+  max-height: 4.5em;
+  overflow: auto;
+}
+.recipients-bar .primary {
+  margin: 0;
+  width: 100%;
+}
+.quizzes fieldset label {
+  scroll-margin-block: 150px;
+}

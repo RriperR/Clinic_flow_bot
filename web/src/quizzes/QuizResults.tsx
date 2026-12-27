@@ -149,15 +149,12 @@ export function QuizResults({ assignmentOnly, busy, run, setMessage, copy }: Pro
                 {!remaining.length ? (
                   <small>{busy ? 'Загрузка…' : 'Нет новых получателей'}</small>
                 ) : (
-                  <form
-                    onSubmit={event => {
-                      event.preventDefault()
-                      const workers = new FormData(event.currentTarget).getAll('worker').map(Number)
-                      if (workers.length) update(id + '/assign', { workers }, 'Тест назначен')
-                    }}
-                  >
-                    <Recipients staff={remaining} busy={busy} label="Назначить" />
-                  </form>
+                  <Recipients
+                    staff={remaining}
+                    busy={busy}
+                    title={title}
+                    assign={workers => update(id + '/assign', { workers }, 'Тест назначен')}
+                  />
                 )}
               </details>
             )}

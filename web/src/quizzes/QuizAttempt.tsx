@@ -35,6 +35,25 @@ export function QuizAttempt({ preview, attempt: a, busy, saving, failed, save }:
               </>
             )}
           </p>
+          {!preview && (
+            <div className="attempt-status" role={failed ? 'alert' : 'status'}>
+              <span>
+                Отвечено {a.answers.filter(x => x !== null).length} из {a.questions.length}
+              </span>
+              {failed ? (
+                <>
+                  <strong>Не сохранено</strong>
+                  <button className="link" disabled={busy} onClick={() => save(a, false)}>
+                    Повторить сохранение
+                  </button>
+                </>
+              ) : saving ? (
+                'Сохраняю…'
+              ) : (
+                'Сохранено'
+              )}
+            </div>
+          )}
           {a.questions.map((q, i) => (
             <fieldset key={i} disabled={busy}>
               <legend>{q.text}</legend>
@@ -54,16 +73,6 @@ export function QuizAttempt({ preview, attempt: a, busy, saving, failed, save }:
           ))}
           {!preview && (
             <>
-              {failed ? (
-                <div role="alert">
-                  Не удалось сохранить. Проверьте соединение и повторите отправку.
-                  <button className="link" disabled={busy} onClick={() => save(a, false)}>
-                    Повторить сохранение
-                  </button>
-                </div>
-              ) : (
-                <small role="status">{saving ? 'Сохраняю…' : 'Сохранено'}</small>
-              )}
               <button
                 className="primary"
                 disabled={busy || failed || a.answers.includes(null)}

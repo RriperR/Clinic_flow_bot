@@ -14,7 +14,8 @@ from app.infrastructure.db.models import async_session
 from app.infrastructure.phone_calls import SmsRu
 
 router = APIRouter(prefix="/api/auth")
-TOKEN = BotSettings().token
+BOT = BotSettings()
+TOKEN = BOT.token
 COOKIE = "__Host-clinic"
 
 
@@ -37,7 +38,10 @@ class Verification(Challenge):
 
 @router.get("/methods")
 async def methods():
-    return {"methods": auth_config().methods}
+    enabled = auth_config().methods
+    if "telegram" in enabled and BOT.username:
+        return {"methods": enabled, "bot_username": BOT.username.lstrip("@")}
+    return {"methods": enabled}
 
 
 def device_label(request):

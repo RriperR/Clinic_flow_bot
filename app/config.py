@@ -36,6 +36,7 @@ class BotSettings(BaseSettings):
             raise ValueError("Set PASSKEY_ORIGIN to the HTTPS address of Clinic Flow")
         return self.origin.rstrip("/") + "/"
 
+    username: str = Field("", validation_alias="BOT_USERNAME")
     token: str = Field("", validation_alias="BOT_TOKEN")
     report_chat_id: str | None = Field(None, validation_alias="REPORT_CHAT_ID")
     # Список читаем как сырую строку и парсим в property: иначе pydantic-settings

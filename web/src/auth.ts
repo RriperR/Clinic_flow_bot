@@ -14,7 +14,7 @@ export const supportsKeys = window.isSecureContext && browserSupportsWebAuthn()
 const keys = 'auth/passkeys'
 
 export const auth = {
-  methods: () => request<{ methods: Method[] }>('auth/methods'),
+  methods: () => request<{ methods: Method[]; bot_username?: string }>('auth/methods'),
   send: (phone: string, method: PhoneMethod) => request<Challenge>('auth/request', { phone, method }),
   verify: (challenge: string, code: string) => request('auth/verify', { challenge, code }),
   status: (challenge: string) =>
