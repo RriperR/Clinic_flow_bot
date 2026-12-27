@@ -56,6 +56,18 @@ async def assigned(employee=employee_dependency):
     )
 
 
+@router.get("/pending")
+async def pending(employee=employee_dependency):
+    db, actor = employee
+    return await use_cases.summaries(SqlQuizzesStore(db), actor.id, pending_only=True)
+
+
+@router.get("/worker/{worker_id}")
+async def worker_results(worker_id: int, employee=manager_dependency):
+    db, _ = employee
+    return await use_cases.summaries(SqlQuizzesStore(db), worker_id)
+
+
 @router.get("/results")
 async def results(grouped: bool = False, employee=manager_dependency):
     db, actor = employee

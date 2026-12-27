@@ -55,7 +55,7 @@ class SqlFeedbackStore(SqlStore):
     async def answers(self, worker_id):
         return await self.session.scalars(select(Answer).where(Answer.object_id == worker_id))
 
-    async def journal(self, author_filter, recipient_filter, before, limit):
+    async def journal(self, filters, limit):
         author, recipient = aliased(Worker), aliased(Worker)
         author_name = func.coalesce(author.full_name, Answer.subject)
         recipient_name = func.coalesce(recipient.full_name, Answer.object)
@@ -64,9 +64,17 @@ class SqlFeedbackStore(SqlStore):
             .outerjoin(author, author.id == Answer.subject_id)
             .outerjoin(recipient, recipient.id == Answer.object_id)
         )
-        if before is not None:
-            query = query.where(Answer.id < before)
-        for column, term in [(author_name, author_filter), (recipient_name, recipient_filter)]:
+        if filters.before is not None:
+            query = query.where(Answer.id < filters.before)
+        if filters.author_id is not None:
+            query = query.where(Answer.subject_id == filters.author_id)
+        if filters.recipient_id is not None:
+            query = query.where(Answer.object_id == filters.recipient_id)
+        if filters.start:
+            query = query.where(Answer.survey_date >= filters.start)
+        if filters.end:
+            query = query.where(Answer.survey_date <= filters.end)
+        for column, term in [(author_name, filters.author), (recipient_name, filters.recipient)]:
             if term.strip():
                 query = query.where(column.icontains(term.strip(), autoescape=True))
         rows = list(await self.session.execute(query.order_by(Answer.id.desc()).limit(limit)))

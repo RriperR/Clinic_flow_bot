@@ -1,10 +1,11 @@
-from datetime import date
+from datetime import date, datetime
 from typing import Protocol
 
 from app.application import errors
 from app.application.registration.phone import normalize_phone
 from app.application.reports.actual import period_starts
 from app.application.store import Transaction
+from app.domain.shifts.value_objects import finished_slot, no_assistant_required
 from app.domain.workers.roles import ASSISTANT_POSITIONS, Position
 
 
@@ -26,6 +27,7 @@ class StaffStore(Transaction, Protocol):
     async def roles_by_worker(self): ...
     async def reset(self, worker_id): ...
     async def save_jobs(self, worker_id, roles, jobs): ...
+    async def scheduled(self, day): ...
     async def plan(self, worker_id, today, roles): ...
 
 
@@ -99,9 +101,34 @@ async def assign_roles(store: StaffStore, actor, worker_id, data):
     return sorted(saved)
 
 
+async def coverage(store: StaffStore, day: date):
+    rows = await store.scheduled(day)
+    required = 0
+    gaps = []
+    for shift, branch, sterilization in rows:
+        if shift.assistant_required is False or (
+            shift.assistant_required is None and no_assistant_required(shift.scheduled_assistant_name)
+        ):
+            continue
+        required += 1
+        if shift.assistant_id is None:
+            gaps.append(
+                dict(
+                    id=shift.id,
+                    type=shift.type,
+                    branch=branch,
+                    room=shift.room_label,
+                    target=sterilization or shift.doctor_name,
+                    planned=shift.scheduled_assistant_name,
+                )
+            )
+    return dict(day=day, required=required, filled=required - len(gaps), gaps=gaps)
+
+
 async def upcoming(store: StaffStore, actor, roles):
     worker = actor
     result = []
+    now = datetime.now()
     people, cabinets, shifts = await store.plan(worker.id, date.today(), roles)
     names = {w.id: w.full_name for w in people}
     avatars = {w.id: w.avatar_key for w in people if w.is_active and w.avatar_key}
@@ -118,6 +145,7 @@ async def upcoming(store: StaffStore, actor, roles):
             speciality=shift.speciality,
             room=shift.room_label,
             day=shift.date,
+            finished=finished_slot(shift.date, shift.type, now),
             type=shift.type,
         )
         if as_doctor:
@@ -157,6 +185,7 @@ async def me(
         week, month = report["shifts_week"], report["shifts_month"]
     return {
         **permissions,
+        "today": date.today(),
         "avatar": worker.avatar_key,
         "name": worker.full_name,
         "role": worker.speciality,

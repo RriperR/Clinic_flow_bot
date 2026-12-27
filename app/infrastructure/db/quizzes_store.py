@@ -25,6 +25,17 @@ class SqlQuizzesStore(SqlStore):
             select(Attempt.id).where(Attempt.quiz_id == quiz_id, Attempt.worker_id.in_(workers)).limit(1)
         )
 
+    async def summaries(self, worker_id, pending_only):
+        stmt = (
+            select(Attempt.id, Quiz.title, Attempt.score, Quiz.questions, Attempt.version)
+            .join(Quiz, Quiz.id == Attempt.quiz_id)
+            .where(Attempt.worker_id == worker_id)
+            .order_by(Attempt.id.desc())
+        )
+        if pending_only:
+            stmt = stmt.where(Attempt.score.is_(None))
+        return await self.session.execute(stmt)
+
     async def attempts(self, worker_id):
         return await self.session.execute(
             select(Attempt, Quiz).join(Quiz).where(Attempt.worker_id == worker_id).order_by(Attempt.id.desc())

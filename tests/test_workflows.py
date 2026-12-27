@@ -224,6 +224,7 @@ async def test_save_quiz_before_assignment(client):
 async def test_quiz_add_recipients(client):
     from app.infrastructure.db.models import Appointment
 
+    assert (await client.get("quizzes/worker/2")).status_code == 403
     launch = dict(title="Порядок", workers=[1], questions=[dict(text="Ответ", options=["А", "Б"], correct=0)])
     assert (await client.post("quizzes/1/assign", json={"workers": [2]})).status_code == 403
     async with repositories.async_session.begin() as db:
@@ -233,6 +234,33 @@ async def test_quiz_add_recipients(client):
     assert (await client.post("quizzes/1/assign", json={"workers": [2]})).status_code == 200
     assert (await client.post("quizzes/1/assign", json={"workers": [2]})).status_code == 409
     assert {r["worker"] for r in (await client.get("quizzes/results")).json()} == {1, 2}
+
+    (mine,) = (await client.get("quizzes/pending")).json()
+    (other,) = (await client.get("quizzes/worker/2")).json()
+    assert mine["id"] != other["id"]
+    assert other == dict(id=other["id"], title="Порядок", score=None, total=1, started=False)
+
+
+async def test_today_coverage(client):
+    from app.infrastructure.db.models import Shift
+
+    assert (await client.get("staff/today")).status_code == 403
+    async with repositories.async_session.begin() as db:
+        db.add(Appointment(worker_id=1, branch_id=1, role="head_nurse"))
+        for index, fields in enumerate(
+            [
+                dict(assistant_required=False),
+                dict(scheduled_assistant_name="N/A"),
+                dict(assistant_id=1),
+                dict(chair_no=2, cabinet_id=1),
+                dict(from_schedule=False),
+                dict(date=date(2000, 1, 1)),
+            ]
+        ):
+            db.add(Shift(**(dict(id=index + 1, from_schedule=True, date=date.today(), type="morning") | fields)))
+    data = (await client.get("staff/today")).json()
+    assert data["filled"] == 1 and data["required"] == 2
+    assert [gap["id"] for gap in data["gaps"]] == [4]
 
 
 async def test_review_launch(client):
@@ -428,7 +456,17 @@ async def test_named_feedback_admin_only(client):
     (row,) = result["items"]
     assert row["author"] == "А" and row["recipient"] == "Б" and row["submitted"]
     assert [r["value"] for r in row["responses"]] == body["answers"]
-    for filters in [{"before": row["id"]}, {"recipient": "А"}, {"author": "Б"}]:
+    same_day = dict(author_id=1, recipient_id=2, start=row["day"], end=row["day"])
+    assert (await client.post("feedback/journal", json=same_day)).json() == result
+    assert (await client.post("feedback/journal", json=dict(start="2026-01-02", end="2026-01-01"))).status_code == 422
+    for filters in [
+        {"author_id": 9},
+        {"recipient_id": 1},
+        {"end": "1999-01-01"},
+        {"before": row["id"]},
+        {"recipient": "А"},
+        {"author": "Б"},
+    ]:
         assert (await client.post("feedback/journal", json=filters)).json()["items"] == []
 
     async with repositories.async_session.begin() as db:

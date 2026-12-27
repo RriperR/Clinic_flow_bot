@@ -39,6 +39,12 @@ async def list_staff(employee=manager_dependency):
     )
 
 
+@router.get("/today")
+async def today(employee=manager_dependency):
+    db, _ = employee
+    return await use_cases.coverage(SqlStaffStore(db), date.today())
+
+
 @router.get("/report")
 async def shift_report(
     start: date | None = None,

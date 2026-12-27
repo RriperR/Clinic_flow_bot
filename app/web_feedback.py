@@ -1,3 +1,5 @@
+from datetime import date
+
 from fastapi import APIRouter
 from pydantic import BaseModel, Field
 
@@ -35,6 +37,10 @@ class Template(BaseModel):
 class JournalFilter(BaseModel):
     author: str = Field("", max_length=255)
     recipient: str = Field("", max_length=255)
+    author_id: int | None = None
+    recipient_id: int | None = None
+    start: date | None = None
+    end: date | None = None
     before: int | None = None
 
 

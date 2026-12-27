@@ -8,11 +8,14 @@ from app.infrastructure.db.auth import lock_phone
 from app.infrastructure.db.models import (
     Account,
     Appointment,
+    Branch,
+    Cabinet,
     LoginCode,
     LoginIdentity,
     PasskeyChallenge,
     ScheduleIssue,
     Shift,
+    SterilizationRoom,
     WebSession,
     Worker,
 )
@@ -102,6 +105,17 @@ class SqlStaffStore(SqlStore):
             raise errors.InvalidInputError(str(exc)) from exc
         except JobConflictError as exc:
             raise errors.ConflictError(str(exc)) from exc
+
+    async def scheduled(self, day):
+        stmt = (
+            select(Shift, Branch.name, Cabinet.name)
+            .outerjoin(Branch, Branch.id == Shift.branch_id)
+            .outerjoin(SterilizationRoom, SterilizationRoom.cabinet_id == Shift.cabinet_id)
+            .outerjoin(Cabinet, Cabinet.id == SterilizationRoom.cabinet_id)
+            .where(Shift.from_schedule, Shift.date == day)
+            .order_by(Shift.type.desc(), Shift.branch_id, Shift.id)
+        )
+        return (await self.session.execute(stmt)).all()
 
     async def plan(self, worker_id, today, roles):
         stmt = employee_shifts(

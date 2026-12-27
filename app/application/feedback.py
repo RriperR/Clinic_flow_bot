@@ -19,7 +19,7 @@ class FeedbackStore(Transaction, Protocol):
     async def access(self, actor): ...
     async def worker(self, worker_id): ...
     async def answers(self, worker_id): ...
-    async def journal(self, author_filter, recipient_filter, before, limit): ...
+    async def journal(self, filters, limit): ...
     async def pending(self, worker, today, pair_id, survey_id): ...
 
 
@@ -110,12 +110,16 @@ async def summary(store: FeedbackStore, actor, worker_id):
 
 
 async def journal(store: FeedbackStore, actor, filters):
-    rows = await store.journal(filters.author, filters.recipient, filters.before, 21)
+    if filters.start and filters.end and filters.start > filters.end:
+        raise errors.InvalidInputError()
+    rows = await store.journal(filters, 21)
     return dict(
         more=len(rows) > 20,
         items=[
             dict(
                 id=row.id,
+                author_id=row.subject_id,
+                recipient_id=row.object_id,
                 author=author_label,
                 recipient=recipient_label,
                 title=row.survey,
