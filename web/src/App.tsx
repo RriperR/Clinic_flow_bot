@@ -13,6 +13,7 @@ import { ShiftsPage } from './pages/ShiftsPage'
 import { Brand } from './components/Brand'
 import { useSession } from './hooks/useSession'
 import { useInstall } from './hooks/useInstall'
+import { Results } from './quizzes/Results'
 import { Reports } from './pages/Reports'
 import { Directory } from './pages/Directory'
 import { Home } from './pages/Home'
@@ -80,7 +81,7 @@ export function App() {
             element={<Quizzes manager={profile.can_view_team} assign={false} />}
           />
           <Route path="/knowledge/:articleId?/:mode?" element={<Knowledge edit={profile.can_view_team} />} />
-          <Route path="/reports" element={<Reports profile={profile} />} />
+          <Route path="/reports/:view?" element={<Reports profile={profile} />} />
           <Route
             path="/profile"
             element={
@@ -99,6 +100,7 @@ export function App() {
                 path="/directory/:personId?/:mode?"
                 element={<Directory admin={profile.can_manage_roles} />}
               />
+              <Route path="/results" element={<Results />} />
               <Route path="/assign-test/:testId?/:copyId?" element={<Quizzes manager assign />} />
             </>
           )}

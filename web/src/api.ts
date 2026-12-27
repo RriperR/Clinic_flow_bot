@@ -1,4 +1,5 @@
 export interface Shift {
+  finished?: boolean
   avatar?: string | null
   speciality?: string | null
   id: number
@@ -44,6 +45,7 @@ export interface StaffRecord {
 }
 
 export interface Profile {
+  today: string
   avatar?: string | null
   can_take_shifts: boolean
   can_manage_roles: boolean

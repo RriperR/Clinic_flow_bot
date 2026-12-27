@@ -13,7 +13,7 @@ type Props = {
   refreshAttempts: () => Promise<void>
   copy: (id: number) => void
 }
-type Quiz = {
+export type Quiz = {
   id: number
   title: string
   total: number
@@ -23,7 +23,7 @@ type Quiz = {
 }
 type Review = { text: string; chosen: string[]; correct: string[]; ok: boolean }
 
-function Breakdown({ id }: { id: number }) {
+export function Breakdown({ id }: { id: number }) {
   const { data, failed, reload } = useQuery<Review[]>('quizzes/results/' + id)
   if (failed)
     return (

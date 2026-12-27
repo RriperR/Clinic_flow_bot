@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import { request } from '../api'
+import { useQuery } from '../hooks/useQuery'
+import { State } from '../components/Navigation'
 
 type CommentBatch = {
   period: string
@@ -46,62 +47,33 @@ function CommentHistory({ data }: { data: Ratings }) {
 }
 
 export function ReviewSummary({ worker }: { worker?: number }) {
-  const [data, setData] = useState<Ratings>()
-  const [failed, setFailed] = useState(false)
-  const [busy, setBusy] = useState(false)
-  async function load() {
-    setFailed(false)
-    setBusy(true)
-    try {
-      setData(
-        await request<Ratings>('feedback/summary' + (worker === undefined ? '' : '?worker_id=' + worker)),
-      )
-    } catch {
-      setFailed(true)
-    } finally {
-      setBusy(false)
-    }
-  }
+  const { data, failed, reload } = useQuery<Ratings>(
+    'feedback/summary' + (worker === undefined ? '' : '?worker_id=' + worker),
+  )
+  if (failed) return <State retry={reload}>Не удалось загрузить оценки</State>
+  if (!data) return <State>Загружаю оценки…</State>
   return (
-    <details
-      className="reviews"
-      onToggle={e => {
-        if (e.currentTarget.open) void load()
-      }}
-    >
-      <summary>{worker === undefined ? 'Как меня оценивают коллеги' : 'Оценки коллег'} ▾</summary>
+    <section className="reviews summary">
       <p>
         Сводка обновляется 8-го числа. По каждому вопросу копим ответы до тех пор, пока не ответят три разных
         коллеги. Все накопленные оценки учитываем вместе в том месяце, когда набралось три автора.
       </p>
-      {failed ? (
-        <button className="link" onClick={() => void load()}>
-          Не удалось загрузить · Повторить
-        </button>
-      ) : busy ? (
-        <p>Загружаю…</p>
-      ) : (
-        data && (
-          <>
-            {!data.ratings.length && !data.comments.length && !data.history.length && (
-              <p>Пока нет опубликованных ответов.</p>
-            )}
-            {data.ratings.map((r, i) => (
-              <article key={i}>
-                <small>{r.title}</small>
-                <strong>{r.question}</strong>
-                <p>
-                  {data.period} · {r.month ?? '—'}　6 месяцев · {r.half ?? '—'}
-                </p>
-                <p>
-                  За всё время · {r.total} из 5 ({r.count} оценок)
-                </p>
-              </article>
-            ))}
-            <CommentHistory data={data} />
-          </>
-        )
+      {!data.ratings.length && !data.comments.length && !data.history.length && (
+        <p>Пока нет опубликованных ответов.</p>
       )}
-    </details>
+      {data.ratings.map((r, i) => (
+        <article key={i}>
+          <small>{r.title}</small>
+          <strong>{r.question}</strong>
+          <p>
+            {data.period} · {r.month ?? '—'}　6 месяцев · {r.half ?? '—'}
+          </p>
+          <p>
+            За всё время · {r.total} из 5 ({r.count} оценок)
+          </p>
+        </article>
+      ))}
+      <CommentHistory data={data} />
+    </section>
   )
 }

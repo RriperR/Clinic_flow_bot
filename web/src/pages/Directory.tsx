@@ -1,7 +1,8 @@
-import { useParams, useNavigate, Navigate } from 'react-router-dom'
+import { Link, useParams, useNavigate, Navigate } from 'react-router-dom'
 import { Back, State, useOpen } from '../components/Navigation'
 import { useDialog, useDraft } from '../components/Dialog'
 import { ChevronRight } from 'lucide-react'
+import { EmployeeTests } from '../quizzes/Results'
 import { EmployeeShifts } from '../reports/ShiftReport'
 import { ReviewSummary } from '../reports/ReviewSummary'
 import { Avatar } from '../components/Avatar'
@@ -128,7 +129,14 @@ export function Directory({ admin }: { admin: boolean }) {
         )}
       </>
     )
-  if (mode && (mode !== 'edit' || !canEdit || !original?.active)) return <Navigate to="/directory" replace />
+  const access = mode === 'access'
+  if (
+    mode &&
+    (!['edit', 'access', 'ratings', 'tests'].includes(mode) ||
+      ((editing || access) && !canEdit) ||
+      !original?.active)
+  )
+    return <Navigate to="/directory" replace />
   return (
     <div className="reports">
       {draft.guard}
@@ -146,7 +154,7 @@ export function Directory({ admin }: { admin: boolean }) {
       )}
       {person ? (
         <>
-          {editing && original ? (
+          {(editing || access) && original ? (
             <Back to={'/directory/' + original.id}>К карточке</Back>
           ) : (
             <Back to="/directory">К списку сотрудников</Back>
@@ -169,7 +177,7 @@ export function Directory({ admin }: { admin: boolean }) {
               Обновить карточку
             </button>
           )}
-          {original && !editing && (
+          {original && !editing && !access && (
             <>
               <section className="summary staff-card">
                 <Avatar photo={original.avatar} name={original.name || '?'} />
@@ -191,17 +199,49 @@ export function Directory({ admin }: { admin: boolean }) {
                     Изменить данные и должности
                   </button>
                 )}
-                {original.active && admin && (
-                  <button className="link" disabled={busy} onClick={changeSeniority}>
-                    {senior ? 'Снять права старшей медсестры' : 'Назначить старшей медсестрой'}
-                  </button>
+                {original.active && canEdit && (
+                  <Link className="link" to={'/directory/' + original.id + '/access'}>
+                    Управление доступом
+                  </Link>
                 )}
               </section>
               {original.active && original.id !== null && (
                 <>
-                  <ReviewSummary worker={original.id} />
-                  <h2>Статистика смен</h2>
-                  <EmployeeShifts worker={original.id} roles={original.roles} />
+                  <div className="card-tabs">
+                    {(
+                      [
+                        ['', 'Смены'],
+                        ['ratings', 'Оценки'],
+                        ['tests', 'Тесты'],
+                      ] as const
+                    ).map(([key, title]) => (
+                      <Link
+                        aria-current={(mode ?? '') === key ? 'page' : undefined}
+                        key={key}
+                        to={'/directory/' + original.id + (key ? '/' + key : '')}
+                      >
+                        {title}
+                      </Link>
+                    ))}
+                  </div>
+                  {mode === 'ratings' ? (
+                    <>
+                      <h2>Оценки коллег</h2>
+                      <ReviewSummary worker={original.id} />
+                      {admin && (
+                        <Link className="choice" to={'/reports/journal?recipient=' + original.id}>
+                          Журнал оценок сотрудника
+                        </Link>
+                      )}
+                    </>
+                  ) : mode === 'tests' ? (
+                    <EmployeeTests worker={original.id} />
+                  ) : !mode ? (
+                    <>
+                      <h2>Статистика смен</h2>
+                      <EmployeeShifts key={original.id} worker={original.id} roles={original.roles} />
+                    </>
+                  ) : null}
                 </>
               )}
             </>
@@ -364,13 +404,21 @@ export function Directory({ admin }: { admin: boolean }) {
               </button>
             </form>
           )}
-          {editing && original?.active && (
+          {access && original?.active && (
             <>
               <h2>Управление доступом</h2>
-              {changes && <p>Сначала сохраните изменения или вернитесь к карточке.</p>}
+              <section className="summary access-panel">
+                <strong>{original.name}</strong>
+                {original.active && admin && (
+                  <button className="link" disabled={busy} onClick={changeSeniority}>
+                    {senior ? 'Снять права старшей медсестры' : 'Назначить старшей медсестрой'}
+                  </button>
+                )}
+              </section>
+              <h3>Сброс и отключение доступа</h3>
             </>
           )}
-          {editing && original?.active && (
+          {access && original?.active && (
             <button
               className="logout"
               disabled={busy || !!changes}
@@ -390,7 +438,7 @@ export function Directory({ admin }: { admin: boolean }) {
               Сбросить доступ при потере телефона
             </button>
           )}
-          {canEdit && (editing || !original.active) && (
+          {canEdit && (access || !original.active) && (
             <button
               className="logout"
               disabled={busy || !!changes}

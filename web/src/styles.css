@@ -1275,3 +1275,102 @@ nav a {
     font-size: 11px;
   }
 }
+.dashboard > h2,
+.dashboard > .heading {
+  margin: 24px 0 12px;
+}
+.dashboard .work-links {
+  margin: 12px 0;
+}
+.dashboard .work-links span,
+.coverage article,
+.personal-counts {
+  overflow-wrap: anywhere;
+}
+.dashboard .work-links b {
+  background: var(--mint);
+  border-radius: 16px;
+  padding: 2px 9px;
+  color: var(--teal);
+}
+.dashboard .primary,
+.dashboard .hero {
+  margin: 14px 0;
+}
+.coverage {
+  background: white;
+  border-radius: var(--radius);
+  padding: 16px;
+  margin: 12px 0;
+}
+.coverage .heading {
+  margin: 0 0 12px;
+  flex-wrap: wrap;
+}
+.coverage h2 {
+  font-size: 18px;
+}
+.coverage strong {
+  font-size: 26px;
+}
+.coverage progress {
+  display: block;
+  width: 100%;
+  height: 10px;
+  accent-color: var(--teal);
+  margin: 4px 0 12px;
+}
+.coverage article {
+  border-top: 1px solid var(--line);
+  margin-top: 10px;
+  padding-top: 10px;
+}
+.coverage article b {
+  display: block;
+}
+.personal-counts {
+  display: grid;
+  grid-template-columns: 1fr auto;
+}
+.personal-counts span {
+  font-size: 14px;
+  color: var(--muted);
+}
+.personal-counts svg {
+  grid-column: 2;
+  grid-row: 1/3;
+  align-self: center;
+}
+.staff-card > a,
+.access-panel .link {
+  width: 100%;
+  justify-content: center;
+  min-height: 44px;
+}
+.card-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  margin: 16px 0;
+  background: #e4eeea;
+  padding: 4px;
+  border-radius: 16px;
+}
+.card-tabs a {
+  padding: 11px 0;
+  text-align: center;
+  border-radius: 12px;
+  color: var(--teal);
+  font-size: 14px;
+  font-weight: 600;
+}
+.card-tabs [aria-current] {
+  background: white;
+  box-shadow: 0 1px 5px #12363114;
+}
+.reviews .editor label,
+.reviews .editor input,
+.reviews .editor select {
+  min-width: 0;
+  width: 100%;
+  max-width: 100%;
+}

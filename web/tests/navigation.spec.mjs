@@ -7,6 +7,8 @@ async function session(page, team, admin) {
     if (path === 'feedback/journal') journalCalls++
     const data = {
       'auth/me': { name: 'Тест', can_view_team: team, can_manage_roles: admin, shifts: [], roles: [] },
+      'staff/today': { day: '2026-12-02', required: 0, filled: 0, gaps: [] },
+      'quizzes/pending': [],
       'feedback/count': { count: 0 },
       'feedback/journal': {
         items: [
@@ -38,7 +40,7 @@ async function session(page, team, admin) {
 test('opening a response keeps the filtered journal intact', async ({ page }) => {
   const calls = await session(page, true, true)
   await page.getByText('Отчёты', { exact: true }).click()
-  await page.getByText('Кто кого оценил').click()
+  await page.getByText('Журнал оценок').click()
   const panel = page.getByText('Оценки и комментарии')
   await panel.click()
   await expect(page.getByText('Всё отлично')).toBeVisible()
@@ -118,7 +120,12 @@ for (const admin of [false, true]) {
     await expect(page.getByRole('rowheader', { name: 'По графику' })).toBeVisible()
     await page.getByText('Как ассистент').click()
     await expect(page.getByText('Отдано смен', { exact: true })).toBeVisible()
-    await page.getByText('Оценки коллег').click()
+    await page.route('**/api/quizzes/worker/7', r =>
+      r.fulfill({ json: [{ id: 2, title: 'Инструкция', score: 0, total: 3 }] }),
+    )
+    await page.getByRole('link', { name: 'Тесты', exact: true }).click()
+    await expect(page.getByText('Сдан · 0 из 3')).toBeVisible()
+    await page.getByRole('link', { name: 'Оценки', exact: true }).click()
     await expect(page.getByText('Пока нет опубликованных ответов.')).toBeVisible()
     const promote = page.getByText('Назначить старшей медсестрой')
     if (admin) {
@@ -126,13 +133,14 @@ for (const admin of [false, true]) {
         employee.roles = route.request().postDataJSON().roles
         return route.fulfill({ json: employee.roles })
       })
+      await page.getByText('Управление доступом').click()
       await promote.click()
       await page.getByRole('dialog').getByText('Назначить', { exact: true }).click()
       await expect(page.getByText('Врач · Старшая медсестра')).toBeVisible()
     } else {
       await expect(promote).toHaveCount(0)
       await page.getByText('Отчёты', { exact: true }).click()
-      await expect(page.getByText('Кто кого оценил')).toHaveCount(0)
+      await expect(page.getByText('Журнал оценок')).toHaveCount(0)
     }
   })
 }
@@ -281,4 +289,77 @@ test('instrument photos and survey answers block accidental navigation', async (
   await page.goBack()
   await page.getByRole('dialog').getByText('Отмена').click()
   await expect(page.getByRole('button', { name: '5', exact: true })).toHaveAttribute('aria-pressed', 'true')
+})
+
+test('combined roles see doctor team, open places, signup and assigned tests on a phone', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 740 })
+  await session(page, true, false)
+  const day = '2026-12-02'
+  await page.route('**/api/auth/me', r =>
+    r.fulfill({
+      json: {
+        name: 'Тест',
+        roles: ['head_nurse', 'doctor'],
+        can_view_team: true,
+        can_take_shifts: true,
+        today: day,
+        shifts: [
+          { id: 1, day, type: 'morning', finished: true, doctor: 'Прошлая смена' },
+          { id: 2, day, type: 'evening', team: { planned: 'Сотрудник А', actual: 'Сотрудник Б' } },
+          { id: 3, day, type: 'evening', team: { assistant_required: false } },
+        ],
+      },
+    }),
+  )
+  await page.route('**/api/staff/today', r =>
+    r.fulfill({
+      json: {
+        day,
+        required: 2,
+        filled: 1,
+        gaps: [{ id: 1, branch: 'Шамиля', room: '2 · кресло 2', type: 'morning', target: 'Врач' }],
+      },
+    }),
+  )
+  await page.route('**/api/quizzes/pending', r =>
+    r.fulfill({ json: [{ id: 5, title: 'Гигиена', started: true }] }),
+  )
+  await page.reload()
+  await page.getByText('Без записи · 1').click()
+  await expect(page.getByText(/Шамиля/)).toBeVisible()
+  await expect(page.getByText('Прошлая смена')).toHaveCount(0)
+  await expect(page.getByText('Ассистент не требуется')).toBeVisible()
+  await expect(page.getByText('По графику · Сотрудник А')).toBeVisible()
+  await expect(page.getByText('Записан ассистент · Сотрудник Б')).toBeVisible()
+  await expect(page.getByText('Записаться на смену')).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Продолжить · Гигиена' })).toHaveAttribute('href', '#/tests/5')
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320)
+  await page.getByText('Результаты тестирования').click()
+  await expect(page.getByText('Тесты ещё не назначали')).toBeVisible()
+  await page.goto('/#/reports/journal')
+  await expect(page).toHaveURL(/#\/reports$/)
+})
+
+test('journal uses exact employee IDs and an inclusive shift date', async ({ page }) => {
+  await session(page, true, true)
+  await page.route('**/api/staff/directory?include_archived=true', r =>
+    r.fulfill({ json: [1, 2].map(id => ({ id, name: 'Тёзка', active: true })) }),
+  )
+  await page.goto('/#/reports/journal?recipient=2')
+  await expect(page.getByLabel('Кого оценили')).toHaveValue('2')
+  await page.getByLabel('Кто оценил').selectOption('1')
+  await page.getByLabel('Дата смены с').fill('2026-12-02')
+  await page.getByLabel('По включительно').fill('2026-12-02')
+  const sent = page.waitForRequest('**/api/feedback/journal')
+  await page.getByText('Показать ответы').click()
+  expect((await sent).postDataJSON()).toEqual({
+    author_id: 1,
+    recipient_id: 2,
+    start: '2026-12-02',
+    end: '2026-12-02',
+  })
+  await page.getByText('Сбросить фильтры').click()
+  await expect(page.getByLabel('Кого оценили')).toHaveValue('')
 })
