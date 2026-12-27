@@ -75,7 +75,7 @@ async def test_sync_schedule(monkeypatch):
         assert await repo.sync_schedule([changed]) == 1
         future = (await db.scalars(select(Shift).where(Shift.date > day))).one()
         assert future.doctor_name == "Г" and future.scheduled_assistant_name == "Елена"
-        await repo.sync_schedule([first] * 30)
+        await repo.sync_schedule([first] * 30, truncated=True)
         assert len((await db.scalars(select(Shift))).all()) == 7
     await engine.dispose()
 
@@ -94,4 +94,30 @@ async def test_incomplete_date_preserves_previous_slots():
         assert set(await db.scalars(select(Shift.doctor_name))) == {"А", "Б"}
         await repo.sync_schedule([other])
         assert list(await db.scalars(select(Shift.doctor_name))) == ["Б"]
+    await engine.dispose()
+
+
+async def test_missing_date_requires_explicit_vacancy_and_never_removes_bookings():
+    from app.infrastructure.db.models import ScheduleIssue
+
+    engine = create_async_engine("sqlite+aiosqlite://")
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+    day = datetime.now().date() + timedelta(days=2)
+    async with async_sessionmaker(engine)() as db:
+        repo = SqlAlchemyShiftRepository(db)
+        first = ShiftImportRow("А", day, "morning", cabinet="1", assistant_required=False)
+        booked = ShiftImportRow("Б", day, "morning", cabinet="2")
+        other = ShiftImportRow("В", day + timedelta(days=1), "evening", cabinet="3")
+        await repo.sync_schedule([first, booked])
+        assert (await db.scalar(select(Shift).where(Shift.cabinet == "1"))).assistant_required is False
+        (await db.scalar(select(Shift).where(Shift.cabinet == "2"))).assistant_id = 5
+        await repo.sync_schedule([other])
+        assert await db.scalar(select(ScheduleIssue).where(ScheduleIssue.day == day))
+        assert set(await db.scalars(select(Shift.cabinet))) == {"1", "2", "3"}
+        vacancies = {(day, "morning", cabinet) for cabinet in ("1", "2")}
+        await repo.sync_schedule([other], empty_chairs=vacancies, protected_dates={day})
+        assert set(await db.scalars(select(Shift.cabinet))) == {"1", "2", "3"}
+        await repo.sync_schedule([other], empty_chairs=vacancies)
+        assert set(await db.scalars(select(Shift.cabinet))) == {"2", "3"}
     await engine.dispose()

@@ -79,6 +79,7 @@ class Place:
     room_label: str | None
     room_active: bool
     has_plan: bool
+    assistant_required: bool | None = None
     manual: bool = False
 
 

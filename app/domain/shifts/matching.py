@@ -58,3 +58,15 @@ def match_schedule(eligible, aliases, room_ids, branches, ordinary):
             )
         )
     return resolved, issues
+
+
+def can_remove_import(shift, *, covered, protected, truncated):
+    """Only an unambiguous snapshot may retire a free imported place."""
+    return (
+        covered
+        and not truncated
+        and shift.date not in protected
+        and shift.from_schedule
+        and not shift.manual
+        and shift.assistant_id is None
+    )

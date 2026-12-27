@@ -42,6 +42,7 @@ async def test_separate_clients():
         await AdminSyncService(gateway, Mock(), Mock(), Mock(), repo).sync_shifts()
         a, b = repo.sync_schedule.await_args.args[0]
         assert a.doctor_alias == "Док" and a.assistant_alias == "Асс"
+        assert b.assistant_required is False
         assert not b.assistant_alias and not b.scheduled_assistant_name
         reader.open_by_key.assert_called_once_with("source")
         reader.open_by_key.return_value.worksheet.assert_called_once_with("Таблицы")
@@ -130,6 +131,7 @@ def test_no_assistant_overrides_stale_alias(marker):
     skipped = []
     [shift] = parse_schedule(schedule_rows([HEADER, row]), skipped)
     assert not skipped
+    assert shift.assistant_required is False
     assert shift.doctor_alias == "Док" and shift.cabinet == "2"
     assert shift.assistant_alias is None and shift.scheduled_assistant_name is None
     assert parse_schedule([row[:7]])[0].scheduled_assistant_name is None

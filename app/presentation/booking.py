@@ -72,6 +72,7 @@ def present(actor, day, slot, schedule):
                     shift_id=row.id,
                     avatar=avatars.get(row.doctor_id),
                     cabinet_id=row.cabinet_id,
+                    **({"assistant_required": False} if row.assistant_required is False else {}),
                     label=("⭐ " if preferred else "") + labels[row.id],
                 )
             )

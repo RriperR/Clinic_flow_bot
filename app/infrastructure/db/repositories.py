@@ -32,6 +32,7 @@ from app.domain.repositories import (
     SurveyRepository,
     WorkerRepository,
 )
+from app.domain.shifts.matching import can_remove_import
 from app.domain.shifts.value_objects import future_slot, ShiftImportRow
 from app.domain.workers.roles import MAIN_BRANCH
 from app.infrastructure.db.audit import record, record_telegram, telegram_actor
@@ -70,6 +71,7 @@ from app.infrastructure.db.models import (
     KnowledgeManipulation as KnowledgeManipulationModel,
     KnowledgeSection as KnowledgeSectionModel,
     Pair as PairModel,
+    ScheduleIssue,
     Shift as ShiftModel,
     ShiftPlan,
     ShiftSession,
@@ -252,6 +254,7 @@ class SqlAlchemyWorkerRepository(WorkerRepository):
                 if any(normalize_phone(row.phone) == phone for row in rows):
                     return None
                 worker.phone = phone
+                worker.staff_version += 1
                 record(session, worker.id, "staff.phone_link", worker.id, source="telegram")
                 return worker.id
             matches = [row for row in rows if row.active_employee and normalize_phone(row.phone) == phone]
@@ -464,7 +467,12 @@ class SqlAlchemyShiftRepository(ShiftRepository):
                 await session.commit()
 
     async def sync_schedule(
-        self, records: list[ShiftImportRow], *, protected_dates: set[date_cls | None] | None = None
+        self,
+        records: list[ShiftImportRow],
+        *,
+        protected_dates: set[date_cls | None] | None = None,
+        empty_chairs: set[tuple[date_cls, str, str]] | None = None,
+        truncated: bool = False,
     ) -> int:
         """Reconcile unstarted slots only on dates represented in the snapshot."""
         if not records:
@@ -473,19 +481,24 @@ class SqlAlchemyShiftRepository(ShiftRepository):
             if session.get_bind().dialect.name == "postgresql":
                 await session.execute(text("SELECT pg_advisory_xact_lock(4819021)"))
             now = datetime.now()
-            may_be_truncated = len(records) == 30
+            vacancies = empty_chairs or set()
             records, unresolved = await resolve_schedule(session, records, now)
             # Missing rows cannot prove deletion when part of a snapshot was rejected.
             incomplete = unresolved.union(protected_dates or ())
-            may_be_truncated = may_be_truncated or None in incomplete
+            may_be_truncated = truncated or None in incomplete
             dates = {row.date for row in records}
             if not dates:
                 if owns:
                     await session.commit()
                 return 0
-            # The current sheet may truncate at exactly 30 rows. Larger exports have lifted that cap.
+            warning = "Дата отсутствует в графике. Сохранены ранее загруженные смены."
+            await session.execute(delete(ScheduleIssue).where(ScheduleIssue.message == warning))
+            missing = set()
             rows = await session.scalars(
-                select(ShiftModel).where(ShiftModel.date.in_(dates)).order_by(ShiftModel.id).with_for_update()
+                select(ShiftModel)
+                .where(ShiftModel.date >= now.date(), ShiftModel.from_schedule)
+                .order_by(ShiftModel.id)
+                .with_for_update()
             )
             pending = {row.import_key(): row for row in records if future_slot(row.date, row.type, now)}
             removed = 0
@@ -506,16 +519,16 @@ class SqlAlchemyShiftRepository(ShiftRepository):
                     doctor_position=shift.plan.doctor_position if shift.plan else None,
                     assistant_position=shift.plan.assistant_position if shift.plan else None,
                 )
-                if previous.import_key() in pending:
-                    del pending[previous.import_key()]
-                elif (
-                    not may_be_truncated
-                    and shift.date not in incomplete
-                    and shift.from_schedule
-                    and shift.assistant_id is None
-                ):
+                covered = shift.date in dates or (shift.date, shift.type, shift.cabinet) in vacancies
+                incoming = pending.pop(previous.import_key(), None)
+                if incoming:
+                    shift.assistant_required = incoming.assistant_required
+                elif not covered:
+                    missing.add(shift.date)
+                elif can_remove_import(shift, covered=covered, protected=incomplete, truncated=may_be_truncated):
                     await session.delete(shift)
                     removed += 1
+            session.add_all(ScheduleIssue(day=day, message=warning) for day in missing)
             if pending or removed:
                 record(
                     session,
@@ -552,6 +565,7 @@ class SqlAlchemyShiftRepository(ShiftRepository):
                         branch_id=row.branch_id,
                         manual=False,
                         from_schedule=True,
+                        assistant_required=row.assistant_required,
                         plan=ShiftPlan(doctor_position=row.doctor_position, assistant_position=row.assistant_position)
                         if row.doctor_position or (row.sterilization and row.assistant_position)
                         else None,

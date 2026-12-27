@@ -2,7 +2,7 @@ import asyncio
 import logging
 from datetime import date, datetime, timedelta
 
-from app.application.admin.ports import AdminSyncGateway
+from app.application.admin.ports import AdminSyncGateway, ScheduleRows
 from app.application.knowledge_base.use_case import KnowledgeBaseService
 from app.domain.entities import Pair
 from app.domain.repositories import (
@@ -25,7 +25,8 @@ def parse_schedule(rows: list[list[str]], skipped: list[date | None] | None = No
         if not any(fields):
             continue
         aliases = [cell.strip() for cell in row[7:9]]
-        if len(fields) > 3 and no_assistant_required(fields[3]):
+        optional = len(fields) > 3 and no_assistant_required(fields[3])
+        if optional:
             fields[3] = ""
             aliases = aliases[:1]
         code, day, doctor, planned, speciality, cabinet = (fields + [""] * 6)[:6]
@@ -53,6 +54,7 @@ def parse_schedule(rows: list[list[str]], skipped: list[date | None] | None = No
                 cabinet=cabinet,
                 doctor_alias=doctor_alias,
                 assistant_alias=assistant_alias,
+                assistant_required=False if optional else (True if planned.strip("-") else None),
             )
         )
     if not schedule:
@@ -128,7 +130,20 @@ class AdminSyncService:
             schedule = parse_schedule(rows, skipped)
             if skipped:
                 logger.warning("Skipped invalid schedule rows: %d", len(skipped))
-            count = await self.shifts.sync_schedule(schedule, protected_dates=set(skipped))
+            empty_chairs = set()
+            if isinstance(rows, ScheduleRows):
+                for day, code, room in rows.empty_chairs:
+                    slot = {"1": "morning", "2": "evening"}.get(code)
+                    if slot:
+                        try:
+                            empty_chairs.add((parse_shift_date(day), slot, room))
+                        except ValueError:
+                            skipped.append(None)
+            # The legacy export may be truncated before invalid rows and vacancies are filtered.
+            size = rows.source_size if isinstance(rows, ScheduleRows) else len(rows)
+            count = await self.shifts.sync_schedule(
+                schedule, protected_dates=set(skipped), empty_chairs=empty_chairs, truncated=size == 30
+            )
             self._log_job_event("sync_shifts", "ok", f"rows={count}")
             return count
         except Exception as exc:

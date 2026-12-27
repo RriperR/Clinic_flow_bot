@@ -38,6 +38,7 @@ class SqlBookingStore:
                     doctor_id=r.doctor_id,
                     planned_id=r.planned_id,
                     manual=bool(r.manual),
+                    assistant_required=r.assistant_required,
                     has_plan=r.plan is not None,
                     position_id=r.plan.doctor_position if r.plan else None,
                     branch_id=r.branch_id,

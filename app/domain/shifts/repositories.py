@@ -9,7 +9,12 @@ from app.domain.shifts.value_objects import ShiftImportRow
 class ShiftRepository(Protocol):
     async def clear_all(self) -> None: ...
     async def sync_schedule(
-        self, records: list[ShiftImportRow], *, protected_dates: set[date_cls | None] | None = None
+        self,
+        records: list[ShiftImportRow],
+        *,
+        protected_dates: set[date_cls | None] | None = None,
+        empty_chairs: set[tuple[date_cls, str, str]] | None = None,
+        truncated: bool = False,
     ) -> int: ...
     async def get_by_id(self, shift_id: int) -> Shift | None: ...
     async def get_for_assistant(self, assistant_id: int, date: date_cls, shift_type: str) -> Shift | None: ...

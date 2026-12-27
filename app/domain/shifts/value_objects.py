@@ -27,6 +27,7 @@ class ShiftImportRow:
     cabinet_id: int | None = None
     branch_id: int = 1
     chair_no: int | None = None
+    assistant_required: bool | None = None
 
     def import_key(self):
         # A person may be renamed without changing a published assignment.

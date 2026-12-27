@@ -6,6 +6,7 @@ from urllib.parse import urlparse
 import gspread
 from google.oauth2.service_account import Credentials
 
+from app.application.admin.ports import ScheduleRows
 from app.config import SheetsSettings
 
 SHEETS = "https://www.googleapis.com/auth/spreadsheets"
@@ -22,14 +23,16 @@ def book_id(value: str) -> str:
 def schedule_rows(rows):
     if not rows or [v.strip().casefold() for v in rows[0][7:9]] != ["врач (имя)", "ассистент (имя)"]:
         raise ValueError("Проверьте заголовки H и I в исходном графике")
-    result = []
+    result = ScheduleRows(len(rows) - 1)
     for raw in rows[1:]:
         row = [str(v).strip() for v in (list(raw) + [""] * 9)[:9]]
         # Empty chairs still have date, slot, room and sometimes lookup errors in D:F.
         vacant = row[8].casefold() in ("", "n")
         if row[7].casefold() in ("", "n") and vacant and (not row[3].strip("-") or row[3] in ("#N/A", "#Н/Д")):
+            if row[6] and not row[3].strip("-") and not row[7] and not row[4].strip("-"):
+                result.empty_chairs.add((row[2], row[1], row[6]))
             continue
-        if vacant and (not row[4].strip("-") or row[4] in ("#N/A", "#Н/Д")):
+        if vacant and not row[4].strip("-"):
             row[4] = row[8] = ""
         result.append(row)
     if not result:
