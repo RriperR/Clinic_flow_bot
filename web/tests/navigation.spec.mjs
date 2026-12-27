@@ -111,7 +111,7 @@ for (const admin of [false, true]) {
     await page.route('**/api/feedback/summary?worker_id=7', route =>
       route.fulfill({ json: { ratings: [], comments: [], history: [] } }),
     )
-    await page.getByRole('link', { name: 'Сотрудники' }).click()
+    await page.getByRole('navigation').getByRole('link', { name: 'Сотрудники' }).click()
     const report = page.waitForRequest('**/api/staff/report?worker_id=7&doctor=true')
     await page.getByText(employee.name).click()
     await report
@@ -126,8 +126,8 @@ for (const admin of [false, true]) {
         employee.roles = route.request().postDataJSON().roles
         return route.fulfill({ json: employee.roles })
       })
-      page.once('dialog', dialog => dialog.accept())
       await promote.click()
+      await page.getByRole('dialog').getByText('Назначить', { exact: true }).click()
       await expect(page.getByText('Врач · Старшая медсестра')).toBeVisible()
     } else {
       await expect(promote).toHaveCount(0)
@@ -147,11 +147,138 @@ test('archive restores the original employee with version check', async ({ page 
     person.version++
     return r.fulfill({ json: { ok: true } })
   })
-  await page.getByRole('link', { name: 'Сотрудники' }).click()
+  await page.getByRole('navigation').getByRole('link', { name: 'Сотрудники' }).click()
   await page.getByRole('button', { name: 'Архив · 1' }).click()
   await page.getByText(person.name).click()
-  page.once('dialog', d => d.accept())
   await page.getByText('Восстановить', { exact: true }).click()
+  await page.getByRole('dialog').getByText('Восстановить', { exact: true }).click()
   await page.getByRole('button', { name: 'Работают · 1' }).click()
   await expect(page.getByText(person.name)).toBeVisible()
+})
+
+test('directory back, forward, reload and unsaved employee edits', async ({ page }) => {
+  await session(page, true, true)
+  await page.setViewportSize({ width: 320, height: 740 })
+  const person = { id: 7, name: 'Тестовая запись', active: true, jobs: [], roles: ['assistant'], version: 1 }
+  await page.route('**/api/staff/directory?include_archived=true', r => r.fulfill({ json: [person] }))
+  await page.goto('/#directory')
+  await page.getByRole('searchbox').fill('Тест')
+  await page.getByText(person.name).click()
+  await expect(page).toHaveURL(/directory\/7$/)
+  await expect(page.getByRole('table')).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320)
+  expect(
+    await page
+      .getByRole('navigation')
+      .locator('a')
+      .evaluateAll(links => links.every(el => el.scrollWidth <= el.clientWidth + 1)),
+  ).toBe(true)
+  await page.getByText('Изменить данные и должности').click()
+  const name = page.getByLabel('Фамилия, имя, отчество')
+  await name.fill('Новая фамилия')
+  await page.goBack()
+  await page.getByRole('dialog').getByText('Отмена').click()
+  await expect(name).toHaveValue('Новая фамилия')
+  await page.getByRole('link', { name: 'Главная', exact: true }).click()
+  await page.getByRole('dialog').getByText('Отмена').click()
+  await page.goBack()
+  await page.getByRole('dialog').getByText('Выйти', { exact: true }).click()
+  await expect(page.getByText('Статистика смен')).toBeVisible()
+  await page.goBack()
+  await expect(page.getByRole('searchbox')).toHaveValue('Тест')
+  await page.goForward()
+  await page.reload()
+  await expect(page.getByText(person.name)).toBeVisible()
+})
+test('knowledge links and article editing', async ({ page }) => {
+  await session(page, true, true)
+  await page.route('**/api/knowledge', r =>
+    r.fulfill({ json: [{ id: 2, title: 'Раздел', articles: [{ id: 4, title: 'Статья' }] }] }),
+  )
+  await page.route('**/api/knowledge/archive', r => r.fulfill({ json: [] }))
+  await page.route('**/api/knowledge/articles/4', r =>
+    r.fulfill({ json: { id: 4, title: 'Статья', items: [], files: [] } }),
+  )
+  await page.getByRole('link', { name: 'Знания' }).click()
+  await page.getByText('Статья', { exact: true }).click()
+  await page.reload()
+  await page.getByText('Редактировать', { exact: true }).click()
+  await expect(page.getByLabel('Название статьи')).toHaveValue('Статья')
+  await page.goBack()
+  await expect(page.getByText('Редактировать', { exact: true })).toBeVisible()
+  await page.goBack()
+  await expect(page.getByRole('searchbox')).toBeVisible()
+})
+test('legacy link and discard guard on quiz creation', async ({ page }) => {
+  await session(page, true, true)
+  await page.goto('/#assign-test')
+  await page.getByText('+ Создать тест').click()
+  await page.getByLabel('Название').fill('Черновик')
+  await page.getByText('Отменить создание').click()
+  await page.getByRole('dialog').getByText('Отмена').click()
+  await expect(page.getByLabel('Название')).toHaveValue('Черновик')
+  await page.goBack()
+  await page.getByRole('dialog').getByText('Выйти', { exact: true }).click()
+  await expect(page.getByText('Выберите сохранённый тест')).toBeVisible()
+})
+
+test('narrow employee navigation and assigned test deep link', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 700 })
+  await session(page, false, false)
+  await page.route('**/api/quizzes', r =>
+    r.fulfill({
+      json: [
+        {
+          id: 22,
+          title: 'Техника безопасности',
+          version: 0,
+          answers: [null],
+          questions: [{ text: 'Вопрос', options: ['Да', 'Нет'] }],
+        },
+      ],
+    }),
+  )
+  await page.goto('/#/tests/22')
+  await expect(page.getByText('Начать тест')).toBeVisible()
+  await expect(page.getByRole('navigation').getByRole('link', { name: 'Знания' })).toHaveAttribute(
+    'aria-current',
+    'page',
+  )
+  await expect(page.getByRole('navigation').getByText('Сотрудники')).toHaveCount(0)
+  await expect(page.getByRole('link', { name: 'Профиль', exact: true })).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320)
+})
+
+test('instrument photos and survey answers block accidental navigation', async ({ page }) => {
+  await session(page, false, false)
+  await page.route('**/api/instruments', r =>
+    r.fulfill({
+      json: {
+        items: [
+          { id: 1, name: 'Набор', room: 'Кабинет', destinations: [{ id: 3, name: 'Стерилизационная' }] },
+        ],
+        history: [],
+      },
+    }),
+  )
+  await page.route('**/api/feedback', r =>
+    r.fulfill({
+      json: [
+        { id: 2, day: '2026-12-27', colleague: 'Коллега', questions: [{ text: 'Вопрос', rating: true }] },
+      ],
+    }),
+  )
+  await page.getByText('Инструменты').click()
+  await page.getByText('Набор').click()
+  await page
+    .getByLabel('До перемещения')
+    .setInputFiles({ name: 'sample.png', mimeType: 'image/png', buffer: Buffer.from('test') })
+  await page.goBack()
+  await page.getByRole('dialog').getByText('Выйти', { exact: true }).click()
+  await page.getByRole('navigation').getByText('Главная').click()
+  await page.getByText('Оценить коллегу').click()
+  await page.getByRole('button', { name: '5', exact: true }).click()
+  await page.goBack()
+  await page.getByRole('dialog').getByText('Отмена').click()
+  await expect(page.getByRole('button', { name: '5', exact: true })).toHaveAttribute('aria-pressed', 'true')
 })
