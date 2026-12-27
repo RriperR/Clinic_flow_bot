@@ -1716,3 +1716,45 @@ nav a {
 .quizzes fieldset label {
   scroll-margin-block: 150px;
 }
+
+.shift-heading,
+.shift-modes {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.shift-modes {
+  margin: 12px 0;
+}
+.shift-modes button {
+  flex: 1 0 auto;
+  background: var(--mint);
+  color: var(--teal);
+  font-size: 14px;
+  border-radius: 12px;
+  padding: 8px 10px;
+  min-height: 44px;
+}
+.shift-modes button[aria-pressed='true'] {
+  background: var(--teal);
+  color: white;
+}
+.active-shift .choice small {
+  display: block;
+  color: var(--muted);
+  margin: 4px 0 8px;
+}
+.active-shift select {
+  margin: 8px 0;
+}
+.active-shift p[role='status']:empty {
+  display: none;
+}
+.decision h2 {
+  white-space: pre-line;
+}
+.heading .link {
+  flex-shrink: 0;
+}

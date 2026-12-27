@@ -620,3 +620,67 @@ test('quiz load failure is distinct from empty and retry keeps the answer', asyn
   await expect(page.locator('.attempt-status')).toContainText('Сохранено')
   await expect(page.getByRole('radio').first()).toBeChecked()
 })
+
+test('booking reconciles a failed write and separates management from signup', async ({ page }) => {
+  await session(page, true, true)
+  await page.route('**/api/auth/me', r =>
+    r.fulfill({
+      json: {
+        name: 'Тест',
+        roles: ['assistant', 'doctor'],
+        can_take_shifts: true,
+        can_view_team: true,
+        can_manage_roles: true,
+        shifts: [],
+      },
+    }),
+  )
+  let current = null,
+    requests = 0
+  await page.route('**/api/shifts', r => {
+    if (r.request().method() === 'POST') {
+      requests++
+      expect(r.request().postDataJSON()).toMatchObject({ action: 'manual', target: 2, branch_id: 2 })
+      if (requests === 2) current = { id: 1, name: 'Врач · Гамидова' }
+      return r.fulfill({ status: 503 })
+    }
+    return r.fulfill({
+      json: {
+        day: '2026-12-27',
+        slot: 'morning',
+        assistant: true,
+        manager: true,
+        current,
+        free: [],
+        branches: [
+          { id: 1, name: 'Шамиля' },
+          { id: 2, name: 'Гамидова' },
+        ],
+        doctors: [{ id: 2, name: 'Врач' }],
+        rooms: [{ id: 4, name: 'Стерилизационная Шамиля' }],
+        slots: [],
+      },
+    })
+  })
+  await page.reload()
+  await page.getByRole('navigation').getByText('Смены').click()
+  await expect(page.getByText('Обновить', { exact: true })).toHaveCount(1)
+  await page.getByText('К врачу вручную').click()
+  await page.getByLabel('Выбрать врача').selectOption('2')
+  await page.getByLabel('Филиал смены').selectOption('2')
+  const submit = async () => {
+    await page.getByRole('button', { name: 'Записаться', exact: true }).click()
+    const dialog = page.getByRole('dialog')
+    await expect(dialog).toContainText('Врач · Гамидова')
+    await dialog.getByRole('button', { name: 'Записаться' }).click()
+  }
+  await submit()
+  await expect(page.getByText(/Сейчас записи нет/)).toBeInViewport()
+  await expect(page.getByLabel('Филиал смены')).toHaveValue('2')
+  await submit()
+  await expect(page.getByText(/Ваша смена/)).toBeVisible()
+  await expect(page.getByText('Создать смену', { exact: true })).toHaveCount(0)
+  await page.getByText('Управление', { exact: true }).click()
+  await expect(page.getByText('Создать смену', { exact: true })).toBeVisible()
+  expect(requests).toBe(2)
+})
