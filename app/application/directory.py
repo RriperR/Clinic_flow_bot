@@ -185,6 +185,7 @@ async def me(
         week, month = report["shifts_week"], report["shifts_month"]
     return {
         **permissions,
+        "worker_id": worker.id,
         "today": date.today(),
         "avatar": worker.avatar_key,
         "name": worker.full_name,

@@ -17,7 +17,8 @@ formats = {
 
 class KnowledgeStore(Transaction, Protocol):
     async def article(self, article_id, lock=False): ...
-    async def section(self, section_id): ...
+    async def section(self, section_id, lock=False): ...
+    async def search(self, query): ...
     async def file(self, key): ...
     async def new_section(self, title): ...
     async def new_article(self, title, section_id): ...
@@ -68,6 +69,24 @@ async def create_section(store: KnowledgeStore, actor, data):
     store.audit(actor.id, "section.create", section.id)
     await store.commit()
     return {"ok": True}
+
+
+async def rename_section(store: KnowledgeStore, actor, section_id, data):
+    section = await store.section(section_id, lock=True)
+    if not section or not section.is_active:
+        raise errors.MissingError()
+    if section.title != data.previous:
+        raise errors.ConflictError()
+    if not data.title.strip():
+        raise errors.InvalidInputError()
+    section.title = data.title.strip()
+    store.audit(actor.id, "section.rename", section_id)
+    await store.commit()
+    return {"ok": True}
+
+
+async def search(store: KnowledgeStore, query):
+    return await store.search(query.strip()) if query.strip() else []
 
 
 async def read_article(store: KnowledgeStore, actor, article_id):

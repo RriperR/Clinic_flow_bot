@@ -14,6 +14,26 @@ class Heading(BaseModel):
     title: str = Field(min_length=1, max_length=500)
 
 
+class Rename(Heading):
+    previous: str
+
+
+class Search(BaseModel):
+    query: str = Field(min_length=1, max_length=500)
+
+
+@router.post("/search")
+async def search(data: Search, employee=employee_dependency):
+    db, _ = employee
+    return await use_cases.search(SqlKnowledgeStore(db), data.query)
+
+
+@router.post("/sections/{section_id}")
+async def rename(section_id: int, data: Rename, employee=manager_dependency):
+    db, actor = employee
+    return await use_cases.rename_section(SqlKnowledgeStore(db), actor, section_id, data)
+
+
 class Block(BaseModel):
     id: int | None = None
     title: str | None = None

@@ -221,6 +221,42 @@ async def test_save_quiz_before_assignment(client):
     assert attempt["title"] == quiz["title"]
 
 
+async def test_quiz_edit_before_first_assignment_only(client):
+    path = "quizzes/1"
+    assert (await client.post(path + "/edit", json={})).status_code == 403
+    async with repositories.async_session.begin() as db:
+        db.add(Appointment(worker_id=1, branch_id=1, role="head_nurse"))
+    quiz = dict(title="Тест", questions=[dict(text="Ответ", options=["А", "Б"], correct=[0])])
+    assert (await client.post("quizzes", json=quiz)).status_code == 200
+    template = path + "/template?editing=true"
+    preview = (await client.get(path + "/preview")).json()
+    assert preview["questions"] == [dict(text="Ответ", options=["А", "Б"], multiple=False)]
+    first = (await client.get(template)).json()
+    assert (await client.post(path + "/edit", json={**first, "title": "Изменён"})).status_code == 200
+    assert (await client.post(path + "/edit", json=first)).status_code == 409
+    updated = (await client.get(template)).json()
+    assert updated["title"] == "Изменён"
+    assert (await client.post(path + "/assign", json={"workers": [1]})).status_code == 200
+    assert (await client.get(template)).status_code == 403
+    assert (await client.get(path + "/preview")).status_code == 403
+    assert (await client.post(path + "/edit", json=updated)).status_code == 409
+    assert (await client.post("quizzes/attempts/1/cancel", json={})).status_code == 200
+    assert (await client.post(path + "/edit", json=updated)).status_code == 409
+
+
+async def test_section_rename_and_search(client):
+    url = "knowledge/sections/1"
+    change = dict(title="Регламенты", previous="Правила")
+    assert (await client.post(url, json=change)).status_code == 403
+    hits = (await client.post("knowledge/search", json={"query": "переноса"})).json()
+    assert [hit["id"] for hit in hits] == [1]
+    async with repositories.async_session.begin() as db:
+        db.add(Appointment(worker_id=1, branch_id=1, role="head_nurse"))
+    assert (await client.post(url, json=change)).status_code == 200
+    assert (await client.post(url, json=change)).status_code == 409
+    assert (await client.get("knowledge")).json()[0]["title"] == "Регламенты"
+
+
 async def test_quiz_add_recipients(client):
     from app.infrastructure.db.models import Appointment
 

@@ -1,3 +1,5 @@
+import hashlib
+import json
 from typing import Protocol
 
 from app.application import errors
@@ -14,6 +16,7 @@ class QuizzesStore(Transaction, Protocol):
     async def summaries(self, worker_id, pending_only): ...
     async def attempts(self, worker_id): ...
     async def results(self): ...
+    async def editable_ids(self): ...
     async def quizzes(self): ...
     async def pending(self, quiz_id, actor_id): ...
     async def completed(self, attempt_id): ...
@@ -21,13 +24,33 @@ class QuizzesStore(Transaction, Protocol):
     async def lock_attempt(self, attempt_id): ...
 
 
-async def launch(store: QuizzesStore, actor, data):
+def questions(data):
     for q in data.questions:
         if not valid(q.correct, q.options) or len(set(q.options)) != len(q.options):
             raise errors.InvalidInputError()
-    quiz = await store.new_quiz(
-        data.title, [dict(text=q.text, options=q.options, correct=q.correct) for q in data.questions], actor.id
-    )
+    return [dict(text=q.text, options=q.options, correct=q.correct) for q in data.questions]
+
+
+def revision(quiz):
+    content = json.dumps([quiz.title, quiz.questions], sort_keys=True)
+    return hashlib.sha256(content.encode()).hexdigest()
+
+
+async def edit(store: QuizzesStore, actor, quiz_id, data):
+    quiz = await store.quiz(quiz_id, lock=True)
+    if not quiz:
+        raise errors.MissingError()
+    if quiz.archived or quiz_id not in await store.editable_ids() or revision(quiz) != data.version:
+        raise errors.ConflictError()
+    quiz.questions = questions(data)
+    quiz.title = data.title
+    store.audit(actor.id, "quiz.edit", quiz.id)
+    await store.commit()
+    return {"ok": True}
+
+
+async def launch(store: QuizzesStore, actor, data):
+    quiz = await store.new_quiz(data.title, questions(data), actor.id)
     store.audit(actor.id, "quiz.create", quiz.id, recipients=len(data.workers))
     if data.workers:
         return await assign(store, actor, quiz, data.workers)
@@ -66,6 +89,18 @@ async def summaries(store: QuizzesStore, worker_id: int, *, pending_only=False):
     ]
 
 
+def public_questions(quiz):
+    return [
+        dict(text=item["text"], options=item["options"], multiple=len(indices(item["correct"])) > 1)
+        for item in quiz.questions
+    ]
+
+
+async def preview(store: QuizzesStore, actor, quiz_id):
+    quiz = await answer_key(store, actor, quiz_id, actor.id)
+    return dict(title=quiz.title, questions=public_questions(quiz))
+
+
 async def assigned(
     store: QuizzesStore,
     actor,
@@ -79,10 +114,7 @@ async def assigned(
             answers=a.answers,
             done=a.score is not None,
             score=a.score,
-            questions=[
-                dict(text=item["text"], options=item["options"], multiple=len(indices(item["correct"])) > 1)
-                for item in q.questions
-            ],
+            questions=public_questions(q),
         )
         for a, q in rows
     ]
@@ -91,8 +123,12 @@ async def assigned(
 async def results(store: QuizzesStore, actor, grouped):
     rows = await store.results()
     quizzes = await store.quizzes()
+    editable = await store.editable_ids() if grouped else set()
     groups = {
-        q.id: dict(id=q.id, title=q.title, archived=q.archived, total=len(q.questions), results=[], locked=False)
+        q.id: dict(
+            id=q.id, title=q.title, archived=q.archived, total=len(q.questions), results=[], locked=False,
+            editable=q.id in editable and not q.archived,
+        )
         for q in quizzes
     }
     items = []
@@ -127,9 +163,14 @@ async def answer_key(store: QuizzesStore, actor, quiz_id, actor_id):
     return quiz
 
 
-async def template(store: QuizzesStore, actor, quiz_id):
+async def template(store: QuizzesStore, actor, quiz_id, editing=False):
     quiz = await answer_key(store, actor, quiz_id, actor.id)
-    return dict(title=quiz.title, questions=[{**q, "correct": indices(q["correct"])} for q in quiz.questions])
+    result = dict(title=quiz.title, questions=[{**q, "correct": indices(q["correct"])} for q in quiz.questions])
+    if editing:
+        if quiz.archived or quiz_id not in await store.editable_ids():
+            raise errors.ConflictError()
+        result["version"] = revision(quiz)
+    return result
 
 
 async def review(store: QuizzesStore, actor, attempt_id):

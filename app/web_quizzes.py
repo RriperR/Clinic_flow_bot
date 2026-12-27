@@ -29,6 +29,12 @@ class Launch(BaseModel):
     questions: list[Question] = Field(min_length=1, max_length=50)
 
 
+class Edit(BaseModel):
+    title: Label
+    questions: list[Question] = Field(min_length=1, max_length=50)
+    version: str = Field(min_length=64, max_length=64)
+
+
 class Submission(BaseModel):
     answers: list[Choice | None] = Field(max_length=50)
     finish: bool = Field(strict=True)
@@ -74,10 +80,22 @@ async def results(grouped: bool = False, employee=manager_dependency):
     return await use_cases.results(SqlQuizzesStore(db), actor, grouped)
 
 
-@router.get("/{quiz_id}/template")
-async def template(quiz_id: int, employee=manager_dependency):
+@router.get("/{quiz_id}/preview")
+async def preview(quiz_id: int, employee=manager_dependency):
     db, actor = employee
-    return await use_cases.template(SqlQuizzesStore(db), actor, quiz_id)
+    return await use_cases.preview(SqlQuizzesStore(db), actor, quiz_id)
+
+
+@router.get("/{quiz_id}/template")
+async def template(quiz_id: int, editing: bool = False, employee=manager_dependency):
+    db, actor = employee
+    return await use_cases.template(SqlQuizzesStore(db), actor, quiz_id, editing)
+
+
+@router.post("/{quiz_id}/edit")
+async def edit(quiz_id: int, data: Edit, employee=manager_dependency):
+    db, actor = employee
+    return await use_cases.edit(SqlQuizzesStore(db), actor, quiz_id, data)
 
 
 @router.get("/results/{attempt_id}")

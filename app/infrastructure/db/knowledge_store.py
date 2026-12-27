@@ -1,6 +1,7 @@
 from sqlalchemy import select
 
 from app.infrastructure.db.models import ArticleFile, KnowledgeItem, KnowledgeManipulation, KnowledgeSection
+from app.infrastructure.db.search import search
 from app.infrastructure.db.store import SqlStore
 
 
@@ -8,8 +9,11 @@ class SqlKnowledgeStore(SqlStore):
     async def article(self, article_id, lock=False):
         return await self.session.get(KnowledgeManipulation, article_id, with_for_update=lock or None)
 
-    async def section(self, section_id):
-        return await self.session.get(KnowledgeSection, section_id)
+    async def section(self, section_id, lock=False):
+        return await self.session.get(KnowledgeSection, section_id, with_for_update=lock or None)
+
+    async def search(self, query):
+        return await search(self.session, query)
 
     async def file(self, key):
         return await self.session.get(ArticleFile, key)
