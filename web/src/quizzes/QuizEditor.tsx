@@ -1,41 +1,102 @@
+import { Preview } from './Preview'
+import { readDraft, storeDraft, clearDraft } from './draft'
+import { useDialog } from '../components/Dialog'
 import { useState } from 'react'
 import { toggle, type Template } from './model'
 const blank = () => ({ text: '', options: ['', ''], correct: [] as number[] })
 
 export function QuizEditor({
+  worker,
+  editing,
   dirty,
   template,
   submit,
   busy,
 }: {
+  worker: number
+  editing: boolean
   dirty: () => void
   template?: Template
   submit: (data: Template) => void
   busy: boolean
 }) {
-  const [questions, updateQuestions] = useState(template?.questions ?? [blank()])
-  function setQuestions(value: typeof questions) {
+  const { confirm } = useDialog()
+  const [restored] = useState(() => (!template ? readDraft(worker) : undefined))
+  const [title, setTitle] = useState(
+    restored?.title ??
+      (template ? (editing ? template.title : ('Копия · ' + template.title).slice(0, 150)) : ''),
+  )
+  const [questions, updateQuestions] = useState(restored?.questions ?? template?.questions ?? [blank()])
+  const [preview, show] = useState(false)
+  const [saved, mark] = useState<boolean | undefined>(restored ? true : undefined)
+  function persist(data: Template) {
     dirty()
+    if (!template) mark(storeDraft(worker, data))
+  }
+  function setQuestions(value: typeof questions) {
+    persist({ title, questions: value })
     updateQuestions(value)
   }
   function change(index: number, patch: Partial<ReturnType<typeof blank>>) {
     setQuestions(questions.map((q, i) => (i === index ? { ...q, ...patch } : q)))
   }
+  if (preview)
+    return (
+      <>
+        <button className="link" onClick={() => show(false)}>
+          Вернуться к редактированию
+        </button>
+        <Preview template={{ title, questions }} />
+      </>
+    )
+  const complete =
+    !!title.trim() &&
+    questions.every(
+      q =>
+        q.text.trim() &&
+        q.correct.length &&
+        q.options.every(o => o.trim()) &&
+        new Set(q.options.map(o => o.trim())).size === q.options.length,
+    )
   return (
     <form
       className="editor"
-      onChange={dirty}
+      inert={busy}
       onSubmit={event => {
         event.preventDefault()
-        const form = new FormData(event.currentTarget)
-        submit({ questions, title: String(form.get('title')) })
+        if (complete && !busy) submit({ questions, title })
       }}
     >
+      {saved === true && (
+        <div>
+          <small role="status">Черновик сохранён в этой вкладке</small>
+          <button
+            className="link"
+            type="button"
+            disabled={busy}
+            onClick={async () => {
+              if (await confirm('Очистить черновик теста?', 'Очистить', true)) {
+                clearDraft()
+                setTitle('')
+                updateQuestions([blank()])
+                mark(undefined)
+              }
+            }}
+          >
+            Очистить черновик
+          </button>
+        </div>
+      )}
+      {saved === false && <p role="alert">Черновик не удалось сохранить в браузере.</p>}
       <label>
         Название
         <input
           name="title"
-          defaultValue={template && ('Копия · ' + template.title).slice(0, 150)}
+          value={title}
+          onChange={e => {
+            setTitle(e.target.value)
+            persist({ title: e.target.value, questions })
+          }}
           required
           maxLength={150}
         />
@@ -106,7 +167,13 @@ export function QuizEditor({
           + Вопрос
         </button>
       )}
-      <button className="primary" disabled={busy || questions.some(q => !q.correct.length)}>
+      <button type="button" className="choice" disabled={!complete || busy} onClick={() => show(true)}>
+        Предпросмотр
+      </button>
+      {!complete && (
+        <small>Заполните название, вопросы и разные варианты ответов. Отметьте верные варианты.</small>
+      )}
+      <button className="primary" disabled={busy || !complete}>
         Сохранить тест
       </button>
     </form>

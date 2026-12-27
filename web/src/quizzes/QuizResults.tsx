@@ -1,3 +1,5 @@
+import { Link } from 'react-router-dom'
+import { SavedPreview } from './Preview'
 import { useDialog } from '../components/Dialog'
 import { useState } from 'react'
 import { api, request, type Employee } from '../api'
@@ -10,7 +12,7 @@ type Props = {
   busy: boolean
   run: (action: () => Promise<void>) => Promise<void>
   setMessage: (message: string) => void
-  refreshAttempts: () => Promise<void>
+
   copy: (id: number) => void
 }
 export type Quiz = {
@@ -18,6 +20,7 @@ export type Quiz = {
   title: string
   total: number
   archived: boolean
+  editable: boolean
   locked: boolean
   results: Result[]
 }
@@ -47,7 +50,7 @@ export function Breakdown({ id }: { id: number }) {
   )
 }
 
-export function QuizResults({ assignmentOnly, busy, run, setMessage, refreshAttempts, copy }: Props) {
+export function QuizResults({ assignmentOnly, busy, run, setMessage, copy }: Props) {
   const { confirm } = useDialog()
   const [staff, setStaff] = useState<Employee[]>([])
   const [archive, setArchive] = useState(false)
@@ -59,7 +62,7 @@ export function QuizResults({ assignmentOnly, busy, run, setMessage, refreshAtte
     void run(async () => {
       await request('quizzes/' + path, body)
       reload()
-      if (!assignmentOnly) await refreshAttempts()
+
       setMessage(message)
     })
   }
@@ -79,7 +82,7 @@ export function QuizResults({ assignmentOnly, busy, run, setMessage, refreshAtte
       {visible?.length === 0 && (
         <p>{archive ? 'Архив пуст.' : 'Нет сохранённых тестов. Создайте первый тест.'}</p>
       )}
-      {visible?.map(({ id, title, total, results, locked }) => {
+      {visible?.map(({ id, title, total, results, locked, editable }) => {
         const assigned = new Set(results.map(row => row.worker))
         const remaining = staff.filter(s => !assigned.has(s.id))
         return (
@@ -91,30 +94,52 @@ export function QuizResults({ assignmentOnly, busy, run, setMessage, refreshAtte
                 ? `Сдали ${results.filter(r => r.score !== null).length} из ${results.length}`
                 : 'Не назначен'}
             </small>
-            <div className="quiz-actions">
-              <button className="link" disabled={busy || locked} onClick={() => copy(id)}>
-                Создать копию
-              </button>
-              <button
-                className="link"
-                disabled={busy}
-                onClick={async () => {
-                  if (
-                    archive ||
-                    (await confirm('Убрать тест в архив? Ранее назначенные тесты останутся доступны.'))
-                  )
-                    update(
-                      id + '/archive?archived=' + !archive,
-                      {},
-                      archive ? 'Тест восстановлен' : 'Тест в архиве',
+            {!assignmentOnly && (
+              <div className="quiz-actions">
+                {editable && !archive && (
+                  <Link className="link" to={'/test-library/edit/' + id}>
+                    Изменить
+                  </Link>
+                )}
+                {!locked && (
+                  <button
+                    className="link"
+                    aria-expanded={selected === id}
+                    onClick={() => select(selected === id ? undefined : id)}
+                  >
+                    {selected === id ? 'Закрыть просмотр' : 'Предпросмотр'}
+                  </button>
+                )}
+                <button className="link" disabled={busy || locked} onClick={() => copy(id)}>
+                  Создать копию
+                </button>
+                <button
+                  className="link"
+                  disabled={busy}
+                  onClick={async () => {
+                    if (
+                      archive ||
+                      (await confirm('Убрать тест в архив? Ранее назначенные тесты останутся доступны.'))
                     )
-                }}
-              >
-                {archive ? 'Восстановить' : 'В архив'}
-              </button>
-            </div>
-            {locked && <small>Копирование и разбор ответов доступны после сдачи вашего теста.</small>}
-            {!archive && (
+                      update(
+                        id + '/archive?archived=' + !archive,
+                        {},
+                        archive ? 'Тест восстановлен' : 'Тест в архиве',
+                      )
+                  }}
+                >
+                  {archive ? 'Восстановить' : 'В архив'}
+                </button>
+              </div>
+            )}
+            {!assignmentOnly && !locked && selected === id && <SavedPreview id={id} />}
+            {!assignmentOnly && !editable && !archive && !locked && (
+              <small>Для изменений создайте копию теста.</small>
+            )}
+            {locked && (
+              <small>Предпросмотр, копирование и разбор ответов доступны после сдачи вашего теста.</small>
+            )}
+            {assignmentOnly && !archive && (
               <details
                 onToggle={e => {
                   if (e.currentTarget.open) void run(async () => setStaff(await api.staff()))
@@ -136,9 +161,9 @@ export function QuizResults({ assignmentOnly, busy, run, setMessage, refreshAtte
                 )}
               </details>
             )}
-            {!assignmentOnly && results.length > 0 && (
+            {assignmentOnly && results.length > 0 && (
               <details>
-                <summary>Назначения и результаты · {results.length}</summary>
+                <summary>Статус назначений · {results.length}</summary>
                 {results.map(r => (
                   <div className="quiz-row" key={r.id}>
                     {r.name} ·{' '}
@@ -155,16 +180,6 @@ export function QuizResults({ assignmentOnly, busy, run, setMessage, refreshAtte
                         Отменить назначение
                       </button>
                     )}
-                    {r.score !== null && !locked && (
-                      <button
-                        className="link"
-                        aria-expanded={selected === r.id}
-                        onClick={() => select(selected === r.id ? undefined : r.id)}
-                      >
-                        {selected === r.id ? 'Скрыть ответы' : 'Разбор ответов'}
-                      </button>
-                    )}
-                    {selected === r.id && !locked && r.score !== null && <Breakdown id={r.id} />}
                   </div>
                 ))}
               </details>

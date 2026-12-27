@@ -32,7 +32,7 @@ export function Navigation({ manager }: { manager: boolean }) {
           to={to}
           aria-current={
             pathname.split('/')[1] === to.slice(1) ||
-            (to === '/knowledge' && /^\/(tests|assign-test|results)/.test(pathname))
+            (to === '/knowledge' && /^\/(tests|assign-test|results|test-library)/.test(pathname))
               ? 'page'
               : undefined
           }

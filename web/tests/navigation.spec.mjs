@@ -6,7 +6,14 @@ async function session(page, team, admin) {
     const path = new URL(route.request().url()).pathname.slice(5)
     if (path === 'feedback/journal') journalCalls++
     const data = {
-      'auth/me': { name: 'Тест', can_view_team: team, can_manage_roles: admin, shifts: [], roles: [] },
+      'auth/me': {
+        worker_id: 1,
+        name: 'Тест',
+        can_view_team: team,
+        can_manage_roles: admin,
+        shifts: [],
+        roles: [],
+      },
       'staff/today': { day: '2026-12-02', required: 0, filled: 0, gaps: [] },
       'quizzes/pending': [],
       'feedback/count': { count: 0 },
@@ -362,4 +369,141 @@ test('journal uses exact employee IDs and an inclusive shift date', async ({ pag
   })
   await page.getByText('Сбросить фильтры').click()
   await expect(page.getByLabel('Кого оценили')).toHaveValue('')
+})
+
+test('draft survives reload and preview spends no attempt', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 740 })
+  await session(page, true, false)
+  const writes = []
+  page.on('request', req => {
+    if (req.method() === 'POST' && req.url().includes('/api/quizzes')) writes.push(req.url())
+  })
+  await page.getByText('Мои тесты', { exact: true }).click()
+  await page.getByText('Библиотека', { exact: true }).click()
+  await page.getByText('+ Создать тест').click()
+  await page.getByLabel('Название').fill('Рабочий тест')
+  await page.getByLabel('Вопрос', { exact: true }).fill('Что выбрать?')
+  await page.getByPlaceholder('Вариант 1').fill('Первый')
+  await page.getByPlaceholder('Вариант 2').fill('Второй')
+  await page.getByLabel('Верный вариант 2').check()
+  await expect(page.getByText('Черновик сохранён в этой вкладке')).toBeVisible()
+  await page.reload()
+  await expect(page.getByLabel('Название')).toHaveValue('Рабочий тест')
+  await page.getByText('Предпросмотр', { exact: true }).click()
+  await page.getByLabel('Первый').check()
+  await expect(page.getByText('Сдать тест')).toHaveCount(0)
+  expect(writes).toEqual([])
+  await page.getByText('Вернуться к редактированию').click()
+  await expect(page.getByLabel('Верный вариант 2')).toBeChecked()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320)
+})
+
+test('library edits include version and result filters use IDs', async ({ page }) => {
+  await session(page, true, true)
+  const quiz = { id: 7, title: 'Инструкция', editable: true, total: 1, archived: false, results: [] }
+  const result = id => ({ id, worker: id, score: id === 1 ? 0 : 1, total: 1, name: 'Тёзка' })
+  await page.route('**/api/quizzes/results?grouped=true', r =>
+    r.fulfill({
+      json: [
+        quiz,
+        { ...quiz, id: 8, editable: false, title: 'Другой тест', results: [result(1), result(2)] },
+      ],
+    }),
+  )
+  await page.route('**/api/quizzes/7/template?editing=true', r =>
+    r.fulfill({
+      json: {
+        title: quiz.title,
+        version: 'v1',
+        questions: [{ text: 'Вопрос', options: ['Да', 'Нет'], correct: [0] }],
+      },
+    }),
+  )
+  let edited
+  await page.route('**/api/quizzes/7/edit', r => {
+    edited = r.request().postDataJSON()
+    return r.fulfill({ json: { ok: true } })
+  })
+  await page.goto('/#/test-library')
+  await page.getByText('Изменить', { exact: true }).click()
+  await page.getByLabel('Название').fill('Изменение')
+  await page.getByText('Сохранить тест').click()
+  await expect(page.getByText(/Тест сохранён/)).toBeVisible()
+  expect(edited).toMatchObject({ title: 'Изменение', version: 'v1' })
+  await page.getByText('Результаты', { exact: true }).click()
+  await page.getByRole('combobox', { name: 'Сотрудник', exact: true }).selectOption('1')
+  await page.getByRole('combobox', { name: 'Тест', exact: true }).selectOption('8')
+  await page.locator('summary').click()
+  await expect(page.getByText(/Сдан · 0 из 1/)).toBeVisible()
+  await expect(page.getByText(/Сдан · 1 из 1/)).toHaveCount(0)
+})
+
+test('knowledge search and chat open source without management privileges', async ({ page }) => {
+  await session(page, false, false)
+  await page.route('**/api/knowledge', r => r.fulfill({ json: [] }))
+  const source = { id: 4, title: 'Протокол' }
+  await page.route('**/api/knowledge/search', r =>
+    r.fulfill({ json: [{ ...source, excerpt: 'Текст документа' }] }),
+  )
+  await page.route('**/api/knowledge/articles/4', r =>
+    r.fulfill({ json: { ...source, items: [], files: [] } }),
+  )
+  await page.route('**/api/assistant/history', r =>
+    r.fulfill({ json: [{ question: 'Вопрос', answer: 'Ответ из статьи', sources: [source] }] }),
+  )
+  await page.goto('/#/knowledge/manage')
+  await expect(page).toHaveURL(/#\/knowledge$/)
+  await page.getByRole('searchbox').fill('Текст')
+  await page.getByText('Искать в тексте и PDF').click()
+  await expect(page.getByText('Текст документа')).toBeVisible()
+  await page.getByRole('link', { name: 'ИИ-помощник' }).click()
+  await expect(page.getByRole('log')).toContainText('Ответ из статьи')
+  await page.getByText('Протокол ↗').click()
+  await expect(page.getByRole('heading', { name: 'Протокол' })).toBeVisible()
+  await expect(page.getByText('Редактировать')).toHaveCount(0)
+  await page.getByText('К диалогу').click()
+  await expect(page.getByRole('log')).toContainText('Ответ из статьи')
+})
+
+test('searching recipients keeps selections across queries and groups', async ({ page }) => {
+  await session(page, true, false)
+  await page.route('**/api/staff', r =>
+    r.fulfill({
+      json: [
+        { id: 7, name: 'Анна', roles: ['head_nurse'] },
+        { id: 9, name: 'Мария', roles: ['doctor'] },
+        { id: 10, name: 'Вера', roles: ['assistant'] },
+      ],
+    }),
+  )
+  await page.route('**/api/quizzes/results?grouped=true', r =>
+    r.fulfill({ json: [{ id: 2, title: 'Тест', archived: false, results: [], total: 1 }] }),
+  )
+  await page.route('**/api/quizzes/2/assign', r => r.fulfill({ json: { ok: true } }))
+  await page.goto('/#/assign-test')
+  await page.getByText('Назначить сотрудникам').click()
+  const search = page.getByRole('searchbox')
+  await search.fill('Анна')
+  await page.getByText('Все ассистенты').click()
+  await search.fill('Мари')
+  await page.getByText('Мария').click()
+  const sent = page.waitForRequest('**/api/quizzes/2/assign')
+  await page.getByRole('button', { name: 'Назначить · 2' }).click()
+  expect((await sent).postDataJSON().workers).toEqual([7, 9])
+})
+
+test('article preview preserves new blocks and safe links', async ({ page }) => {
+  await session(page, true, false)
+  await page.route('**/api/knowledge', r => r.fulfill({ json: [{ id: 1, title: 'Памятки', articles: [] }] }))
+  await page.route('**/api/knowledge/archive', r => r.fulfill({ json: [] }))
+  await page.goto('/#/knowledge/manage')
+  await page.getByText('+ Статья').click()
+  await page.getByLabel('Название статьи').fill('Инструкция')
+  await page.getByLabel('Ссылка или примечание').fill('https://example.org')
+  await page.getByText('+ Блок текста').click()
+  await page.getByLabel('Подзаголовок').last().fill('Дополнительно')
+  await page.getByText('Предпросмотр статьи').click()
+  await expect(page.getByRole('link', { name: /example.org/ })).toHaveAttribute('href', 'https://example.org')
+  await page.getByText('К редактированию').click()
+  await expect(page.getByLabel('Подзаголовок').last()).toHaveValue('Дополнительно')
 })

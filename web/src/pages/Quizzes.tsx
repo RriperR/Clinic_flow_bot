@@ -4,12 +4,24 @@ import { useDialog, useDraft } from '../components/Dialog'
 import { useEffect, useState } from 'react'
 import { ApiError, request } from '../api'
 
+import { QuizTabs } from '../quizzes/QuizTabs'
+import { clearDraft } from '../quizzes/draft'
 import { QuizAttempt } from '../quizzes/QuizAttempt'
 import { QuizEditor } from '../quizzes/QuizEditor'
 import { QuizResults } from '../quizzes/QuizResults'
 import { type Attempt, type Template, mergeAttempts } from '../quizzes/model'
 
-export function Quizzes({ manager, assign }: { manager: boolean; assign: boolean }) {
+export function Quizzes({
+  manager,
+  assign,
+  worker,
+  library = false,
+}: {
+  manager: boolean
+  assign: boolean
+  worker: number
+  library?: boolean
+}) {
   const [mine, setMine] = useState<Attempt[]>([])
   const [resultsRevision, refreshResults] = useState(0)
   const [template, setTemplate] = useState<Template>()
@@ -20,8 +32,9 @@ export function Quizzes({ manager, assign }: { manager: boolean; assign: boolean
   const { confirm } = useDialog()
   const open = useOpen()
   const navigate = useNavigate()
-  const base = assign ? '/assign-test' : '/tests'
-  const creating = testId === 'new'
+  const base = assign ? '/assign-test' : library ? '/test-library' : '/tests'
+  const editing = library && testId === 'edit'
+  const creating = testId === 'new' || editing
   const selected = testId && !creating ? mine.find(a => String(a.id) === testId) : undefined
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
@@ -55,14 +68,16 @@ export function Quizzes({ manager, assign }: { manager: boolean; assign: boolean
     setTemplate(undefined)
     if (creating && manager && copyId && /^\d+$/.test(copyId)) {
       void run(async () => {
-        const data = await request<Template>('quizzes/' + copyId + '/template')
+        const data = await request<Template>(
+          'quizzes/' + copyId + '/template' + (editing ? '?editing=true' : ''),
+        )
         if (current) setTemplate(data)
       })
-    } else if (!creating && !assign) void run(load, false)
+    } else if (!creating && !assign && !library) void run(load, false)
     return () => {
       current = false
     }
-  }, [manager, assign, creating, copyId])
+  }, [manager, assign, library, editing, creating, copyId])
   useEffect(() => {
     if (unsaved !== undefined && String(unsaved) !== testId) {
       setUnsaved(undefined)
@@ -109,23 +124,27 @@ export function Quizzes({ manager, assign }: { manager: boolean; assign: boolean
     void open(base + '/new' + (id ? '/' + id : ''))
   }
   if (
+    (editing && !copyId) ||
     (creating && !manager) ||
     (copyId && (!creating || !/^\d+$/.test(copyId))) ||
-    (testId && !creating && (assign || !/^\d+$/.test(testId)))
+    (testId && !creating && (assign || library || !/^\d+$/.test(testId)))
   )
     return <Navigate to={base} replace />
   return (
     <div className="reports quizzes">
       {draft.guard}
       {testId ? (
-        <Back to={base}>{creating ? 'Отменить создание' : 'Мои тесты'}</Back>
+        <Back to={base}>
+          {editing ? 'Отменить редактирование' : creating ? 'Отменить создание' : 'Мои тесты'}
+        </Back>
       ) : assign ? (
         <Back to="/tests">Все тесты</Back>
       ) : (
         <Back to="/knowledge">База знаний</Back>
       )}
-      <h1>{creating ? 'Создание теста' : assign ? 'Назначить тест' : 'Тестирование'}</h1>
-      {manager && !testId && (
+      <h1>{editing ? 'Изменить тест' : creating ? 'Создание теста' : 'Тестирование'}</h1>
+      {manager && !testId && <QuizTabs />}
+      {(library || assign) && !testId && (
         <button className="choice" disabled={busy || unsaved !== undefined} onClick={() => openEditor()}>
           + Создать тест
         </button>
@@ -133,13 +152,18 @@ export function Quizzes({ manager, assign }: { manager: boolean; assign: boolean
       {creating && copyId && !template && !message && <State>Загружаю вопросы…</State>}
       {manager && creating && (!copyId || template) && (
         <QuizEditor
+          worker={worker}
+          editing={editing}
           key={copyId ?? 'new'}
           dirty={draft.mark}
           template={copyId ? template : undefined}
           busy={busy}
           submit={data =>
             void run(async () => {
-              await request('quizzes', data)
+              if (editing)
+                await request('quizzes/' + copyId + '/edit', { ...data, version: template?.version })
+              else await request('quizzes', data)
+              if (!copyId) clearDraft()
               draft.clear()
               void navigate(base, { replace: true })
               setMessage('Тест сохранён. Его можно назначить позже.')
@@ -148,7 +172,7 @@ export function Quizzes({ manager, assign }: { manager: boolean; assign: boolean
         />
       )}
       {message && <p role="status">{message}</p>}
-      {manager && !testId && (
+      {(library || assign) && !testId && (
         <QuizResults
           assignmentOnly={assign}
           copy={openEditor}
@@ -156,10 +180,9 @@ export function Quizzes({ manager, assign }: { manager: boolean; assign: boolean
           run={run}
           busy={busy || unsaved !== undefined}
           setMessage={setMessage}
-          refreshAttempts={load}
         />
       )}
-      {!creating && !assign && (
+      {!creating && !assign && !library && (
         <>
           {!testId && <h2>Мои тесты</h2>}
           {!busy && !message && testId && !selected && <State empty>Тест не найден</State>}

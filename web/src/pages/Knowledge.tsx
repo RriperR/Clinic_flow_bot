@@ -1,55 +1,24 @@
-import { Link, Navigate, useParams, useNavigate } from 'react-router-dom'
+import { Link, Navigate, useLocation, useParams, useNavigate } from 'react-router-dom'
 import { useDraft, useDialog } from '../components/Dialog'
 import { Back, State, useOpen } from '../components/Navigation'
+import { Reading, ArticleEditor } from '../knowledge/Article'
+import { KnowledgeTabs } from '../knowledge/KnowledgeTabs'
+import { ArticleSearch } from '../knowledge/ArticleSearch'
 import { Assistant, KnowledgeGaps } from '../components/Assistant'
 import { useEffect, useState } from 'react'
 import { ApiError, knowledge, request, type Article, type Section } from '../api'
-
-function Reading({ article }: { article: Article }) {
-  return (
-    <>
-      <h2>{article.title}</h2>
-      {article.items.map(item => (
-        <article key={item.id}>
-          <strong>
-            {item.item_number} {item.title}
-          </strong>
-          <p>{item.text}</p>
-          {item.extra &&
-            (/^https?:\/\/\S+$/i.test(item.extra) ? (
-              <a href={item.extra} target="_blank" rel="noreferrer">
-                Открыть ссылку ↗
-              </a>
-            ) : (
-              <p>{item.extra}</p>
-            ))}
-        </article>
-      ))}
-      {article.files.map(file => {
-        const url = '/api/knowledge/files/' + file.id
-        if (file.mime.startsWith('video/'))
-          return <video key={file.id} src={url} controls playsInline preload="metadata" />
-        if (file.mime.startsWith('image/')) return <img key={file.id} src={url} alt={file.name} />
-        return (
-          <a key={file.id} href={url}>
-            {file.name} ↓
-            {file.mime === 'application/pdf' && (
-              <small>{file.indexed ? ' · Текст доступен помощнику' : ' · Без поиска по тексту'}</small>
-            )}
-          </a>
-        )
-      })}
-    </>
-  )
-}
 
 export function Knowledge({ edit }: { edit: boolean }) {
   const [sections, setSections] = useState<Section[]>([])
   const [archive, setArchive] = useState<{ id: number; title: string }[]>([])
   const [query, setQuery] = useState('')
   const [article, setArticle] = useState<Article>()
-  const { articleId, mode } = useParams()
+  const { articleId: route, mode } = useParams()
+  const managing = route === 'manage'
+  const chat = route === 'chat'
+  const articleId = managing || chat ? undefined : route
   const editing = mode === 'edit' || articleId === 'new'
+  const parent = useLocation().state?.parent
   const navigate = useNavigate()
   const open = useOpen()
   const draft = useDraft()
@@ -66,7 +35,7 @@ export function Knowledge({ edit }: { edit: boolean }) {
     } catch (e) {
       setError(
         e instanceof ApiError && e.status === 409
-          ? 'Статью уже изменили. Скопируйте свои правки и откройте статью заново.'
+          ? 'Данные уже изменились. Скопируйте свои правки и обновите страницу.'
           : e instanceof ApiError && [413, 415].includes(e.status)
             ? 'Проверьте размер и формат файла.'
             : 'Не удалось выполнить запрос. Проверьте соединение и права доступа.',
@@ -78,12 +47,13 @@ export function Knowledge({ edit }: { edit: boolean }) {
 
   async function list() {
     setSections(await knowledge.sections())
-    if (edit) setArchive(await request<{ id: number; title: string }[]>('knowledge/archive'))
+    if (edit && managing) setArchive(await request<{ id: number; title: string }[]>('knowledge/archive'))
   }
   useEffect(() => {
     let current = true
     setError('')
     setArticle(undefined)
+    if (chat || (managing && !edit)) return
     if (!articleId) {
       void run(list)
     } else if (articleId === 'new') {
@@ -106,17 +76,30 @@ export function Knowledge({ edit }: { edit: boolean }) {
     return () => {
       current = false
     }
-  }, [articleId, mode, revision, edit])
-  if (editing && !edit) return <Navigate to="/knowledge" replace />
+  }, [articleId, mode, revision, edit, managing, chat])
+  if (chat)
+    return (
+      <div className="library">
+        <h1>База знаний</h1>
+        <KnowledgeTabs edit={edit} />
+        <Assistant open={id => void open('/knowledge/' + id)} />
+      </div>
+    )
+  if ((editing || managing) && !edit) return <Navigate to="/knowledge" replace />
   if (
     articleId === 'new'
       ? !/^\d+$/.test(mode ?? '')
       : articleId && (!/^\d+$/.test(articleId) || (mode && mode !== 'edit'))
   )
     return <Navigate to="/knowledge" replace />
+  const matches = (a: { title: string }) => a.title.toLowerCase().includes(query.trim().toLowerCase())
   const back =
     editing && articleId !== 'new' ? (
       <Back to={'/knowledge/' + articleId}>К статье</Back>
+    ) : parent === '/knowledge/chat' ? (
+      <Back to="/knowledge/chat">К диалогу</Back>
+    ) : parent === '/knowledge/manage' ? (
+      <Back to="/knowledge/manage">К управлению</Back>
     ) : (
       <Back to="/knowledge">К разделам</Back>
     )
@@ -125,9 +108,8 @@ export function Knowledge({ edit }: { edit: boolean }) {
       <h1>База знаний</h1>
       {draft.guard}
       {articleId && back}
-      {!articleId && <Link to="/tests">Тестирование →</Link>}
-      <Assistant open={id => void open('/knowledge/' + id)} />
-      {edit && !articleId && <KnowledgeGaps />}
+      {!articleId && <KnowledgeTabs edit={edit} />}
+      {managing && <KnowledgeGaps />}
       {articleId && !article ? (
         error ? (
           <State retry={() => reload(n => n + 1)}>{error}</State>
@@ -136,38 +118,65 @@ export function Knowledge({ edit }: { edit: boolean }) {
         )
       ) : !articleId || !article ? (
         <>
-          <input
-            className="phone"
-            type="search"
-            aria-label="Поиск по названию"
-            placeholder="Поиск по названию"
-            value={query}
-            onChange={e => setQuery(e.target.value)}
-          />
-          {sections.map(section => (
-            <article key={section.id}>
-              <h2>{section.title}</h2>
-              {section.articles
-                .filter(a => a.title.toLowerCase().includes(query.trim().toLowerCase()))
-                .map(a => (
+          {!managing && <ArticleSearch query={query} change={setQuery} />}
+          {!managing && query.trim() && <h2>По названию</h2>}
+          {!managing && query.trim() && !sections.some(s => s.articles.some(matches)) && (
+            <p>Нет совпадений по названию</p>
+          )}
+          {sections
+            .filter(s => managing || !query.trim() || s.articles.some(matches))
+            .map(section => (
+              <article key={section.id}>
+                <h2>{section.title}</h2>
+                {section.articles
+                  .filter(a => managing || matches(a))
+                  .map(a => (
+                    <button
+                      key={a.id}
+                      className="choice"
+                      disabled={busy}
+                      onClick={() => open('/knowledge/' + a.id)}
+                    >
+                      {a.title}
+                    </button>
+                  ))}
+                {managing && (
                   <button
-                    key={a.id}
-                    className="choice"
+                    className="link"
                     disabled={busy}
-                    onClick={() => open('/knowledge/' + a.id)}
+                    onClick={async () => {
+                      const title = (await prompt('Название раздела', section.title))?.trim()
+                      if (title && title !== section.title)
+                        void run(async () => {
+                          await request('knowledge/sections/' + section.id, {
+                            title,
+                            previous: section.title,
+                          })
+                          await list()
+                        })
+                    }}
                   >
-                    {a.title}
+                    Переименовать раздел
                   </button>
-                ))}
-              {edit && (
-                <button className="link" disabled={busy} onClick={() => open('/knowledge/new/' + section.id)}>
-                  + Статья
-                </button>
-              )}
-            </article>
-          ))}
+                )}
+                {managing && (
+                  <button
+                    className="link"
+                    disabled={busy}
+                    onClick={() => open('/knowledge/new/' + section.id)}
+                  >
+                    + Статья
+                  </button>
+                )}
+              </article>
+            ))}
+          {!managing && (
+            <Link className="choice" to="/tests">
+              Тестирование →
+            </Link>
+          )}
           {!sections.length && !busy && <p>Пока нет разделов</p>}
-          {edit && (
+          {managing && (
             <button
               className="primary"
               disabled={busy}
@@ -183,7 +192,7 @@ export function Knowledge({ edit }: { edit: boolean }) {
               Добавить раздел
             </button>
           )}
-          {edit && archive.length > 0 && (
+          {managing && archive.length > 0 && (
             <details>
               <summary>Архив статей · {archive.length} ▾</summary>
               {archive.map(a => (
@@ -208,67 +217,19 @@ export function Knowledge({ edit }: { edit: boolean }) {
       ) : (
         <>
           {editing && edit ? (
-            <form
-              className="editor"
-              onChange={draft.mark}
-              onSubmit={event => {
-                event.preventDefault()
+            <ArticleEditor
+              article={article}
+              setArticle={setArticle}
+              dirty={draft.mark}
+              busy={busy}
+              save={() =>
                 void run(async () => {
                   const result = await knowledge.save(article)
                   draft.clear()
                   void navigate('/knowledge/' + result.id, { replace: true })
                 })
-              }}
-            >
-              <label>
-                Название статьи
-                <input
-                  required
-                  value={article.title}
-                  onChange={e => setArticle({ ...article, title: e.target.value })}
-                />
-              </label>
-              {article.items.map((item, i) => {
-                const update = (key: string, value: string) =>
-                  setArticle({
-                    ...article,
-                    items: article.items.map((part, n) => (n === i ? { ...part, [key]: value } : part)),
-                  })
-                return (
-                  <div key={i}>
-                    <label>
-                      Подзаголовок
-                      <input value={item.title ?? ''} onChange={e => update('title', e.target.value)} />
-                    </label>
-                    <label>
-                      Текст
-                      <textarea
-                        rows={6}
-                        value={item.text ?? ''}
-                        onChange={e => update('text', e.target.value)}
-                      />
-                    </label>
-                    <label>
-                      Ссылка или примечание
-                      <input value={item.extra ?? ''} onChange={e => update('extra', e.target.value)} />
-                    </label>
-                  </div>
-                )
-              })}
-              <button
-                type="button"
-                className="link"
-                onClick={() => {
-                  draft.mark()
-                  setArticle({ ...article, items: [...article.items, {}] })
-                }}
-              >
-                + Блок текста
-              </button>
-              <button className="primary" disabled={busy}>
-                Сохранить
-              </button>
-            </form>
+              }
+            />
           ) : (
             <>
               <Reading article={article} />

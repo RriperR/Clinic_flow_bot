@@ -1,3 +1,4 @@
+import { clearDraft } from '../quizzes/draft'
 import { useNavigate } from 'react-router-dom'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, type Profile } from '../api'
@@ -47,6 +48,7 @@ export function useSession() {
 
   async function logout(all = false) {
     await api.logout(all)
+    clearDraft()
     version.current++
     setProfile(null)
     setFailed(false)

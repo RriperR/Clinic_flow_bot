@@ -1,6 +1,7 @@
 import { type Attempt, changeAnswer, selectedOptions } from './model'
 
 type Props = {
+  preview?: boolean
   attempt: Attempt
   busy: boolean
   saving: boolean
@@ -8,7 +9,7 @@ type Props = {
   save: (attempt: Attempt, finish: boolean) => void
 }
 
-export function QuizAttempt({ attempt: a, busy, saving, failed, save }: Props) {
+export function QuizAttempt({ preview, attempt: a, busy, saving, failed, save }: Props) {
   return (
     <article className="summary">
       <strong>{a.title}</strong>
@@ -27,8 +28,12 @@ export function QuizAttempt({ attempt: a, busy, saving, failed, save }: Props) {
       ) : (
         <>
           <p>
-            Одна попытка. Балл за вопрос начисляется за все верные варианты без лишних. Ответы сохраняются
-            автоматически.
+            {!preview && (
+              <>
+                Одна попытка. Балл за вопрос начисляется за все верные варианты без лишних. Ответы сохраняются
+                автоматически.
+              </>
+            )}
           </p>
           {a.questions.map((q, i) => (
             <fieldset key={i} disabled={busy}>
@@ -47,23 +52,27 @@ export function QuizAttempt({ attempt: a, busy, saving, failed, save }: Props) {
               ))}
             </fieldset>
           ))}
-          {failed ? (
-            <div role="alert">
-              Не удалось сохранить. Проверьте соединение и повторите отправку.
-              <button className="link" disabled={busy} onClick={() => save(a, false)}>
-                Повторить сохранение
+          {!preview && (
+            <>
+              {failed ? (
+                <div role="alert">
+                  Не удалось сохранить. Проверьте соединение и повторите отправку.
+                  <button className="link" disabled={busy} onClick={() => save(a, false)}>
+                    Повторить сохранение
+                  </button>
+                </div>
+              ) : (
+                <small role="status">{saving ? 'Сохраняю…' : 'Сохранено'}</small>
+              )}
+              <button
+                className="primary"
+                disabled={busy || failed || a.answers.includes(null)}
+                onClick={() => save(a, true)}
+              >
+                Сдать тест
               </button>
-            </div>
-          ) : (
-            <small role="status">{saving ? 'Сохраняю…' : 'Сохранено'}</small>
+            </>
           )}
-          <button
-            className="primary"
-            disabled={busy || failed || a.answers.includes(null)}
-            onClick={() => save(a, true)}
-          >
-            Сдать тест
-          </button>
         </>
       )}
     </article>

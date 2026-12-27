@@ -78,7 +78,7 @@ export function App() {
           <Route path="/feedback" element={<Feedback manager={profile.can_view_team} />} />
           <Route
             path="/tests/:testId?/:copyId?"
-            element={<Quizzes manager={profile.can_view_team} assign={false} />}
+            element={<Quizzes worker={profile.worker_id} manager={profile.can_view_team} assign={false} />}
           />
           <Route path="/knowledge/:articleId?/:mode?" element={<Knowledge edit={profile.can_view_team} />} />
           <Route path="/reports/:view?" element={<Reports profile={profile} />} />
@@ -101,7 +101,14 @@ export function App() {
                 element={<Directory admin={profile.can_manage_roles} />}
               />
               <Route path="/results" element={<Results />} />
-              <Route path="/assign-test/:testId?/:copyId?" element={<Quizzes manager assign />} />
+              <Route
+                path="/test-library/:testId?/:copyId?"
+                element={<Quizzes key="library" worker={profile.worker_id} manager library assign={false} />}
+              />
+              <Route
+                path="/assign-test/:testId?/:copyId?"
+                element={<Quizzes key="assign" worker={profile.worker_id} manager assign />}
+              />
             </>
           )}
           {profile.can_manage_roles && <Route path="/admin" element={<Admin />} />}

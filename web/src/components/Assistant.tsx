@@ -1,6 +1,6 @@
 import { useDialog } from '../components/Dialog'
 import { useEffect, useRef, useState } from 'react'
-import { ChevronDown, MessageCircleQuestion } from 'lucide-react'
+import { ChevronDown } from 'lucide-react'
 import { request } from '../api'
 
 type Turn = {
@@ -47,18 +47,10 @@ export function Assistant({ open }: { open: (id: number) => void }) {
       setLoaded(true)
     })
   }
+  useEffect(load, [])
   return (
-    <details
-      className="assistant"
-      onToggle={e => {
-        if (e.currentTarget.open && !loaded && !busy) load()
-      }}
-    >
-      <summary>
-        <MessageCircleQuestion />
-        Задать вопрос ИИ-помощнику
-        <ChevronDown />
-      </summary>
+    <section className="assistant">
+      <h2>Чат с ИИ-помощником</h2>
       <p>ИИ отвечает по статьям клиники и может ошибаться. Проверяйте источники.</p>
       {!!turns.length && (
         <button
@@ -79,25 +71,30 @@ export function Assistant({ open }: { open: (id: number) => void }) {
       <div className="dialogue" ref={transcript} role="log" aria-label="Диалог с ИИ-помощником">
         {turns.map((turn, i) => (
           <div key={i}>
-            <p className="question">{turn.question}</p>
-            <small>ИИ-помощник</small>
-            <p>{turn.answer || fallback(turn)}</p>
-            {!!turn.sources.length && <small>{turn.answer ? 'Источники' : 'Похожие статьи'}</small>}
-            {turn.sources.map(s => (
-              <button
-                className="choice"
-                key={s.id}
-                onClick={e => {
-                  e.currentTarget.closest('details')?.removeAttribute('open')
-                  open(s.id)
-                }}
-              >
-                {s.title} ↗{s.excerpt && <small>{s.excerpt}</small>}
-              </button>
-            ))}
+            <div className="question">
+              <small>Вы</small>
+              <p>{turn.question}</p>
+            </div>
+            <div className="reply">
+              <small>ИИ-помощник</small>
+              <p>{turn.answer || fallback(turn)}</p>
+              {!!turn.sources.length && <small>{turn.answer ? 'Источники' : 'Похожие статьи'}</small>}
+              {turn.sources.map(s => (
+                <button
+                  className="choice"
+                  key={s.id}
+                  onClick={() => {
+                    open(s.id)
+                  }}
+                >
+                  {s.title} ↗{s.excerpt && <small>{s.excerpt}</small>}
+                </button>
+              ))}
+            </div>
           </div>
         ))}
-        {busy && <p>Подождите…</p>}
+        {loaded && !busy && !turns.length && <p>Спросите о правилах или инструкциях клиники.</p>}
+        {busy && <p>{!loaded ? 'Загружаю историю…' : 'Подождите…'}</p>}
       </div>
       {error && <p role="alert">{error}</p>}
       {!loaded && error && (
@@ -135,7 +132,7 @@ export function Assistant({ open }: { open: (id: number) => void }) {
           Отправить
         </button>
       </form>
-    </details>
+    </section>
   )
 }
 

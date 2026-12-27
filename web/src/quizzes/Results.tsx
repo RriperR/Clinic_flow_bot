@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useQuery } from '../hooks/useQuery'
+import { QuizTabs } from './QuizTabs'
 import { Back, State } from '../components/Navigation'
 import { type Result } from './model'
 import { Breakdown, type Quiz } from './QuizResults'
@@ -31,17 +32,52 @@ export function EmployeeTests({ worker }: { worker: number }) {
 export function Results() {
   const { data, failed, reload } = useQuery<Quiz[]>('quizzes/results?grouped=true')
   const [selected, select] = useState<number>()
-  const groups = data?.filter(q => q.results.length)
+  const [quiz, setQuiz] = useState('')
+  const [worker, setWorker] = useState('')
+  const workers = new Map(data?.flatMap(q => q.results.map(t => [String(t.worker), t.name] as const)))
+  const groups = data
+    ?.filter(q => !quiz || String(q.id) === quiz)
+    .map(q => ({ ...q, results: q.results.filter(t => !worker || String(t.worker) === worker) }))
+    .filter(q => q.results.length)
   return (
     <div className="reports quizzes">
       <Back to="/home">Главная</Back>
       <h1>Результаты тестирования</h1>
+      <QuizTabs />
+      {!!workers.size && (
+        <div className="editor">
+          <label>
+            Тест
+            <select value={quiz} onChange={e => setQuiz(e.target.value)}>
+              <option value="">Все тесты</option>
+              {data
+                ?.filter(q => q.results.length)
+                .map(q => (
+                  <option key={q.id} value={q.id}>
+                    {q.title} · №{q.id}
+                  </option>
+                ))}
+            </select>
+          </label>
+          <label>
+            Сотрудник
+            <select value={worker} onChange={e => setWorker(e.target.value)}>
+              <option value="">Все сотрудники</option>
+              {[...workers].map(([id, name]) => (
+                <option key={id} value={id}>
+                  {name} · №{id}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+      )}
       {failed ? (
         <State retry={reload}>Не удалось загрузить результаты</State>
       ) : !groups ? (
         <State>Загружаю результаты…</State>
       ) : !groups.length ? (
-        <State empty>Тесты ещё не назначали</State>
+        <State empty>{worker || quiz ? 'Нет результатов по этим условиям' : 'Тесты ещё не назначали'}</State>
       ) : (
         groups.map(q => (
           <details key={q.id} className="summary">

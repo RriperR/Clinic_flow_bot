@@ -57,9 +57,7 @@ function Tasks() {
           />
         ))}
         {failed && <State retry={reload}>Не удалось проверить назначения</State>}
-        {(!data?.length || data.length > 2) && (
-          <Action to="/tests" label="Мои тесты" icon={ListChecks} count={data?.length} />
-        )}
+        <Action to="/tests" label="Мои тесты" icon={ListChecks} count={data?.length} />
       </div>
     </>
   )
@@ -108,7 +106,7 @@ export function Home({ data }: { data: Profile }) {
             <Action to="/directory" icon={UsersRound} label="Сотрудники" />
             <Action to="/assign-test" icon={ClipboardList} label="Назначить тест" />
             <Action to="/results" icon={ChartColumn} label="Результаты тестирования" />
-            <Action to="/knowledge" icon={BookOpen} label="Управление базой знаний" />
+            <Action to="/knowledge/manage" icon={BookOpen} label="Управление базой знаний" />
           </div>
         </>
       )}

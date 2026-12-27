@@ -45,6 +45,7 @@ export interface StaffRecord {
 }
 
 export interface Profile {
+  worker_id: number
   today: string
   avatar?: string | null
   can_take_shifts: boolean

@@ -46,6 +46,7 @@ export function mergeAttempts(previous: Attempt[], incoming: Attempt[]) {
 }
 
 export type Template = {
+  version?: string
   title: string
   questions: { text: string; options: string[]; correct: number[] }[]
 }
