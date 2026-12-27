@@ -18,6 +18,7 @@ router = APIRouter(prefix="/api/staff")
 
 class Assignment(BaseModel):
     roles: set[Position]
+    expected: set[Position] | None = None
 
 
 class StaffData(BaseModel):
@@ -39,10 +40,14 @@ async def list_staff(employee=manager_dependency):
 
 @router.get("/report")
 async def shift_report(
-    start: date | None = None, end: date | None = None, worker_id: int | None = None, employee=employee_dependency
+    start: date | None = None,
+    end: date | None = None,
+    worker_id: int | None = None,
+    doctor: bool = False,
+    employee=employee_dependency,
 ):
     db, actor = employee
-    return await use_cases.shift_report(SqlStaffStore(db), actor, start, end, worker_id)
+    return await use_cases.shift_report(SqlStaffStore(db), actor, start, end, worker_id, doctor)
 
 
 @router.post("/{worker_id}/roles")

@@ -984,3 +984,22 @@ async def test_transition_booking_shared_with_web(client, monkeypatch):
         ]
     assert "отменена" in (await send(await click("/shift"))).text
     assert not (await client.get("shifts")).json()["current"]
+
+
+async def test_team_doctor_report_groups_chairs_and_keeps_permissions(client):
+    from app.infrastructure.db.models import Shift
+
+    async with repositories.async_session.begin() as db:
+        db.add(Worker(id=2, full_name="Врач"))
+        db.add(Worker(id=3, full_name="Ассистент"))
+        for i in (1, 3):
+            db.add(Shift(id=i, date=date.today(), type="morning", legacy_doctor_id=2, assistant_id=i))
+    url = "staff/report?doctor=true&worker_id=2"
+    assert (await client.get(url)).status_code == 403
+    async with repositories.async_session.begin() as db:
+        db.add(Appointment(worker_id=1, branch_id=1, role="head_nurse"))
+    (slot,) = (await client.get(url)).json()["rows"]
+    assert {item["name"] for item in slot["team"]} == {"А", "Ассистент"}
+    assert (await client.get("feedback/summary?worker_id=2")).status_code == 200
+    assert (await client.post("feedback/journal", json={})).status_code == 403
+    assert (await client.post("staff/2/roles", json={"roles": ["head_nurse"]})).status_code == 403

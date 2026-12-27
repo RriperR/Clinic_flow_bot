@@ -29,6 +29,17 @@ async def db():
     await engine.dispose()
 
 
+async def test_promotion_preserves_schedule_identity(db):
+    store = SqlStaffStore(db)
+    original = next(a.id for a, _, _ in await roster(db) if a.worker_id == 2)
+    for role in ("head_nurse", "assistant"):
+        await replace_roles(store, 2, {role})
+        await db.commit()
+        assert [(a.id, a.role, alias.label) for a, alias, _ in await roster(db) if a.worker_id == 2] == [
+            (original, role, "2")
+        ]
+
+
 async def test_positions(db):
     assert len(await roster(db)) == 4
     with pytest.raises(errors.ConflictError) as conflict:
@@ -66,7 +77,9 @@ async def test_import_identity(db):
     assert shift.plan.doctor.worker_id == 1
     assert await upcoming(SqlStaffStore(db), await db.get(Worker, 2), ["assistant"])
     assert not await upcoming(SqlStaffStore(db), await db.get(Worker, 3), ["assistant"])
+    assert not await report_details(db, 1, day, day, doctor=True)
     shift.assistant_id = 3
+    assert (await report_details(db, 1, day, day, doctor=True))[0]["id"] == shift.id
     assert (await report_details(db, 2, day, day))[0]["metrics"] == ["given"]
     assert "replacement" in (await report_details(db, 3, day, day))[0]["metrics"]
 

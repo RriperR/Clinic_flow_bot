@@ -23,8 +23,21 @@ async def reports_for_staff(db):
     return actual_reports(workers, shifts, today)
 
 
-async def report_details(db, worker_id, start, end):
+async def report_details(db, worker_id, start, end, doctor=False):
     workers, shifts = await report_data(db, start, end)
+    if doctor:
+        return [
+            dict(
+                id=row.id,
+                day=row.date,
+                type=row.type,
+                room=row.room_label,
+                actual=workers.get(row.assistant_id) or row.assistant_name,
+                metrics=["shifts"],
+            )
+            for row in shifts
+            if row.doctor_id == worker_id
+        ]
     cabinets = await rooms(db, active=False)
     return [
         dict(

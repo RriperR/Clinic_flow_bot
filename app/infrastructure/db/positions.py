@@ -3,7 +3,7 @@ from sqlalchemy import delete, select, text
 from app.domain.shifts.matching import match_schedule
 from app.domain.shifts.value_objects import future_slot
 from app.domain.workers.jobs import validated_jobs
-from app.domain.workers.roles import MAIN_BRANCH
+from app.domain.workers.roles import ASSISTANT_POSITIONS, MAIN_BRANCH
 from app.infrastructure.db.models import Appointment, Cabinet, CabinetAlias, ScheduleIssue, SheetAlias, Worker
 from app.infrastructure.db.sterilization import schedule_rooms
 from app.text_utils import name_key as key
@@ -47,7 +47,12 @@ async def save_jobs(db, worker_id, roles, jobs):
         )
     }
     if jobs is None:
-        # Legacy role-only clients must preserve existing specializations and aliases.
+        # Promotion changes permissions, not the appointment referenced by the schedule.
+        assistant_role = next((role for role in ASSISTANT_POSITIONS if role in roles), None)
+        if assistant_role:
+            for a in current.values():
+                if a.role in ASSISTANT_POSITIONS:
+                    a.role = assistant_role
         for a in current.values():
             if a.role not in roles:
                 a.active = False

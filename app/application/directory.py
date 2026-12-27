@@ -14,7 +14,7 @@ class StaffStore(Transaction, Protocol):
     async def positions(self, worker_id): ...
     async def roster(self): ...
     async def reports(self): ...
-    async def details(self, worker_id, start, end): ...
+    async def details(self, worker_id, start, end, doctor=False): ...
     async def lock_phone(self, phone): ...
     async def lock_worker(self, worker_id): ...
     async def workers(self): ...
@@ -59,7 +59,7 @@ async def list_staff(
     ]
 
 
-async def shift_report(store: StaffStore, actor, start, end, worker_id):
+async def shift_report(store: StaffStore, actor, start, end, worker_id, doctor=False):
     if worker_id is not None and worker_id != actor.id:
         await require_manager(store, actor)
         if not await store.active(worker_id):
@@ -69,8 +69,18 @@ async def shift_report(store: StaffStore, actor, start, end, worker_id):
     if (start is None) != (end is None) or (start and end and start > end):
         raise errors.InvalidInputError()
     rows = await store.details(
-        actor.id if worker_id is None else worker_id, start or min(starts.values()), min(end or today, today)
+        actor.id if worker_id is None else worker_id, start or min(starts.values()), min(end or today, today), doctor
     )
+    if doctor:
+        # Multiple chairs and assistants can share a doctor's time slot.
+        slots = {}
+        for row in rows:
+            key = row["day"], row["type"]
+            slot = slots.setdefault(
+                key, dict(id=row["id"], day=row["day"], type=row["type"], team=[], metrics=["shifts"])
+            )
+            slot["team"].append(dict(name=row["actual"], room=row["room"]))
+        rows = list(slots.values())
     return {"today": today, "starts": starts, "rows": rows}
 
 
@@ -79,6 +89,8 @@ async def assign_roles(store: StaffStore, actor, worker_id, data):
     if not target or not target.active_employee:
         raise errors.MissingError()
     previous = await store.positions(worker_id)
+    if data.expected is not None and set(previous) != data.expected:
+        raise errors.ConflictError("Должности уже изменились")
     saved = await replace_roles(store, worker_id, data.roles)
     store.audit(actor.id, "staff.roles", worker_id, previous=previous, roles=sorted(saved))
     await store.commit()
@@ -135,14 +147,20 @@ async def me(
     permissions = await store.access(worker)
     shifts = await upcoming(store, worker, permissions["roles"])
     report = (await store.reports())[worker.id]
+    week, month = report["shifts_week"], report["shifts_month"]
+    if Position.DOCTOR in permissions["roles"]:
+        details = await shift_report(store, worker, None, None, None, doctor=True)
+        week, month = (
+            sum(row["day"] >= details["starts"][period] for row in details["rows"]) for period in ("week", "month")
+        )
     return {
         **permissions,
         "avatar": worker.avatar_key,
         "report": report,
         "name": worker.full_name,
         "role": worker.speciality,
-        "week": report["shifts_week"],
-        "month": report["shifts_month"],
+        "week": week,
+        "month": month,
         "shifts": shifts,
     }
 

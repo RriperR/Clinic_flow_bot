@@ -38,8 +38,8 @@ class SqlStaffStore(SqlStore):
     async def reports(self):
         return await reports_for_staff(self.session)
 
-    async def details(self, worker_id, start, end):
-        return await report_details(self.session, worker_id, start, end)
+    async def details(self, worker_id, start, end, doctor=False):
+        return await report_details(self.session, worker_id, start, end, doctor)
 
     async def lock_phone(self, phone):
         return await lock_phone(self.session, phone)
