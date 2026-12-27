@@ -297,3 +297,14 @@ async def test_manager_lost_phone(client):
         assert not await db.get(LoginCode, 1)
         assert (await db.get(Worker, 1)).is_active
         assert (await db.scalar(select(AuditEvent).where(AuditEvent.action == "staff.reset_access"))).actor_id == 2
+
+
+async def test_public_bot_name_only_for_enabled_telegram(client, monkeypatch):
+    monkeypatch.setattr(app, "state", type(app.state)())
+    app.state.bot_username = "example_bot"
+    assert "bot_username" not in (await client.get("methods")).json()
+    monkeypatch.setenv("AUTH_METHODS", "telegram")
+    auth_config.cache_clear()
+    assert (await client.get("methods")).json() == {"methods": ["telegram"], "bot_username": "example_bot"}
+    app.state.bot_username = None
+    assert (await client.get("methods")).json() == {"methods": ["telegram"]}

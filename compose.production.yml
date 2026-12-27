@@ -19,7 +19,6 @@ x-client: &client
   LLM_TIMEOUT: ${LLM_TIMEOUT:-30}
 
 x-auth: &auth
-  BOT_USERNAME: ${BOT_USERNAME:-}
   AUTH_METHODS: ${AUTH_METHODS:-telegram}
   AUTH_SECRET: ${AUTH_SECRET:-}
   SMS_RU_API_ID: ${SMS_RU_API_ID:-}

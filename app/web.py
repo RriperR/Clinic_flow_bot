@@ -2,6 +2,7 @@
 
 import asyncio
 import os
+from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 
 from fastapi import FastAPI, Request
@@ -23,13 +24,41 @@ from app import (
 )
 from app.application.errors import ApplicationError
 from app.auth_config import auth_config
+from app.infrastructure.telegram_login import public_username
 from app.logger import setup_logger
 from app.operations import health_status
 from app.presentation.errors import application_error
-from app.web_auth import router
+from app.web_auth import router, TOKEN
 
 setup_logger("agent", "agent.log")
-app = FastAPI(title="Clinic Flow", openapi_url=None if os.getenv("APP_ENV") == "production" else "/openapi.json")
+
+
+async def refresh_bot_name(application):
+    while True:
+        application.state.bot_username = await public_username(TOKEN)
+        await asyncio.sleep(3600 if application.state.bot_username else 60)
+
+
+@asynccontextmanager
+async def lifespan(application):
+    # A Telegram outage must never delay the login page or other sign-in methods.
+    task = None
+    if TOKEN and "telegram" in auth_config().methods:
+        task = asyncio.create_task(refresh_bot_name(application))
+    try:
+        yield
+    finally:
+        if task:
+            task.cancel()
+            with suppress(asyncio.CancelledError):
+                await task
+
+
+app = FastAPI(
+    title="Clinic Flow",
+    openapi_url=None if os.getenv("APP_ENV") == "production" else "/openapi.json",
+    lifespan=lifespan,
+)
 
 
 auth_config()
