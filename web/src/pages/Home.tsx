@@ -19,7 +19,7 @@ export function Home({ data }: { data: Profile }) {
       <h1>{data.name || 'Личный кабинет'}</h1>
       <p className="role">{data.role || 'Сотрудник'}</p>
       <NextShift shift={data.shifts[0]} />
-      {doctor && <small>Смены врача с записью ассистента</small>}
+      {doctor && <small>Смены врача по графику</small>}
       <div className="stats">
         <article>
           <CalendarRange />

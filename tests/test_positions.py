@@ -77,7 +77,7 @@ async def test_import_identity(db):
     assert shift.plan.doctor.worker_id == 1
     assert await upcoming(SqlStaffStore(db), await db.get(Worker, 2), ["assistant"])
     assert not await upcoming(SqlStaffStore(db), await db.get(Worker, 3), ["assistant"])
-    assert not await report_details(db, 1, day, day, doctor=True)
+    assert (await report_details(db, 1, day, day, doctor=True))[0]["actual"] is None
     shift.assistant_id = 3
     assert (await report_details(db, 1, day, day, doctor=True))[0]["id"] == shift.id
     assert (await report_details(db, 2, day, day))[0]["metrics"] == ["given"]

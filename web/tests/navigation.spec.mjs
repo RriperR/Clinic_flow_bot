@@ -113,7 +113,7 @@ for (const admin of [false, true]) {
     const report = page.waitForRequest('**/api/staff/report?worker_id=7&doctor=true')
     await page.getByText(employee.name).click()
     await report
-    await expect(page.getByRole('rowheader', { name: 'С ассистентом' })).toBeVisible()
+    await expect(page.getByRole('rowheader', { name: 'По графику' })).toBeVisible()
     await page.getByText('Как ассистент').click()
     await expect(page.getByText('Отдано смен', { exact: true })).toBeVisible()
     await page.getByText('Оценки коллег').click()

@@ -993,7 +993,9 @@ async def test_team_doctor_report_groups_chairs_and_keeps_permissions(client):
         db.add(Worker(id=2, full_name="Врач"))
         db.add(Worker(id=3, full_name="Ассистент"))
         for i in (1, 3):
-            db.add(Shift(id=i, date=date.today(), type="morning", legacy_doctor_id=2, assistant_id=i))
+            db.add(
+                Shift(id=i, date=date.today(), type="morning", legacy_doctor_id=2, assistant_id=i, from_schedule=True)
+            )
     url = "staff/report?doctor=true&worker_id=2"
     assert (await client.get(url)).status_code == 403
     async with repositories.async_session.begin() as db:
@@ -1003,3 +1005,26 @@ async def test_team_doctor_report_groups_chairs_and_keeps_permissions(client):
     assert (await client.get("feedback/summary?worker_id=2")).status_code == 200
     assert (await client.post("feedback/journal", json={})).status_code == 403
     assert (await client.post("staff/2/roles", json={"roles": ["head_nurse"]})).status_code == 403
+
+
+async def test_doctor_schedule_includes_empty_slots_without_counting_manual_bookings(client):
+    from app.infrastructure.db.models import Shift
+
+    async with repositories.async_session.begin() as db:
+        db.add(Appointment(worker_id=1, branch_id=1, role="doctor"))
+        db.add(Worker(id=2, full_name="Б"))
+        common = dict(date=date.today(), legacy_doctor_id=1)
+        db.add_all(
+            [
+                Shift(**common, type="morning", from_schedule=True, scheduled_assistant_name="N/A"),
+                Shift(**common, type="evening", from_schedule=True, scheduled_assistant_name="Б"),
+                Shift(**common, type="legacy", speciality="", cabinet="1", manual=False),
+                Shift(**common, type="manual", speciality="", cabinet="1", manual=True, assistant_id=2),
+                Shift(**common, type="extra", manual=False),
+            ]
+        )
+    rows = (await client.get("staff/report?doctor=true")).json()["rows"]
+    assert {row["type"] for row in rows} == {"morning", "evening", "legacy"}
+    assert (await client.get("staff/report")).json()["rows"] == []
+    profile = (await client.get("auth/me")).json()
+    assert profile["week"] == profile["month"] == 3

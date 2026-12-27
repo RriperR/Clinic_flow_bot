@@ -30,7 +30,7 @@ export function EmployeeShifts({ roles, worker }: { roles: Position[]; worker?: 
           </button>
         </div>
       )}
-      {doctor && <p>Считаем каждую смену один раз, даже если к врачу записались несколько ассистентов.</p>}
+      {doctor && <p>Учитываем все смены по графику, даже если ассистент не нужен или никто не записался.</p>}
       <ShiftReport key={String(doctor)} worker={worker} doctor={doctor} />
     </>
   )
@@ -53,7 +53,7 @@ function ShiftReport({ worker, doctor }: { worker?: number; doctor: boolean }) {
   const selected = columns.find(c => c.period === period) ?? columns[0]
   const { start, end } = selected
   const rows = selected.byMetric[metric]
-  const visibleMetrics = doctor ? [['shifts', 'С ассистентом'] as const] : metrics
+  const visibleMetrics = doctor ? [['shifts', 'По графику'] as const] : metrics
   const doctors = !doctor && metric === 'shifts' ? doctorCounts(rows) : []
 
   return (
@@ -157,7 +157,7 @@ function ShiftReport({ worker, doctor }: { worker?: number; doctor: boolean }) {
           {row.team ? (
             row.team.map((member, i) => (
               <p key={i}>
-                {member.name || 'Ассистент'}
+                {member.name || 'Нет записи ассистента'}
                 {member.room && ' · каб. ' + member.room}
               </p>
             ))
