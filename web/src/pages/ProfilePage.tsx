@@ -1,10 +1,10 @@
 import { useDialog } from '../components/Dialog'
-import { Link } from 'react-router-dom'
+import { Link, useLocation } from 'react-router-dom'
 import { Sessions } from '../components/Sessions'
 import { Avatar } from '../components/Avatar'
 import { compress } from '../image'
 import { Passkeys } from '../components/Passkeys'
-import { useState, useRef } from 'react'
+import { useEffect, useState, useRef } from 'react'
 import { ChevronDown, Download, LogOut, Smartphone } from 'lucide-react'
 import { request, type Profile } from '../api'
 import type { useInstall } from '../hooks/useInstall'
@@ -18,6 +18,11 @@ type Props = {
 }
 
 export function ProfilePage({ refresh, user, installation, logout, preview }: Props) {
+  const showInstall = useLocation().state?.installation
+  const installBlock = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (showInstall) installBlock.current?.scrollIntoView({ block: 'center' })
+  }, [showInstall])
   const { confirm } = useDialog()
   const [pending, setPending] = useState(false)
   const [error, setError] = useState(false)
@@ -100,28 +105,30 @@ export function ProfilePage({ refresh, user, installation, logout, preview }: Pr
       )}
       {!preview && <Passkeys />}
       {!preview && <Sessions pending={pending} logoutAll={() => void signOut(true)} />}
-      {installation.installed ? (
-        <p>Приложение установлено</p>
-      ) : installation.install ? (
-        <button className="primary" onClick={installation.install}>
-          <Download />
-          Установить Clinic Flow
-        </button>
-      ) : (
-        <details>
-          <summary>
-            <Smartphone />
-            Установка на телефон
-            <ChevronDown />
-          </summary>
-          <p>
-            <b>iPhone</b> · В Safari нажмите «Поделиться», затем «На экран Домой».
-          </p>
-          <p>
-            <b>Android</b> · В меню Chrome выберите «Добавить на главный экран» и «Установить».
-          </p>
-        </details>
-      )}
+      <div ref={installBlock}>
+        {installation.installed ? (
+          <p>Приложение установлено</p>
+        ) : installation.install ? (
+          <button className="primary" onClick={installation.install}>
+            <Download />
+            Установить Clinic Flow
+          </button>
+        ) : (
+          <details open={!!showInstall}>
+            <summary>
+              <Smartphone />
+              Установка на телефон
+              <ChevronDown />
+            </summary>
+            <p>
+              <b>iPhone</b> · В Safari нажмите «Поделиться», затем «На экран Домой».
+            </p>
+            <p>
+              <b>Android</b> · В меню Chrome выберите «Добавить на главный экран» и «Установить».
+            </p>
+          </details>
+        )}
+      </div>
       <button className="logout" disabled={pending} onClick={() => void signOut()}>
         <LogOut size={20} />
         Выйти из аккаунта

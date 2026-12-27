@@ -1,6 +1,6 @@
 import { Avatar } from './Avatar'
 import { roomLabel, shiftLabel } from '../shifts'
-import { CalendarDays, Clock3, DoorOpen, Moon, Stethoscope, Sun } from 'lucide-react'
+import { Clock3, Moon, Sun } from 'lucide-react'
 import type { Shift } from '../api'
 
 function dayLabel(day: string, short = false) {
@@ -50,39 +50,22 @@ function Team({ team }: { team: NonNullable<Shift['team']> }) {
   )
 }
 
-export function NextShift({ shift }: { shift?: Shift }) {
+export function NextShift({ shift }: { shift: Shift }) {
   return (
     <article className="hero">
-      <div className="kicker">
-        <CalendarDays />
-        Ближайшая смена
+      <div className="hero-line">
+        <span>Ближайшая смена · {dayLabel(shift.day, true)}</span>
+        <span className="slot">
+          <Slot type={shift.type} />
+        </span>
       </div>
-      {shift ? (
-        <>
-          <h2>{dayLabel(shift.day)}</h2>
-          <span className="slot">
-            <Slot type={shift.type} />
-          </span>
-          <div className="assignment">
-            {shift.team ? (
-              <Team team={shift.team} />
-            ) : (
-              <strong>
-                {shift.avatar ? <Avatar photo={shift.avatar} /> : <Stethoscope />}
-                {shift.doctor || 'Врач не указан'}
-              </strong>
-            )}
-            {shift.speciality && <span>{shift.speciality}</span>}
-            {shift.status && <span>{statuses[shift.status]}</span>}
-            <span>
-              <DoorOpen />
-              {roomLabel(shift.room)}
-            </span>
-          </div>
-        </>
-      ) : (
-        <h2>Пока нет смен</h2>
-      )}
+      <h2>
+        <Avatar photo={shift.avatar} />
+        {shift.doctor || 'Врач не указан'}
+      </h2>
+      <div className="hero-line">
+        {roomLabel(shift.room)} {shift.status && <b>{statuses[shift.status]}</b>}
+      </div>
     </article>
   )
 }

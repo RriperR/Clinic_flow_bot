@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
   UsersRound,
@@ -7,7 +8,9 @@ import {
   ClipboardList,
   CalendarPlus,
   ChartColumn,
-  BookOpen,
+  Smartphone,
+  X,
+  Settings,
   ListChecks,
   type LucideIcon,
 } from 'lucide-react'
@@ -30,7 +33,7 @@ function Action({
   count?: number
 }) {
   return (
-    <Link to={to}>
+    <Link to={to} state={{ parent: '/home' }}>
       <Icon />
       <span>{label}</span>
       {!!count && <b>{count}</b>}
@@ -45,9 +48,12 @@ function Tasks() {
     useQuery<{ id: number; title: string; started: boolean }[]>('quizzes/pending')
   return (
     <>
-      <h2>Мои задачи</h2>
-      <div className="work-links">
+      <div className="quick-tasks">
         <Action to="/feedback" label="Оценить коллегу" icon={MessageSquareText} count={pending} />
+        <Action to="/tests" label="Мои тесты" icon={ListChecks} count={data?.length} />
+        <Action to="/instruments" icon={PackageOpen} label="Инструменты" />
+      </div>
+      <div className="work-links">
         {data?.slice(0, 2).map(t => (
           <Action
             key={t.id}
@@ -57,13 +63,42 @@ function Tasks() {
           />
         ))}
         {failed && <State retry={reload}>Не удалось проверить назначения</State>}
-        <Action to="/tests" label="Мои тесты" icon={ListChecks} count={data?.length} />
       </div>
     </>
   )
 }
 
-export function Home({ data }: { data: Profile }) {
+function InstallHint() {
+  const [hidden, hide] = useState(() => {
+    try {
+      return localStorage.getItem('clinic-install-seen') === '1'
+    } catch {
+      return false
+    }
+  })
+  function dismiss() {
+    hide(true)
+    try {
+      localStorage.setItem('clinic-install-seen', '1')
+    } catch {
+      /* Private browsing */
+    }
+  }
+  if (hidden) return null
+  return (
+    <div className="install-hint">
+      <Link className="link" to="/profile" state={{ installation: true }} onClick={dismiss}>
+        <Smartphone size={18} />
+        Установить на телефон
+      </Link>
+      <button aria-label="Скрыть предложение установки" onClick={dismiss}>
+        <X size={18} />
+      </button>
+    </div>
+  )
+}
+
+export function Home({ data, installed }: { data: Profile; installed: boolean }) {
   const doctor = data.roles.includes('doctor')
   const assistant = data.can_take_shifts
   const team = data.can_view_team
@@ -88,6 +123,7 @@ export function Home({ data }: { data: Profile }) {
           </Link>
         </>
       )}
+      <Tasks />
       {doctor && (
         <>
           <div className="heading">
@@ -106,15 +142,14 @@ export function Home({ data }: { data: Profile }) {
             <Action to="/directory" icon={UsersRound} label="Сотрудники" />
             <Action to="/assign-test" icon={ClipboardList} label="Назначить тест" />
             <Action to="/results" icon={ChartColumn} label="Результаты тестирования" />
-            <Action to="/knowledge" icon={BookOpen} label="База знаний" />
+            {data.can_manage_roles && <Action to="/admin" icon={Settings} label="Настройки клиники" />}
           </div>
         </>
       )}
-      <Tasks />
       <div className="work-links">
-        <Action to="/instruments" icon={PackageOpen} label="Инструменты" />
         <Action to="/reports/ratings" icon={MessageSquareText} label="Мои оценки" />
       </div>
+      {!installed && <InstallHint />}
       {personal && (
         <Link className="summary personal-counts" to="/reports">
           <b>{doctor ? 'Смены врача по графику' : 'Мои смены'}</b>

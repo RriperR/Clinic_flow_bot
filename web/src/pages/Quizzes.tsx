@@ -1,4 +1,4 @@
-import { Navigate, useNavigate, useParams } from 'react-router-dom'
+import { Navigate, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { Back, State, useOpen } from '../components/Navigation'
 import { useDialog, useDraft } from '../components/Dialog'
 import { useEffect, useState } from 'react'
@@ -29,6 +29,7 @@ export function Quizzes({
   const [saving, setSaving] = useState<number>()
   const [unsaved, setUnsaved] = useState<number>()
   const { testId, copyId } = useParams()
+  const fromHome = useLocation().state?.parent === '/home'
   const draft = useDraft()
   const { confirm } = useDialog()
   const open = useOpen()
@@ -140,7 +141,9 @@ export function Quizzes({
   return (
     <div className="reports quizzes">
       {draft.guard}
-      {testId ? (
+      {fromHome && !creating ? (
+        <Back to="/home">Главная</Back>
+      ) : testId ? (
         <Back to={base}>
           {editing ? 'Отменить редактирование' : creating ? 'Отменить создание' : 'Мои тесты'}
         </Back>

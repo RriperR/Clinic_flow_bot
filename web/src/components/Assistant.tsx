@@ -115,6 +115,7 @@ export function Assistant({ open }: { open: (id: number) => void }) {
         }}
       >
         <textarea
+          rows={2}
           required
           minLength={2}
           maxLength={1000}
@@ -125,8 +126,7 @@ export function Assistant({ open }: { open: (id: number) => void }) {
           aria-label="Ваш вопрос"
         />
         <small>
-          Не указывайте личные данные. Вопросы без ответа видят администраторы и старшие медсёстры без имени
-          автора.
+          Без личных данных. Вопросы без ответа видны администраторам и старшим медсёстрам без имени автора.
         </small>
         <button className="primary" disabled={!loaded || busy || text.trim().length < 2}>
           Отправить

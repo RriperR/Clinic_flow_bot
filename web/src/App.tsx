@@ -70,7 +70,7 @@ export function App() {
             element={
               <>
                 {!demo?.preview && <Passkeys offer />}
-                <Home data={profile} />
+                <Home data={profile} installed={installation.installed} />
               </>
             }
           />
@@ -81,7 +81,10 @@ export function App() {
             path="/tests/:testId?/:copyId?"
             element={<Quizzes worker={profile.worker_id} manager={profile.can_view_team} assign={false} />}
           />
-          <Route path="/knowledge/:articleId?/:mode?" element={<Knowledge edit={profile.can_view_team} />} />
+          <Route
+            path="/knowledge/:articleId?/:mode?"
+            element={<Knowledge key={profile.worker_id} edit={profile.can_view_team} />}
+          />
           <Route path="/reports/:view?" element={<Reports profile={profile} />} />
           <Route
             path="/profile"

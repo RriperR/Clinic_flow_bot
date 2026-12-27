@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode } from 'react'
+import { useLayoutEffect, useRef, type ReactNode } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import {
   ArrowLeft,
@@ -72,7 +72,9 @@ export function useOpen() {
 export function usePagePosition() {
   const { key } = useLocation()
   const positions = useRef(new Map<string, number>())
-  useEffect(() => {
+  useLayoutEffect(() => {
+    const title = document.querySelector('main h1')?.textContent?.trim()
+    document.title = title && !document.querySelector('.dashboard') ? title + ' · Clinic Flow' : 'Clinic Flow'
     history.scrollRestoration = 'manual'
     const remember = () => positions.current.set(key, window.scrollY)
     const top = positions.current.get(key) ?? 0

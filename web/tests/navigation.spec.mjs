@@ -684,3 +684,41 @@ test('booking reconciles a failed write and separates management from signup', a
   await expect(page.getByText('Создать смену', { exact: true })).toBeVisible()
   expect(requests).toBe(2)
 })
+
+test('knowledge preserves full text results, scroll and question while reading sources', async ({ page }) => {
+  await session(page, false, false)
+  await page.route('**/api/knowledge', r =>
+    r.fulfill({
+      json: Array.from({ length: 25 }, (_, id) => ({
+        id,
+        title: 'Раздел ' + id,
+        articles: [{ id: 1, title: 'Памятка ' + id }],
+      })),
+    }),
+  )
+  await page.route('**/api/knowledge/articles/1', r =>
+    r.fulfill({ json: { id: 1, title: 'Статья', items: [], files: [] } }),
+  )
+  await page.route('**/api/knowledge/search', r =>
+    r.fulfill({ json: [{ id: 1, title: 'Результат', excerpt: 'По тексту' }] }),
+  )
+  await page.route('**/api/assistant/history', r =>
+    r.fulfill({ json: [{ question: 'Вопрос', answer: 'Ответ', sources: [{ id: 1, title: 'Источник' }] }] }),
+  )
+  await page.goto('/#/knowledge')
+  await page.getByText('Памятка 22').click()
+  await page.getByText('К разделам').click()
+  await expect(page.getByText('Памятка 22')).toBeInViewport()
+  await page.getByRole('searchbox').fill('Документ')
+  await page.getByText('Искать в тексте и PDF').click()
+  await page.getByText('Результат', { exact: false }).first().click()
+  await page.getByText('К разделам').click()
+  await expect(page.getByText(/Результат/)).toBeVisible()
+  await page.getByText('ИИ-помощник', { exact: true }).click()
+  await page.getByLabel('Ваш вопрос').fill('Черновик')
+  await page.getByText('Источник ↗').click()
+  await page.getByText('К диалогу').click()
+  await expect(page.getByLabel('Ваш вопрос')).toHaveValue('Черновик')
+  await page.getByRole('link', { name: 'Тесты' }).click()
+  await expect(page).toHaveURL(/tests$/)
+})

@@ -82,17 +82,11 @@ export function Knowledge({ edit }: { edit: boolean }) {
   const { articleId: id, mode } = useParams()
   const [query, change] = useState('')
   const open = useOpen()
+  const parent = useLocation().state?.parent
+  const reading = !!id && /^\d+$/.test(id) && !mode
+  const chat = id === 'chat' && !mode
   function screen() {
-    if (!id) return <Catalog edit={edit} query={query} change={change} />
-    if (id === 'chat' && !mode)
-      return (
-        <>
-          <h1>База знаний</h1>
-          <KnowledgeTabs />
-          {edit && <KnowledgeGaps />}
-          <Assistant open={id => void open('/knowledge/' + id)} />
-        </>
-      )
+    if (!id || chat) return null
     if (edit && id === 'archive' && !mode) return <ArticleArchive />
     if (edit && id === 'new' && /^\d+$/.test(mode ?? ''))
       return (
@@ -105,5 +99,22 @@ export function Knowledge({ edit }: { edit: boolean }) {
       return <ArticlePage key={id + mode} id={id} edit={edit} editing={mode === 'edit'} />
     return <Navigate to="/knowledge" replace />
   }
-  return <div className="library">{screen()}</div>
+  return (
+    <div className="library">
+      {(!id || (reading && parent === '/knowledge')) && (
+        <div hidden={!!id}>
+          <Catalog edit={edit} query={query} change={change} />
+        </div>
+      )}
+      {(chat || (reading && parent === '/knowledge/chat')) && (
+        <div hidden={!chat}>
+          <h1>База знаний</h1>
+          <KnowledgeTabs />
+          {edit && <KnowledgeGaps />}
+          <Assistant open={id => void open('/knowledge/' + id)} />
+        </div>
+      )}
+      {screen()}
+    </div>
+  )
 }

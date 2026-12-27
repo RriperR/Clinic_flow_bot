@@ -1069,7 +1069,7 @@ img.avatar:not(header img, .person img, li > img) {
 .dialogue {
   max-height: 48dvh;
   overflow-y: auto;
-  overscroll-behavior: contain;
+  overscroll-behavior: auto;
   margin-bottom: 12px;
 }
 .dialogue p {
@@ -1418,9 +1418,7 @@ nav a {
 .quizzes {
   overflow-wrap: anywhere;
 }
-.library .dialogue {
-  max-height: 45dvh;
-}
+
 .dialogue .reply {
   background: white;
   border-radius: 16px 16px 16px 4px;
@@ -1436,9 +1434,7 @@ nav a {
 .dialogue .reply p {
   margin: 0;
 }
-.assistant textarea {
-  min-height: 84px;
-}
+
 .quizzes .editor select {
   width: 100%;
   min-width: 0;
@@ -1757,4 +1753,162 @@ nav a {
 }
 .heading .link {
   flex-shrink: 0;
+}
+
+.quick-tasks {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  margin: 12px 0;
+}
+.quick-tasks a {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 8px;
+  font-size: clamp(11px, 3.3vw, 14px);
+  font-weight: 600;
+  line-height: 1.2;
+  background: white;
+  border-radius: 16px;
+  padding: 14px 0;
+  color: var(--teal);
+}
+.quick-tasks svg:last-child {
+  display: none;
+}
+.quick-tasks b {
+  position: absolute;
+  top: 6px;
+  right: 9px;
+  border-radius: 16px;
+  min-width: 20px;
+  padding: 3px;
+  background: var(--teal);
+  color: white;
+}
+.dashboard h1 {
+  font-size: clamp(22px, 6vw, 28px);
+}
+.dashboard .hero {
+  padding: 14px 16px;
+}
+.dashboard .hero h2 {
+  margin: 8px 0;
+  font-size: 19px;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.hero-line,
+.coverage-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-size: 14px;
+}
+.coverage {
+  padding: 10px 14px;
+}
+.coverage .heading,
+.coverage .link {
+  margin: 0;
+  min-height: 32px;
+}
+.coverage .heading h2 {
+  font-size: 16px;
+}
+.dashboard .work-links:empty {
+  display: none;
+}
+.library .knowledge-tabs {
+  grid-template-columns: 1fr 1.4fr 1fr;
+}
+.knowledge-tabs a {
+  font-size: clamp(12px, 3.3vw, 14px);
+}
+@media (max-width: 365px) {
+  .knowledge-tabs svg {
+    display: none;
+  }
+  .dashboard .role {
+    margin-bottom: 8px;
+  }
+  .dashboard .coverage {
+    margin: 8px 0;
+  }
+  .dashboard .hero {
+    margin: 8px 0;
+  }
+  .dashboard .quick-tasks {
+    margin: 8px 0;
+  }
+}
+.assistant form {
+  position: sticky;
+  bottom: calc(70px + env(safe-area-inset-bottom));
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 6px;
+  background: var(--bg);
+  padding: 8px 0;
+}
+.assistant form textarea {
+  min-width: 0;
+  min-height: 54px;
+  margin: 0;
+  font-size: 16px;
+}
+.assistant form small {
+  grid-column: 1/-1;
+  grid-row: 2;
+  font-size: 12px;
+}
+.assistant form button.primary {
+  font-size: 14px;
+  margin: 0;
+  padding: 0 12px;
+  width: auto;
+  grid-column: 2;
+  grid-row: 1;
+}
+.library .dialogue {
+  max-height: clamp(140px, calc(100dvh - 560px), 45dvh);
+}
+.install-hint {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 12px 0;
+  padding: 4px 12px;
+  border-radius: 16px;
+  background: var(--mint);
+}
+.install-hint .link {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+}
+.install-hint button {
+  width: 44px;
+  color: var(--teal);
+}
+.assistant form {
+  border: 0;
+  box-shadow: none;
+  border-radius: 0;
+}
+.assistant form:focus-within small {
+  display: none;
+}
+.assistant textarea {
+  scroll-margin-bottom: 120px;
+}
+.assistant:has(.dialogue) .dialogue {
+  padding-bottom: 54px;
 }

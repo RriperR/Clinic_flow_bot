@@ -37,19 +37,22 @@ export function Today() {
         <p>В графике нет мест, где нужен ассистент.</p>
       ) : (
         <>
-          <p>Занято мест для ассистентов</p>
-          <strong>
-            {data.filled} из {data.required}
-          </strong>
-          <progress aria-label="Занято мест" value={data.filled} max={data.required} />
-          {data.gaps.length === 0 ? (
-            <p>Все места заняты</p>
-          ) : (
-            <button className="link" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
-              Без записи · {data.gaps.length}
-              <Icon size={18} />
-            </button>
-          )}
+          <div className="coverage-line">
+            <span>
+              Ассистенты ·{' '}
+              <b>
+                {data.filled} из {data.required}
+              </b>
+            </span>
+            {data.gaps.length === 0 ? (
+              <span>Все места заняты</span>
+            ) : (
+              <button className="link" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+                Без записи · {data.gaps.length}
+                <Icon size={18} />
+              </button>
+            )}
+          </div>
           {expanded &&
             data.gaps.map(g => (
               <article key={g.id}>
