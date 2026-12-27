@@ -1,3 +1,5 @@
+import { useDialog } from '../components/Dialog'
+import { Link } from 'react-router-dom'
 import { Sessions } from '../components/Sessions'
 import { Avatar } from '../components/Avatar'
 import { compress } from '../image'
@@ -16,6 +18,7 @@ type Props = {
 }
 
 export function ProfilePage({ refresh, user, installation, logout, preview }: Props) {
+  const { confirm } = useDialog()
   const [pending, setPending] = useState(false)
   const [error, setError] = useState(false)
 
@@ -73,8 +76,8 @@ export function ProfilePage({ refresh, user, installation, logout, preview }: Pr
               <button
                 className="link"
                 disabled={uploading}
-                onClick={() => {
-                  if (confirm('Удалить фото профиля?')) void changePhoto(null)
+                onClick={async () => {
+                  if (await confirm('Удалить фото профиля?')) void changePhoto(null)
                 }}
               >
                 Удалить фото
@@ -86,14 +89,14 @@ export function ProfilePage({ refresh, user, installation, logout, preview }: Pr
         </div>
       </article>
       {user.can_view_team && (
-        <a className="primary" href="#directory">
+        <Link className="primary" to="/directory">
           Управление сотрудниками
-        </a>
+        </Link>
       )}
       {user.can_manage_roles && (
-        <a className="choice admin-link" href="#admin">
+        <Link className="choice admin-link" to="/admin">
           Администраторы, кабинеты и инструменты →
-        </a>
+        </Link>
       )}
       {!preview && <Passkeys />}
       {!preview && <Sessions pending={pending} logoutAll={() => void signOut(true)} />}

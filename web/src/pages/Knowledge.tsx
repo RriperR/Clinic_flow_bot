@@ -1,3 +1,6 @@
+import { Link, Navigate, useParams, useNavigate } from 'react-router-dom'
+import { useDraft, useDialog } from '../components/Dialog'
+import { Back, State, useOpen } from '../components/Navigation'
 import { Assistant, KnowledgeGaps } from '../components/Assistant'
 import { useEffect, useState } from 'react'
 import { ApiError, knowledge, request, type Article, type Section } from '../api'
@@ -45,7 +48,13 @@ export function Knowledge({ edit }: { edit: boolean }) {
   const [archive, setArchive] = useState<{ id: number; title: string }[]>([])
   const [query, setQuery] = useState('')
   const [article, setArticle] = useState<Article>()
-  const [editing, setEditing] = useState(false)
+  const { articleId, mode } = useParams()
+  const editing = mode === 'edit' || articleId === 'new'
+  const navigate = useNavigate()
+  const open = useOpen()
+  const draft = useDraft()
+  const { confirm, prompt } = useDialog()
+  const [revision, reload] = useState(0)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
 
@@ -72,22 +81,60 @@ export function Knowledge({ edit }: { edit: boolean }) {
     if (edit) setArchive(await request<{ id: number; title: string }[]>('knowledge/archive'))
   }
   useEffect(() => {
-    void run(list)
-  }, [])
-
-  async function open(id: number) {
-    setArticle(await knowledge.read(id))
-    setEditing(false)
-    window.scrollTo(0, 0)
-  }
-
+    let current = true
+    setError('')
+    setArticle(undefined)
+    if (!articleId) {
+      void run(list)
+    } else if (articleId === 'new') {
+      setBusy(false)
+      if (edit) setArticle({ title: '', section_id: Number(mode), items: [{}], files: [] })
+    } else if (/^\d+$/.test(articleId)) {
+      setBusy(true)
+      knowledge
+        .read(Number(articleId))
+        .then(value => {
+          if (current) setArticle(value)
+        })
+        .catch(() => {
+          if (current) setError('Не удалось открыть статью. Возможно, она в архиве.')
+        })
+        .finally(() => {
+          if (current) setBusy(false)
+        })
+    }
+    return () => {
+      current = false
+    }
+  }, [articleId, mode, revision, edit])
+  if (editing && !edit) return <Navigate to="/knowledge" replace />
+  if (
+    articleId === 'new'
+      ? !/^\d+$/.test(mode ?? '')
+      : articleId && (!/^\d+$/.test(articleId) || (mode && mode !== 'edit'))
+  )
+    return <Navigate to="/knowledge" replace />
+  const back =
+    editing && articleId !== 'new' ? (
+      <Back to={'/knowledge/' + articleId}>К статье</Back>
+    ) : (
+      <Back to="/knowledge">К разделам</Back>
+    )
   return (
     <div className="library">
       <h1>База знаний</h1>
-      <a href="#tests">Тестирование →</a>
-      <Assistant open={id => void run(() => open(id))} />
-      {edit && !article && <KnowledgeGaps />}
-      {!article ? (
+      {draft.guard}
+      {articleId && back}
+      {!articleId && <Link to="/tests">Тестирование →</Link>}
+      <Assistant open={id => void open('/knowledge/' + id)} />
+      {edit && !articleId && <KnowledgeGaps />}
+      {articleId && !article ? (
+        error ? (
+          <State retry={() => reload(n => n + 1)}>{error}</State>
+        ) : (
+          <State>Открываю статью…</State>
+        )
+      ) : !articleId || !article ? (
         <>
           <input
             className="phone"
@@ -103,20 +150,17 @@ export function Knowledge({ edit }: { edit: boolean }) {
               {section.articles
                 .filter(a => a.title.toLowerCase().includes(query.trim().toLowerCase()))
                 .map(a => (
-                  <button key={a.id} className="choice" disabled={busy} onClick={() => run(() => open(a.id))}>
+                  <button
+                    key={a.id}
+                    className="choice"
+                    disabled={busy}
+                    onClick={() => open('/knowledge/' + a.id)}
+                  >
                     {a.title}
                   </button>
                 ))}
               {edit && (
-                <button
-                  className="link"
-                  disabled={busy}
-                  onClick={() => {
-                    setEditing(true)
-                    setArticle({ title: '', section_id: section.id, items: [{}], files: [] })
-                    window.scrollTo(0, 0)
-                  }}
-                >
+                <button className="link" disabled={busy} onClick={() => open('/knowledge/new/' + section.id)}>
                   + Статья
                 </button>
               )}
@@ -127,8 +171,8 @@ export function Knowledge({ edit }: { edit: boolean }) {
             <button
               className="primary"
               disabled={busy}
-              onClick={() => {
-                const title = prompt('Название раздела')?.trim()
+              onClick={async () => {
+                const title = (await prompt('Название раздела'))?.trim()
                 if (title)
                   void run(async () => {
                     await knowledge.createSection(title)
@@ -147,8 +191,8 @@ export function Knowledge({ edit }: { edit: boolean }) {
                   key={a.id}
                   className="choice"
                   disabled={busy}
-                  onClick={() => {
-                    if (confirm('Вернуть статью «' + a.title + '» в базу знаний?'))
+                  onClick={async () => {
+                    if (await confirm('Вернуть статью «' + a.title + '» в базу знаний?'))
                       void run(async () => {
                         await request('knowledge/articles/' + a.id + '/visibility', { active: true })
                         await list()
@@ -163,26 +207,16 @@ export function Knowledge({ edit }: { edit: boolean }) {
         </>
       ) : (
         <>
-          <button
-            className="link"
-            disabled={busy}
-            onClick={() => {
-              if (editing && !confirm('Закрыть без сохранения?')) return
-              setArticle(undefined)
-              setEditing(false)
-              void run(list)
-            }}
-          >
-            ← К разделам
-          </button>
           {editing && edit ? (
             <form
               className="editor"
+              onChange={draft.mark}
               onSubmit={event => {
                 event.preventDefault()
                 void run(async () => {
                   const result = await knowledge.save(article)
-                  await open(result.id)
+                  draft.clear()
+                  void navigate('/knowledge/' + result.id, { replace: true })
                 })
               }}
             >
@@ -224,7 +258,10 @@ export function Knowledge({ edit }: { edit: boolean }) {
               <button
                 type="button"
                 className="link"
-                onClick={() => setArticle({ ...article, items: [...article.items, {}] })}
+                onClick={() => {
+                  draft.mark()
+                  setArticle({ ...article, items: [...article.items, {}] })
+                }}
               >
                 + Блок текста
               </button>
@@ -237,7 +274,11 @@ export function Knowledge({ edit }: { edit: boolean }) {
               <Reading article={article} />
               {edit && (
                 <>
-                  <button className="link" disabled={busy} onClick={() => setEditing(true)}>
+                  <button
+                    className="link"
+                    disabled={busy}
+                    onClick={() => open('/knowledge/' + article.id + '/edit')}
+                  >
                     Редактировать
                   </button>
                   <label>
@@ -252,7 +293,7 @@ export function Knowledge({ edit }: { edit: boolean }) {
                         if (file && article.id)
                           void run(async () => {
                             await knowledge.upload(article.id!, file)
-                            await open(article.id!)
+                            reload(n => n + 1)
                           })
                       }}
                     />
@@ -262,14 +303,14 @@ export function Knowledge({ edit }: { edit: boolean }) {
                       key={f.id}
                       className="link"
                       disabled={busy}
-                      onClick={() => {
-                        if (confirm('Удалить файл «' + f.name + '» без возможности восстановления?'))
+                      onClick={async () => {
+                        if (await confirm('Удалить файл «' + f.name + '» без возможности восстановления?'))
                           void run(async () => {
                             await request(
                               'knowledge/articles/' + article.id + '/files/' + f.id + '/remove',
                               {},
                             )
-                            await open(article.id!)
+                            reload(n => n + 1)
                           })
                       }}
                     >
@@ -279,15 +320,14 @@ export function Knowledge({ edit }: { edit: boolean }) {
                   <button
                     className="link"
                     disabled={busy}
-                    onClick={() => {
-                      if (confirm('Убрать статью и вложения из доступа сотрудников и поиска ИИ?'))
+                    onClick={async () => {
+                      if (await confirm('Убрать статью и вложения из доступа сотрудников и поиска ИИ?'))
                         void run(async () => {
                           await request('knowledge/articles/' + article.id + '/visibility', {
                             active: false,
                             version: article.version,
                           })
-                          setArticle(undefined)
-                          await list()
+                          void navigate('/knowledge', { replace: true })
                         })
                     }}
                   >
@@ -299,8 +339,8 @@ export function Knowledge({ edit }: { edit: boolean }) {
           )}
         </>
       )}
-      {busy && <p role="status">Загрузка…</p>}
-      {error && <p role="alert">{error}</p>}
+      {busy && (!articleId || article) && <p role="status">Загрузка…</p>}
+      {error && (!articleId || article) && <p role="alert">{error}</p>}
     </div>
   )
 }

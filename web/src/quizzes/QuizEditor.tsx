@@ -3,21 +3,28 @@ import { toggle, type Template } from './model'
 const blank = () => ({ text: '', options: ['', ''], correct: [] as number[] })
 
 export function QuizEditor({
+  dirty,
   template,
   submit,
   busy,
 }: {
+  dirty: () => void
   template?: Template
   submit: (data: Template) => void
   busy: boolean
 }) {
-  const [questions, setQuestions] = useState(template?.questions ?? [blank()])
+  const [questions, updateQuestions] = useState(template?.questions ?? [blank()])
+  function setQuestions(value: typeof questions) {
+    dirty()
+    updateQuestions(value)
+  }
   function change(index: number, patch: Partial<ReturnType<typeof blank>>) {
     setQuestions(questions.map((q, i) => (i === index ? { ...q, ...patch } : q)))
   }
   return (
     <form
       className="editor"
+      onChange={dirty}
       onSubmit={event => {
         event.preventDefault()
         const form = new FormData(event.currentTarget)

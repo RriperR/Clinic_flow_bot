@@ -1,9 +1,11 @@
+import { useDialog } from '../components/Dialog'
 import { useEffect, useState } from 'react'
 import { ChevronDown, Fingerprint } from 'lucide-react'
 import { auth, supportsKeys } from '../auth'
 import { ApiError } from '../api'
 
 export function Passkeys({ offer = false }: { offer?: boolean }) {
+  const { confirm } = useDialog()
   const [info, setInfo] = useState<Awaited<ReturnType<typeof auth.info>>>()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -108,9 +110,9 @@ export function Passkeys({ offer = false }: { offer?: boolean }) {
             <button
               className="link"
               disabled={busy}
-              onClick={() => {
+              onClick={async () => {
                 if (
-                  confirm(
+                  await confirm(
                     'Отозвать ключ «' +
                       key.label +
                       '»? Связанные с ним сеансы и старые сеансы без привязки к ключу завершатся.',
@@ -138,8 +140,8 @@ export function Passkeys({ offer = false }: { offer?: boolean }) {
             <button
               className="link"
               disabled={busy}
-              onClick={() => {
-                if (confirm('Отозвать все ключи доступа? Сеансы, открытые с их помощью, завершатся.'))
+              onClick={async () => {
+                if (await confirm('Отозвать все ключи доступа? Сеансы, открытые с их помощью, завершатся.'))
                   void change('reset')
               }}
             >

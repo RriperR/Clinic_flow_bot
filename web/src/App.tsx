@@ -5,8 +5,10 @@ import { DemoPicker, switchProfile, useDemo } from './components/Demo'
 import { Instruments } from './pages/Instruments'
 import { Feedback } from './pages/Feedback'
 import { Quizzes } from './pages/Quizzes'
-import { usePage, type Page } from './hooks/usePage'
-import { BarChart3, BookOpen, CalendarDays, House, UserRound, WifiOff } from 'lucide-react'
+import { Link, Navigate, Route, Routes } from 'react-router-dom'
+import { Navigation, usePagePosition } from './components/Navigation'
+import { DialogProvider } from './components/Dialog'
+import { WifiOff } from 'lucide-react'
 import { ShiftsPage } from './pages/ShiftsPage'
 import { Brand } from './components/Brand'
 import { useSession } from './hooks/useSession'
@@ -18,19 +20,11 @@ import { Knowledge } from './pages/Knowledge'
 import { Login } from './pages/Login'
 import { ProfilePage } from './pages/ProfilePage'
 
-const tabs = [
-  { id: 'home', title: 'Главная', icon: House },
-  { id: 'shifts', title: 'Смены', icon: CalendarDays },
-  { id: 'knowledge', title: 'Знания', icon: BookOpen },
-  { id: 'reports', title: 'Отчёты', icon: BarChart3 },
-  { id: 'profile', title: 'Профиль', icon: UserRound },
-] satisfies { id: Page; title: string; icon: typeof House }[]
-
 export function App() {
   const { profile, failed, online, refresh, logout } = useSession()
   const installation = useInstall()
   const demo = useDemo()
-  const tab = usePage(profile)
+  usePagePosition()
 
   const notice = (!online || failed) && (
     <div role="status" className="notice">
@@ -56,46 +50,63 @@ export function App() {
     )
 
   return (
-    <main className="cabinet">
-      <header>
-        <a href="#home">
-          <Brand />
-        </a>
-        <a href="#profile" aria-label="Открыть профиль">
-          <Avatar photo={profile.avatar} name={profile.name || 'Я'} />
-        </a>
-      </header>
-      <DemoPicker demo={demo} />
-      {notice}
-      {!demo?.preview && tab === 'home' && <Passkeys offer />}
-      {tab === 'admin' && <Admin />}
-      {tab === 'directory' && <Directory admin={profile.can_manage_roles} />}
-      {tab === 'home' && <Home data={profile} />}
-      {tab === 'shifts' && <ShiftsPage profile={profile} refresh={refresh} />}
-      {tab === 'instruments' && <Instruments />}
-      {tab === 'feedback' && <Feedback manager={profile.can_view_team} />}
-      {(tab === 'tests' || tab === 'assign-test') && (
-        <Quizzes manager={profile.can_view_team} assign={tab === 'assign-test'} />
-      )}
-      {tab === 'knowledge' && <Knowledge edit={profile.can_view_team} />}
-      {tab === 'reports' && <Reports profile={profile} />}
-      {tab === 'profile' && (
-        <ProfilePage
-          refresh={refresh}
-          preview={demo?.preview}
-          user={profile}
-          logout={demo?.preview ? () => switchProfile(0) : logout}
-          installation={installation}
-        />
-      )}
-      <nav aria-label="Основное меню">
-        {tabs.map(({ id, title, icon: Icon }) => (
-          <a key={id} href={'#' + id} aria-current={tab === id ? 'page' : undefined}>
-            <Icon />
-            {title}
-          </a>
-        ))}
-      </nav>
-    </main>
+    <DialogProvider>
+      <main className="cabinet">
+        <header>
+          <Link to="/home">
+            <Brand />
+          </Link>
+          <Link to="/profile" aria-label="Открыть профиль">
+            <Avatar photo={profile.avatar} name={profile.name || 'Я'} />
+          </Link>
+        </header>
+        <DemoPicker demo={demo} />
+        {notice}
+        <Routes>
+          <Route
+            path="/home"
+            element={
+              <>
+                {!demo?.preview && <Passkeys offer />}
+                <Home data={profile} />
+              </>
+            }
+          />
+          <Route path="/shifts" element={<ShiftsPage profile={profile} refresh={refresh} />} />
+          <Route path="/instruments/:itemId?" element={<Instruments />} />
+          <Route path="/feedback" element={<Feedback manager={profile.can_view_team} />} />
+          <Route
+            path="/tests/:testId?/:copyId?"
+            element={<Quizzes manager={profile.can_view_team} assign={false} />}
+          />
+          <Route path="/knowledge/:articleId?/:mode?" element={<Knowledge edit={profile.can_view_team} />} />
+          <Route path="/reports" element={<Reports profile={profile} />} />
+          <Route
+            path="/profile"
+            element={
+              <ProfilePage
+                refresh={refresh}
+                preview={demo?.preview}
+                user={profile}
+                logout={demo?.preview ? () => switchProfile(0) : logout}
+                installation={installation}
+              />
+            }
+          />
+          {profile.can_view_team && (
+            <>
+              <Route
+                path="/directory/:personId?/:mode?"
+                element={<Directory admin={profile.can_manage_roles} />}
+              />
+              <Route path="/assign-test/:testId?/:copyId?" element={<Quizzes manager assign />} />
+            </>
+          )}
+          {profile.can_manage_roles && <Route path="/admin" element={<Admin />} />}
+          <Route path="*" element={<Navigate to="/home" replace />} />
+        </Routes>
+        <Navigation manager={profile.can_view_team} />
+      </main>
+    </DialogProvider>
   )
 }

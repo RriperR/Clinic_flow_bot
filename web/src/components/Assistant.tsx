@@ -1,3 +1,4 @@
+import { useDialog } from '../components/Dialog'
 import { useEffect, useRef, useState } from 'react'
 import { ChevronDown, MessageCircleQuestion } from 'lucide-react'
 import { request } from '../api'
@@ -18,6 +19,7 @@ function fallback(turn: Turn) {
 }
 
 export function Assistant({ open }: { open: (id: number) => void }) {
+  const { confirm } = useDialog()
   const [turns, setTurns] = useState<Turn[]>([])
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
@@ -62,8 +64,8 @@ export function Assistant({ open }: { open: (id: number) => void }) {
         <button
           className="link"
           disabled={busy}
-          onClick={() => {
-            if (confirm('Удалить историю своего чата?'))
+          onClick={async () => {
+            if (await confirm('Удалить историю своего чата?'))
               void run(async () => {
                 await request('assistant/clear', {})
                 setTurns([])
@@ -140,6 +142,7 @@ export function Assistant({ open }: { open: (id: number) => void }) {
 type Gap = { id: number; question: string; count: number }
 
 export function KnowledgeGaps() {
+  const { confirm } = useDialog()
   const [rows, setRows] = useState<Gap[]>([])
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState(false)
@@ -181,8 +184,8 @@ export function KnowledgeGaps() {
             <button
               className="link"
               disabled={busy}
-              onClick={() => {
-                if (confirm('Убрать вопрос из списка?')) void load(row.id)
+              onClick={async () => {
+                if (await confirm('Убрать вопрос из списка?')) void load(row.id)
               }}
             >
               Вопрос решён

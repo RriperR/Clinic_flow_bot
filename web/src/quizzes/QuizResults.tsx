@@ -1,3 +1,4 @@
+import { useDialog } from '../components/Dialog'
 import { useState } from 'react'
 import { api, request, type Employee } from '../api'
 import { useQuery } from '../hooks/useQuery'
@@ -47,6 +48,7 @@ function Breakdown({ id }: { id: number }) {
 }
 
 export function QuizResults({ assignmentOnly, busy, run, setMessage, refreshAttempts, copy }: Props) {
+  const { confirm } = useDialog()
   const [staff, setStaff] = useState<Employee[]>([])
   const [archive, setArchive] = useState(false)
   const [selected, select] = useState<number>()
@@ -96,8 +98,11 @@ export function QuizResults({ assignmentOnly, busy, run, setMessage, refreshAtte
               <button
                 className="link"
                 disabled={busy}
-                onClick={() => {
-                  if (archive || confirm('Убрать тест в архив? Ранее назначенные тесты останутся доступны.'))
+                onClick={async () => {
+                  if (
+                    archive ||
+                    (await confirm('Убрать тест в архив? Ранее назначенные тесты останутся доступны.'))
+                  )
                     update(
                       id + '/archive?archived=' + !archive,
                       {},
@@ -142,8 +147,8 @@ export function QuizResults({ assignmentOnly, busy, run, setMessage, refreshAtte
                       <button
                         className="link"
                         disabled={busy}
-                        onClick={() => {
-                          if (confirm('Отменить назначение для сотрудника «' + r.name + '»?'))
+                        onClick={async () => {
+                          if (await confirm('Отменить назначение для сотрудника «' + r.name + '»?'))
                             update('attempts/' + r.id + '/cancel', {}, 'Назначение отменено')
                         }}
                       >

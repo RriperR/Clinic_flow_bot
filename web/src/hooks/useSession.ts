@@ -1,7 +1,9 @@
+import { useNavigate } from 'react-router-dom'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, type Profile } from '../api'
 
 export function useSession() {
+  const navigate = useNavigate()
   const [profile, setProfile] = useState<Profile | null>()
   const [failed, setFailed] = useState(false)
   const [online, setOnline] = useState(navigator.onLine)
@@ -53,7 +55,7 @@ export function useSession() {
       channel.postMessage('logout')
       channel.close()
     }
-    location.hash = ''
+    void navigate('/home', { replace: true })
   }
 
   return { profile, online, failed, refresh, logout }

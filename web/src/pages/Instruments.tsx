@@ -1,3 +1,6 @@
+import { useParams, useNavigate } from 'react-router-dom'
+import { useDraft } from '../components/Dialog'
+import { Back, State, useOpen } from '../components/Navigation'
 import { compress } from '../image'
 import { useQuery } from '../hooks/useQuery'
 import { useState } from 'react'
@@ -9,6 +12,7 @@ type Item = Route & { source: number; target: number | null; destinations: { id:
 type Inventory = { items: Item[]; history: (Route & { photos: boolean; date: string })[] }
 
 function Move({ item, done }: { item: Item; done: (sent: boolean) => void }) {
+  const draft = useDraft()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   async function submit(form: FormData) {
@@ -27,6 +31,7 @@ function Move({ item, done }: { item: Item; done: (sent: boolean) => void }) {
         },
         60000,
       )
+      draft.clear()
       done(true)
     } catch (e) {
       setError(
@@ -41,11 +46,13 @@ function Move({ item, done }: { item: Item; done: (sent: boolean) => void }) {
   return (
     <form
       className="summary editor"
+      onChange={draft.mark}
       onSubmit={e => {
         e.preventDefault()
         void submit(new FormData(e.currentTarget))
       }}
     >
+      {draft.guard}
       <h2>{item.name}</h2>
       <p>
         {item.room} → {item.destination ?? 'Стерилизационная'}
@@ -85,7 +92,10 @@ function Move({ item, done }: { item: Item; done: (sent: boolean) => void }) {
 
 export function Instruments() {
   const { data, failed, reload: load } = useQuery<Inventory>('instruments')
-  const [selected, setSelected] = useState<Item>()
+  const { itemId } = useParams()
+  const open = useOpen()
+  const navigate = useNavigate()
+  const selected = data?.items.find(i => String(i.id) === itemId)
   const [sent, setSent] = useState(false)
   const [query, setQuery] = useState('')
   const items = data?.items.filter(i =>
@@ -93,23 +103,23 @@ export function Instruments() {
   )
   return (
     <div className="workflow">
-      <a className="link" href="#home">
-        ← Главная
-      </a>
+      {itemId ? <Back to="/instruments">К инструментам</Back> : <Back to="/home">Главная</Back>}
       <h1>Инструменты</h1>
       {sent && <p role="status">Перемещение зарегистрировано.</p>}
       {failed ? (
-        <button onClick={load}>Ошибка загрузки · Повторить</button>
+        <State retry={load}>Не удалось загрузить инструменты</State>
       ) : !data ? (
-        <p>Загружаю список…</p>
+        <State>Загружаю список…</State>
+      ) : itemId && !selected ? (
+        <State empty>Инструмент не найден</State>
       ) : selected ? (
         <Move
           item={selected}
+          key={selected.id}
           done={ok => {
             setSent(ok)
-            setSelected(undefined)
-            setQuery('')
-            load()
+            void navigate('/instruments', { replace: true })
+            if (ok) load()
           }}
         />
       ) : (
@@ -130,7 +140,7 @@ export function Instruments() {
               disabled={!i.destinations.length}
               onClick={() => {
                 setSent(false)
-                setSelected(i)
+                void open('/instruments/' + i.id)
               }}
             >
               {i.name}

@@ -1182,3 +1182,96 @@ img.avatar:not(header img, .person img, li > img) {
   display: block;
   color: var(--muted);
 }
+.back.link {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+}
+.view-state {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 16px;
+  margin: 16px 0;
+  border-radius: 16px;
+  background: white;
+  border: 1px solid var(--line);
+  font-size: 14px;
+  color: var(--muted);
+}
+.view-state svg {
+  color: var(--teal);
+}
+.view-state button {
+  margin-left: auto;
+}
+.decision {
+  width: min(calc(100% - 32px), 390px);
+  border: 0;
+  border-radius: 22px;
+  padding: 22px;
+  color: var(--ink);
+  box-shadow: 0 12px 50px #082c2633;
+  overflow-wrap: anywhere;
+}
+.decision::backdrop {
+  background: #0b302d66;
+  backdrop-filter: blur(3px);
+}
+.decision h2 {
+  font-size: 18px;
+  line-height: 1.4;
+  letter-spacing: -0.02em;
+}
+.decision form > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr);
+  gap: 10px;
+  margin-top: 20px;
+}
+.decision button.choice,
+.decision button.primary {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  text-align: center;
+  padding: 10px 6px;
+  font-size: 15px;
+  min-height: 48px;
+  margin: 0;
+  border-radius: 14px;
+}
+.decision button.choice {
+  background: var(--bg);
+  color: var(--teal);
+  border: 0;
+}
+.decision .danger {
+  background: #a23232;
+}
+nav a {
+  min-width: max-content;
+  white-space: nowrap;
+}
+.shift-report thead th {
+  white-space: nowrap;
+}
+.decision form {
+  padding: 0;
+  border: 0;
+  box-shadow: none;
+}
+.decision input {
+  margin: 12px 0 0;
+  width: 100%;
+}
+
+@media (max-width: 380px) {
+  nav {
+    padding-inline: 4px;
+  }
+  nav a {
+    font-size: 11px;
+  }
+}

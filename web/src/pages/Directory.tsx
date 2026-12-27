@@ -1,3 +1,6 @@
+import { useParams, useNavigate, Navigate } from 'react-router-dom'
+import { Back, State, useOpen } from '../components/Navigation'
+import { useDialog, useDraft } from '../components/Dialog'
 import { ChevronRight } from 'lucide-react'
 import { EmployeeShifts } from '../reports/ShiftReport'
 import { ReviewSummary } from '../reports/ReviewSummary'
@@ -27,18 +30,23 @@ export function Directory({ admin }: { admin: boolean }) {
         .catch(() => setIssues(['Не удалось проверить импорт']))
   }, [admin])
   const [rows, setRows] = useState<StaffRecord[]>()
-  const [person, setPerson] = useState<StaffRecord>()
+  const { personId, mode } = useParams()
+  const navigate = useNavigate()
+  const open = useOpen()
+  const { confirm } = useDialog()
+  const draft = useDraft()
+  const [changes, setChanges] = useState<StaffRecord>()
+  function setPerson(value: StaffRecord) {
+    draft.mark()
+    setChanges(value)
+  }
+  useEffect(() => {
+    setChanges(undefined)
+  }, [personId, mode])
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState<'active' | 'missing' | 'head_nurse' | 'archive'>('active')
-  const [editing, setEditing] = useState(false)
-  const scroll = (top = 0) => window.scrollTo(0, top)
-  const [offset, setOffset] = useState(0)
-  function close() {
-    setPerson(undefined)
-    setEditing(false)
-    setMessage('')
-    requestAnimationFrame(() => scroll(offset))
-  }
+  const editing = personId === 'new' || mode === 'edit'
+  const scroll = () => window.scrollTo(0, 0)
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
 
@@ -48,8 +56,9 @@ export function Directory({ admin }: { admin: boolean }) {
     try {
       if (change) {
         await change()
-        setPerson(undefined)
-        setEditing(false)
+        draft.clear()
+        setChanges(undefined)
+        if (personId) void navigate('/directory', { replace: true })
         setRows(undefined)
       }
       setRows(await api.directory())
@@ -89,24 +98,40 @@ export function Directory({ admin }: { admin: boolean }) {
     .filter(row => matchesEmployee(row, query))
     .sort((a, b) => (a.name ?? '').localeCompare(b.name ?? '', 'ru'))
 
-  const original = rows?.find(row => row.id === person?.id)
+  const original = rows?.find(row => String(row.id) === personId)
+  const person = editing ? (changes ?? (personId === 'new' ? blank : original)) : original
 
   const senior = !!original?.roles.includes('head_nurse')
   const canEdit = original && !original.self && (admin || !senior)
-  function changeSeniority() {
+  async function changeSeniority() {
     if (!original?.id || !admin) return
     const action = senior
       ? 'Снять права старшей медсестры и оставить права ассистента'
       : 'Назначить старшей медсестрой и открыть доступ к данным сотрудников'
-    if (!confirm(action + ' — ' + original.name + '?')) return
+    if (!(await confirm(action + ' — ' + original.name + '?', senior ? 'Снять права' : 'Назначить'))) return
     const roles: Position[] = original.roles.filter(r => r === 'doctor')
     roles.push(senior ? 'assistant' : 'head_nurse')
     const id = original.id
     setFilter('active')
     void load(() => api.assign(id, roles, original.roles))
   }
+  if (personId && personId !== 'new' && !original)
+    return (
+      <>
+        <Back to="/directory">К списку сотрудников</Back>
+        {rows ? (
+          <State empty>Сотрудник не найден</State>
+        ) : message ? (
+          <State retry={() => void load()}>{message}</State>
+        ) : (
+          <State>Загружаю карточку…</State>
+        )}
+      </>
+    )
+  if (mode && (mode !== 'edit' || !canEdit || !original?.active)) return <Navigate to="/directory" replace />
   return (
     <div className="reports">
+      {draft.guard}
       <h1>Сотрудники</h1>
       {(busy || message) && <p role="status">{busy ? 'Загрузка…' : message}</p>}
       {!person && admin && issues.length > 0 && (
@@ -121,34 +146,27 @@ export function Directory({ admin }: { admin: boolean }) {
       )}
       {person ? (
         <>
-          <button
-            className="link"
-            disabled={busy}
-            onClick={() => {
-              if (editing && original) {
-                setEditing(false)
-                setPerson(original)
-                setMessage('')
-                scroll()
-              } else close()
-            }}
-          >
-            {editing && original ? '← К карточке' : '← К списку сотрудников'}
-          </button>
+          {editing && original ? (
+            <Back to={'/directory/' + original.id}>К карточке</Back>
+          ) : (
+            <Back to="/directory">К списку сотрудников</Back>
+          )}
           {message && original && (
             <button
               className="choice"
               disabled={busy}
-              onClick={() => {
-                if (editing && !confirm('Отменить несохранённые изменения и открыть актуальную карточку?'))
+              onClick={async () => {
+                if (
+                  editing &&
+                  !(await confirm('Сбросить изменения и загрузить актуальные данные?', 'Обновить'))
+                )
                   return
-                void load().then(() => {
-                  setPerson(undefined)
-                  setEditing(false)
-                })
+                draft.clear()
+                setChanges(undefined)
+                void load()
               }}
             >
-              Обновить список
+              Обновить карточку
             </button>
           )}
           {original && !editing && (
@@ -165,7 +183,11 @@ export function Directory({ admin }: { admin: boolean }) {
                   )}
                 </div>
                 {original.active && canEdit && (
-                  <button className="choice" disabled={busy} onClick={() => setEditing(true)}>
+                  <button
+                    className="choice"
+                    disabled={busy}
+                    onClick={() => open('/directory/' + original.id + '/edit')}
+                  >
                     Изменить данные и должности
                   </button>
                 )}
@@ -187,14 +209,14 @@ export function Directory({ admin }: { admin: boolean }) {
           {person.active && editing && (
             <form
               className="editor"
-              onSubmit={event => {
+              onSubmit={async event => {
                 event.preventDefault()
                 if (
                   original &&
                   phoneKey(original.phone) !== phoneKey(person.phone) &&
-                  !confirm(
+                  !(await confirm(
                     'При добавлении или смене номера завершатся все сеансы сотрудника, сбросятся ключи доступа и привязка Telegram. Продолжить?',
-                  )
+                  ))
                 )
                   return
                 const roles = person.roles.filter(
@@ -343,15 +365,23 @@ export function Directory({ admin }: { admin: boolean }) {
             </form>
           )}
           {editing && original?.active && (
+            <>
+              <h2>Управление доступом</h2>
+              {changes && <p>Сначала сохраните изменения или вернитесь к карточке.</p>}
+            </>
+          )}
+          {editing && original?.active && (
             <button
               className="logout"
-              disabled={busy}
-              onClick={() => {
+              disabled={busy || !!changes}
+              onClick={async () => {
                 if (
-                  confirm(
+                  await confirm(
                     'Сбросить доступ для «' +
                       original.name +
                       '»? Все сеансы приложения завершатся, ключи доступа и текущий код будут отозваны. Войти заново можно по номеру телефона. Сеансы самого Telegram сохранятся.',
+                    'Сбросить доступ',
+                    true,
                   )
                 )
                   void load(() => request('staff/directory/' + original.id + '/reset-access', {}))
@@ -363,14 +393,16 @@ export function Directory({ admin }: { admin: boolean }) {
           {canEdit && (editing || !original.active) && (
             <button
               className="logout"
-              disabled={busy}
-              onClick={() => {
+              disabled={busy || !!changes}
+              onClick={async () => {
                 if (
-                  confirm(
+                  await confirm(
                     (original.active ? 'Закрыть доступ' : 'Восстановить доступ') +
                       ' — ' +
                       original.name +
                       '?',
+                    original.active ? 'Закрыть доступ' : 'Восстановить',
+                    original.active,
                   )
                 )
                   void load(() => api.toggle(original))
@@ -387,8 +419,7 @@ export function Directory({ admin }: { admin: boolean }) {
             disabled={busy}
             onClick={() => {
               setFilter('active')
-              setEditing(true)
-              setPerson(blank)
+              void open('/directory/new')
               setMessage('')
             }}
           >
@@ -421,18 +452,15 @@ export function Directory({ admin }: { admin: boolean }) {
                   </button>
                 ))}
               </div>
-              {!visible.length && <p>Нет сотрудников по этим условиям</p>}
+              {!visible.length && <State empty>Нет сотрудников по этим условиям</State>}
               <ul className="list">
                 {visible.map(row => (
                   <li key={row.id}>
                     <button
                       className="staff-row"
                       onClick={() => {
-                        setOffset(window.scrollY)
-                        setPerson(row)
-                        setEditing(false)
+                        void open('/directory/' + row.id)
                         setMessage('')
-                        scroll()
                       }}
                     >
                       <Avatar photo={row.avatar} name={row.name || '?'} />

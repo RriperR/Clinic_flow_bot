@@ -1,3 +1,4 @@
+import { useDialog } from '../components/Dialog'
 import { useState } from 'react'
 import { ChevronDown, MonitorSmartphone } from 'lucide-react'
 import { request } from '../api'
@@ -11,6 +12,7 @@ const methods = {
 type Session = { id: string; device: string; current: boolean; method: keyof typeof methods; started: number }
 
 export function Sessions({ pending, logoutAll }: { pending: boolean; logoutAll: () => void }) {
+  const { confirm } = useDialog()
   const [rows, setRows] = useState<Session[]>([])
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState(false)
@@ -57,8 +59,8 @@ export function Sessions({ pending, logoutAll }: { pending: boolean; logoutAll: 
             <button
               className="link"
               disabled={busy || pending}
-              onClick={() => {
-                if (confirm('Завершить сеанс «' + row.device + '»?')) void load(row.id)
+              onClick={async () => {
+                if (await confirm('Завершить сеанс «' + row.device + '»?')) void load(row.id)
               }}
             >
               Завершить сеанс
@@ -69,8 +71,10 @@ export function Sessions({ pending, logoutAll }: { pending: boolean; logoutAll: 
       <button
         className="logout"
         disabled={busy || pending}
-        onClick={() => {
-          if (confirm('Выйти из приложения на всех устройствах, включая это? Ключи доступа сохранятся.'))
+        onClick={async () => {
+          if (
+            await confirm('Выйти из приложения на всех устройствах, включая это? Ключи доступа сохранятся.')
+          )
             logoutAll()
         }}
       >

@@ -1,3 +1,5 @@
+import { useDialog } from '../components/Dialog'
+import { Back } from '../components/Navigation'
 import { AuditLog } from '../components/AuditLog'
 import { useEffect, useState } from 'react'
 import { ChevronDown } from 'lucide-react'
@@ -20,6 +22,7 @@ type Overview = {
 }
 
 export function Admin() {
+  const { confirm, prompt } = useDialog()
   const [data, setData] = useState<Overview>()
   const [branch, setBranch] = useState(1)
   const [busy, setBusy] = useState(false)
@@ -44,21 +47,27 @@ export function Admin() {
   useEffect(() => {
     void load()
   }, [])
-  function edit(action: string, entry?: Entry, room?: number) {
+  async function edit(action: string, entry?: Entry, room?: number) {
     const kind = room === undefined ? 'room' : 'item'
     let name = ''
     if (action === 'create' || action === 'rename') {
-      name = prompt(kind === 'room' ? 'Название кабинета' : 'Название инструмента', entry?.name)?.trim() || ''
+      name =
+        (await prompt(kind === 'room' ? 'Название кабинета' : 'Название инструмента', entry?.name))?.trim() ||
+        ''
       if (!name) return
-    } else if (action === 'delete' && !confirm('Удалить «' + entry?.name + '» навсегда?')) return
+    } else if (
+      action === 'delete' &&
+      !(await confirm('Удалить «' + entry?.name + '» навсегда?', 'Удалить', true))
+    )
+      return
     void load('catalog', { branch_id: branch, kind, room, id: entry?.id, action, name })
   }
-  function configureRoom(entry?: Entry) {
+  async function configureRoom(entry?: Entry) {
     const name = entry?.protected
       ? entry.name
-      : prompt('Название стерилизационной', entry?.name ?? 'Стерилизационная №')?.trim()
+      : (await prompt('Название стерилизационной', entry?.name ?? 'Стерилизационная №'))?.trim()
     if (!name) return
-    const input = prompt(
+    const input = await prompt(
       'Обозначения кабинета в графике через запятую. Укажите только подтверждённые обозначения или оставьте поле пустым.',
       entry?.aliases?.join(', ') ?? '',
     )
@@ -104,9 +113,7 @@ export function Admin() {
   }
   return (
     <div className="workflow admin">
-      <a className="link" href="#profile">
-        ← Профиль
-      </a>
+      <Back to="/profile">Профиль</Back>
       <h1>Управление</h1>
       <button className="link" disabled={busy} onClick={() => void load()}>
         Обновить список
@@ -130,9 +137,9 @@ export function Admin() {
                   <button
                     className="link"
                     disabled={busy}
-                    onClick={() => {
+                    onClick={async () => {
                       if (
-                        confirm(
+                        await confirm(
                           (person.admin
                             ? 'Снять права администратора у сотрудника '
                             : 'Назначить администратором сотрудника ') +

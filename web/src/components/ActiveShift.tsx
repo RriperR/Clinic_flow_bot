@@ -1,9 +1,11 @@
+import { useDialog } from '../components/Dialog'
 import { Avatar } from './Avatar'
 import { activeShiftTitle } from '../shifts'
 import { useEffect, useState } from 'react'
 import { api, ApiError, type ActiveSlot } from '../api'
 
 export function ActiveShift({ refresh }: { refresh: () => Promise<unknown> }) {
+  const { confirm } = useDialog()
   const [data, setData] = useState<ActiveSlot>()
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
@@ -34,7 +36,14 @@ export function ActiveShift({ refresh }: { refresh: () => Promise<unknown> }) {
     target: number | 'sterilization',
     question: string,
   ) {
-    if (!data || busy || !confirm(question)) return
+    const label = {
+      manual: 'Записаться',
+      take: 'Записаться',
+      cancel: 'Отменить запись',
+      create: 'Создать',
+      delete: 'Удалить',
+    }[action]
+    if (!data || busy || !(await confirm(question, label, action === 'delete' || action === 'cancel'))) return
     setBusy(true)
     try {
       const selection = {
@@ -53,7 +62,7 @@ export function ActiveShift({ refresh }: { refresh: () => Promise<unknown> }) {
         if (!(e instanceof ApiError) || e.status !== 412 || (action !== 'manual' && action !== 'take'))
           throw e
         const warning = 'На эту смену уже записался другой ассистент. Записаться вместе?'
-        if (!confirm(warning)) return
+        if (!(await confirm(warning, 'Записаться вместе'))) return
         await api.changeSlot({ ...selection, extra_confirmed: true })
       }
       setMessage('Изменения сохранены')

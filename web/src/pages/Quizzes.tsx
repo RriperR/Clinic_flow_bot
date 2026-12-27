@@ -1,3 +1,6 @@
+import { Navigate, useNavigate, useParams } from 'react-router-dom'
+import { Back, State, useOpen } from '../components/Navigation'
+import { useDialog, useDraft } from '../components/Dialog'
 import { useEffect, useState } from 'react'
 import { ApiError, request } from '../api'
 
@@ -12,7 +15,14 @@ export function Quizzes({ manager, assign }: { manager: boolean; assign: boolean
   const [template, setTemplate] = useState<Template>()
   const [saving, setSaving] = useState<number>()
   const [unsaved, setUnsaved] = useState<number>()
-  const [creating, setCreating] = useState(false)
+  const { testId, copyId } = useParams()
+  const draft = useDraft()
+  const { confirm } = useDialog()
+  const open = useOpen()
+  const navigate = useNavigate()
+  const base = assign ? '/assign-test' : '/tests'
+  const creating = testId === 'new'
+  const selected = testId && !creating ? mine.find(a => String(a.id) === testId) : undefined
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
   async function run(action: () => Promise<void>, clearMessage = true) {
@@ -41,11 +51,28 @@ export function Quizzes({ manager, assign }: { manager: boolean; assign: boolean
     setMine(previous => mergeAttempts(previous, attempts))
   }
   useEffect(() => {
-    setCreating(false)
-    if (!assign) void run(load, false)
-  }, [manager, assign])
-  function save(a: Attempt, finish: boolean) {
-    if (finish && !window.confirm('Сдать тест? Изменить ответы после сдачи нельзя.')) return
+    let current = true
+    setTemplate(undefined)
+    if (creating && manager && copyId && /^\d+$/.test(copyId)) {
+      void run(async () => {
+        const data = await request<Template>('quizzes/' + copyId + '/template')
+        if (current) setTemplate(data)
+      })
+    } else if (!creating && !assign) void run(load, false)
+    return () => {
+      current = false
+    }
+  }, [manager, assign, creating, copyId])
+  useEffect(() => {
+    if (unsaved !== undefined && String(unsaved) !== testId) {
+      setUnsaved(undefined)
+      setMine([])
+      void run(load)
+    }
+  }, [testId, unsaved])
+  async function save(a: Attempt, finish: boolean) {
+    if (finish && !(await confirm('Сдать тест? Изменить ответы после сдачи нельзя.'))) return
+    draft.mark()
     setSaving(a.id)
     setMine(old => old.map(t => (t.id === a.id ? a : t)))
     void run(async () => {
@@ -60,67 +87,68 @@ export function Quizzes({ manager, assign }: { manager: boolean; assign: boolean
             t.id === a.id ? { ...a, done: finish, score: result.score, version: a.version + 1 } : t,
           ),
         )
+        draft.clear()
         setUnsaved(undefined)
         if (finish) setMessage('Тест сдан')
         if (finish || !a.version) refreshResults(n => n + 1)
       } catch (e) {
         if (e instanceof ApiError && [404, 409].includes(e.status)) {
+          draft.clear()
           setUnsaved(undefined)
           throw e
         }
+        draft.mark()
         setUnsaved(a.id)
       } finally {
         setSaving(undefined)
       }
     })
   }
-  function closeEditor() {
-    setCreating(false)
-  }
   function openEditor(id?: number) {
-    void run(async () => {
-      const source = id ? await request<Template>('quizzes/' + id + '/template') : undefined
-      setTemplate(source)
-      setCreating(true)
-      window.scrollTo(0, 0)
-    })
+    setMessage('')
+    void open(base + '/new' + (id ? '/' + id : ''))
   }
+  if (
+    (creating && !manager) ||
+    (copyId && (!creating || !/^\d+$/.test(copyId))) ||
+    (testId && !creating && (assign || !/^\d+$/.test(testId)))
+  )
+    return <Navigate to={base} replace />
   return (
     <div className="reports quizzes">
-      {assign ? (
-        <a className="link" href="#tests">
-          ← Все тесты
-        </a>
+      {draft.guard}
+      {testId ? (
+        <Back to={base}>{creating ? 'Отменить создание' : 'Мои тесты'}</Back>
+      ) : assign ? (
+        <Back to="/tests">Все тесты</Back>
       ) : (
-        <a className="link" href="#knowledge">
-          ← База знаний
-        </a>
+        <Back to="/knowledge">База знаний</Back>
       )}
       <h1>{creating ? 'Создание теста' : assign ? 'Назначить тест' : 'Тестирование'}</h1>
-      {manager && (
-        <button
-          className="choice"
-          disabled={busy || unsaved !== undefined}
-          onClick={() => (creating ? closeEditor() : openEditor())}
-        >
-          {creating ? 'Отменить создание' : '+ Создать тест'}
+      {manager && !testId && (
+        <button className="choice" disabled={busy || unsaved !== undefined} onClick={() => openEditor()}>
+          + Создать тест
         </button>
       )}
-      {manager && creating && (
+      {creating && copyId && !template && !message && <State>Загружаю вопросы…</State>}
+      {manager && creating && (!copyId || template) && (
         <QuizEditor
-          template={template}
+          key={copyId ?? 'new'}
+          dirty={draft.mark}
+          template={copyId ? template : undefined}
           busy={busy}
           submit={data =>
             void run(async () => {
               await request('quizzes', data)
-              closeEditor()
+              draft.clear()
+              void navigate(base, { replace: true })
               setMessage('Тест сохранён. Его можно назначить позже.')
             })
           }
         />
       )}
       {message && <p role="status">{message}</p>}
-      {manager && !creating && (
+      {manager && !testId && (
         <QuizResults
           assignmentOnly={assign}
           copy={openEditor}
@@ -133,18 +161,32 @@ export function Quizzes({ manager, assign }: { manager: boolean; assign: boolean
       )}
       {!creating && !assign && (
         <>
-          <h2>Мои тесты</h2>
-          {!busy && !mine.length && <p>Вам пока не назначили тесты</p>}
-          {mine.map(a => (
+          {!testId && <h2>Мои тесты</h2>}
+          {!busy && !message && testId && !selected && <State empty>Тест не найден</State>}
+          {!busy && !testId && !mine.length && <State empty>Вам пока не назначили тесты</State>}
+          {!testId &&
+            mine.map(a => (
+              <button key={a.id} className="choice" onClick={() => open('/tests/' + a.id)}>
+                {a.title}
+                <small>
+                  {a.done
+                    ? 'Сдан · ' + a.score + ' из ' + a.questions.length
+                    : a.version
+                      ? 'Продолжить'
+                      : 'Пройти тест'}
+                </small>
+              </button>
+            ))}
+          {selected && (
             <QuizAttempt
-              key={a.id}
-              attempt={a}
-              busy={busy || (unsaved !== undefined && unsaved !== a.id)}
-              saving={saving === a.id}
-              failed={unsaved === a.id}
+              key={selected.id}
+              attempt={selected}
+              busy={busy || (unsaved !== undefined && unsaved !== selected.id)}
+              saving={saving === selected.id}
+              failed={unsaved === selected.id}
               save={save}
             />
-          ))}
+          )}
         </>
       )}
     </div>

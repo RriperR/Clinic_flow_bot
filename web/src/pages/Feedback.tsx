@@ -1,6 +1,8 @@
+import { useDraft } from '../components/Dialog'
+import { Back, State } from '../components/Navigation'
 import { displayDate } from '../dates'
 import { ReviewLaunch } from '../components/ReviewLaunch'
-import { useEffect, useState } from 'react'
+import { useEffect, useState, useRef } from 'react'
 import { ApiError, request } from '../api'
 
 type Survey = {
@@ -12,7 +14,7 @@ type Survey = {
   questions: { text: string; rating: boolean }[]
 }
 
-function Review({ survey, done }: { survey: Survey; done: () => void }) {
+function Review({ survey, done, changed }: { survey: Survey; done: () => void; changed: () => void }) {
   const [answers, setAnswers] = useState(survey.questions.map(() => ''))
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -51,7 +53,10 @@ function Review({ survey, done }: { survey: Survey; done: () => void }) {
       </small>
       {survey.questions.every(q => !q.rating) && <p>Дайте хотя бы один ответ.</p>}
       {survey.questions.map((q, i) => {
-        const update = (v: string) => setAnswers(old => old.map((a, j) => (i === j ? v : a)))
+        const update = (v: string) => {
+          changed()
+          setAnswers(old => old.map((a, j) => (i === j ? v : a)))
+        }
         return (
           <fieldset key={i} disabled={busy}>
             <legend>
@@ -86,6 +91,8 @@ function Review({ survey, done }: { survey: Survey; done: () => void }) {
 }
 
 export function Feedback({ manager }: { manager: boolean }) {
+  const dirty = useRef(new Set<number>())
+  const draft = useDraft()
   const [rows, setRows] = useState<Survey[]>()
   const [sent, setSent] = useState(false)
   const [failed, setFailed] = useState(false)
@@ -98,26 +105,29 @@ export function Feedback({ manager }: { manager: boolean }) {
   useEffect(load, [])
   return (
     <div className="workflow">
-      <a className="link" href="#home">
-        ← Главная
-      </a>
+      {draft.guard}
+      <Back to="/home">Главная</Back>
       <h1>Оценить коллегу</h1>
       {manager && <ReviewLaunch refresh={load} />}
       {sent && <p role="status">Спасибо! Оценка сохранена.</p>}
       {failed ? (
-        <button className="link" onClick={load}>
-          Ошибка загрузки · Повторить
-        </button>
+        <State retry={load}>Не удалось загрузить анкеты</State>
       ) : !rows ? (
-        <p>Загружаю анкеты…</p>
+        <State>Загружаю анкеты…</State>
       ) : !rows.length ? (
-        <p>Нет открытых анкет за сегодня и вчера.</p>
+        <State empty>Нет открытых анкет за сегодня и вчера.</State>
       ) : (
         rows.map(s => (
           <Review
             key={s.id}
             survey={s}
+            changed={() => {
+              dirty.current.add(s.id)
+              draft.mark()
+            }}
             done={() => {
+              dirty.current.delete(s.id)
+              if (!dirty.current.size) draft.clear()
               setRows(old => old?.filter(a => a.id !== s.id))
               setSent(true)
             }}

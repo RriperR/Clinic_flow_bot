@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom'
 import { UsersRound, ChevronRight } from 'lucide-react'
 import type { Profile } from '../api'
 import { ReviewSummary } from '../reports/ReviewSummary'
@@ -11,11 +12,11 @@ export function Reports({ profile }: { profile: Profile }) {
       {profile.can_view_team && (
         <>
           <div className="work-links">
-            <a href="#directory">
+            <Link to="/directory">
               <UsersRound />
               Смены и оценки сотрудников
               <ChevronRight />
-            </a>
+            </Link>
           </div>
           {profile.can_manage_roles && <ReviewJournal />}
         </>

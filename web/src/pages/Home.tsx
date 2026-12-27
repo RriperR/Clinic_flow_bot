@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom'
 import {
   UsersRound,
   ArrowUpRight,
@@ -34,38 +35,38 @@ export function Home({ data }: { data: Profile }) {
       </div>
       <div className="work-links">
         {data.can_view_team && (
-          <a href="#directory">
+          <Link to="/directory">
             <UsersRound />
             Сотрудники
             <ArrowUpRight />
-          </a>
+          </Link>
         )}
-        <a href="#feedback">
+        <Link to="/feedback">
           <MessageSquareText />
           Оценить коллегу{pending > 0 && <b>{pending}</b>}
           <ArrowUpRight />
-        </a>
+        </Link>
         {data.can_view_team && (
-          <a href="#assign-test">
+          <Link to="/assign-test">
             <ClipboardList />
             Назначить тест
             <ArrowUpRight />
-          </a>
+          </Link>
         )}
-        <a href="#instruments">
+        <Link to="/instruments">
           <PackageOpen />
           Инструменты
           <ArrowUpRight />
-        </a>
+        </Link>
       </div>
       {data.shifts.length > 1 && (
         <>
           <div className="heading">
             <h2>Дальше по графику</h2>
-            <a href="#shifts">
+            <Link to="/shifts">
               Все
               <ArrowUpRight size={17} />
-            </a>
+            </Link>
           </div>
           <ShiftList shifts={data.shifts.slice(1, 3)} />
         </>
