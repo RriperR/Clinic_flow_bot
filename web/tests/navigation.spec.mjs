@@ -104,7 +104,9 @@ for (const admin of [false, true]) {
       active: true,
       self: false,
     }
-    await page.route('**/api/staff/directory', route => route.fulfill({ json: [employee] }))
+    await page.route('**/api/staff/directory?include_archived=true', route =>
+      route.fulfill({ json: [employee] }),
+    )
     await page.route('**/api/staff/schedule-issues', route => route.fulfill({ json: [] }))
     await page.route('**/api/feedback/summary?worker_id=7', route =>
       route.fulfill({ json: { ratings: [], comments: [], history: [] } }),
@@ -134,3 +136,22 @@ for (const admin of [false, true]) {
     }
   })
 }
+
+test('archive restores the original employee with version check', async ({ page }) => {
+  await session(page, true, true)
+  const person = { id: 9, version: 3, active: false, roles: ['assistant'], name: 'Тестовая запись', jobs: [] }
+  await page.route('**/api/staff/schedule-issues', r => r.fulfill({ json: [] }))
+  await page.route('**/api/staff/directory?include_archived=true', r => r.fulfill({ json: [person] }))
+  await page.route('**/api/staff/directory/9/toggle?active=true&version=3', r => {
+    person.active = true
+    person.version++
+    return r.fulfill({ json: { ok: true } })
+  })
+  await page.getByRole('link', { name: 'Сотрудники' }).click()
+  await page.getByRole('button', { name: 'Архив · 1' }).click()
+  await page.getByText(person.name).click()
+  page.once('dialog', d => d.accept())
+  await page.getByText('Восстановить', { exact: true }).click()
+  await page.getByRole('button', { name: 'Работают · 1' }).click()
+  await expect(page.getByText(person.name)).toBeVisible()
+})

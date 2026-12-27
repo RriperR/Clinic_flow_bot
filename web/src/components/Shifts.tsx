@@ -32,11 +32,19 @@ function Team({ team }: { team: NonNullable<Shift['team']> }) {
     <>
       <strong>
         <Avatar photo={team.actual_avatar} />
-        {team.actual ? 'Записан ассистент · ' + team.actual : 'Пока никто не записался'}
+        {team.actual
+          ? 'Записан ассистент · ' + team.actual
+          : team.assistant_required === false
+            ? 'Ассистент не требуется'
+            : 'Пока никто не записался'}
       </strong>
       <span className="planned">
         <Avatar photo={team.planned_avatar !== team.actual_avatar ? team.planned_avatar : undefined} />
-        По графику · {team.planned || 'Ассистент не назначен'}
+        {team.assistant_required === false
+          ? team.actual
+            ? 'По графику ассистент не требуется'
+            : ''
+          : 'По графику · ' + (team.planned || 'Ассистент не назначен')}
       </span>
     </>
   )

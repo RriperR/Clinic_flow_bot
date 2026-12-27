@@ -157,7 +157,8 @@ function ShiftReport({ worker, doctor }: { worker?: number; doctor: boolean }) {
           {row.team ? (
             row.team.map((member, i) => (
               <p key={i}>
-                {member.name || 'Нет записи ассистента'}
+                {member.name ||
+                  (member.assistant_required === false ? 'Ассистент не требуется' : 'Нет записи ассистента')}
                 {member.room && ' · каб. ' + member.room}
               </p>
             ))
@@ -168,7 +169,10 @@ function ShiftReport({ worker, doctor }: { worker?: number; doctor: boolean }) {
                 {row.speciality && ' · ' + row.speciality}
                 {row.room && ' · каб. ' + row.room}
               </p>
-              <small>По графику · {row.planned || 'Не назначен'}</small>
+              <small>
+                По графику ·{' '}
+                {row.assistant_required === false ? 'Ассистент не требуется' : row.planned || 'Не назначен'}
+              </small>
               <small>По записи · {row.actual || 'Имя не указано'}</small>
               {row.manual && <small>Ручной выбор</small>}
             </>

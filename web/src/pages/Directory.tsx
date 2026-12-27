@@ -29,7 +29,7 @@ export function Directory({ admin }: { admin: boolean }) {
   const [rows, setRows] = useState<StaffRecord[]>()
   const [person, setPerson] = useState<StaffRecord>()
   const [query, setQuery] = useState('')
-  const [filter, setFilter] = useState<'active' | 'missing' | 'head_nurse'>('active')
+  const [filter, setFilter] = useState<'active' | 'missing' | 'head_nurse' | 'archive'>('active')
   const [editing, setEditing] = useState(false)
   const scroll = (top = 0) => window.scrollTo(0, top)
   const [offset, setOffset] = useState(0)
@@ -58,11 +58,12 @@ export function Directory({ admin }: { admin: boolean }) {
         scroll()
       }
     } catch (e) {
+      scroll()
       setMessage(
         e instanceof ApiError && e.status === 403
           ? 'Изменение этой записи запрещено'
           : e instanceof ApiError && e.status === 409
-            ? 'Данные изменились или номер либо имя в графике заняты. Обновите список.'
+            ? 'Изменения не сохранены. Обновите карточку и проверьте номер и имя в графике.'
             : e instanceof ApiError && e.status === 422
               ? 'Проверьте имя, телефон и повторы специализаций'
               : 'Не удалось выполнить запрос. Обновите список.',
@@ -80,6 +81,7 @@ export function Directory({ admin }: { admin: boolean }) {
   const active = rows?.filter(row => row.active) ?? []
   const groups = {
     active,
+    archive: rows?.filter(row => !row.active) ?? [],
     missing,
     head_nurse: active.filter(row => row.roles.includes('head_nurse')),
   }
@@ -109,9 +111,9 @@ export function Directory({ admin }: { admin: boolean }) {
       {(busy || message) && <p role="status">{busy ? 'Загрузка…' : message}</p>}
       {!person && admin && issues.length > 0 && (
         <details className="summary">
-          <summary>Пропущенные смены · {issues.length} ▾</summary>
+          <summary>Замечания к графику · {issues.length} ▾</summary>
           <strong>Проверьте импорт расписания</strong>
-          <p>Некоторые смены пропущены. Проверьте имена и дождитесь повторного импорта.</p>
+          <p>Проверьте исходную таблицу перед следующим импортом.</p>
           {issues.map((s, i) => (
             <p key={i}>{s}</p>
           ))}
@@ -133,6 +135,22 @@ export function Directory({ admin }: { admin: boolean }) {
           >
             {editing && original ? '← К карточке' : '← К списку сотрудников'}
           </button>
+          {message && original && (
+            <button
+              className="choice"
+              disabled={busy}
+              onClick={() => {
+                if (editing && !confirm('Отменить несохранённые изменения и открыть актуальную карточку?'))
+                  return
+                void load().then(() => {
+                  setPerson(undefined)
+                  setEditing(false)
+                })
+              }}
+            >
+              Обновить список
+            </button>
+          )}
           {original && !editing && (
             <>
               <section className="summary staff-card">
@@ -368,6 +386,7 @@ export function Directory({ admin }: { admin: boolean }) {
             className="primary"
             disabled={busy}
             onClick={() => {
+              setFilter('active')
               setEditing(true)
               setPerson(blank)
               setMessage('')
@@ -394,6 +413,7 @@ export function Directory({ admin }: { admin: boolean }) {
                     ['active', 'Работают'],
                     ['head_nurse', 'Старшие медсёстры'],
                     ['missing', 'Без телефона'],
+                    ['archive', 'Архив'],
                   ] as const
                 ).map(([key, title]) => (
                   <button key={key} aria-pressed={filter === key} onClick={() => setFilter(key)}>

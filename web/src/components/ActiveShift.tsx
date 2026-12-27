@@ -99,6 +99,7 @@ export function ActiveShift({ refresh }: { refresh: () => Promise<unknown> }) {
                   >
                     <Avatar photo={item.avatar} />
                     {item.label}
+                    {item.assistant_required === false && <small>Ассистент не требуется</small>}
                   </button>
                 ))}
                 {!data.free.length && <p>Свободных мест нет.</p>}

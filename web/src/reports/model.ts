@@ -21,9 +21,10 @@ export type Details = {
     speciality: string | null
     room: string | null
     actual: string | null
+    assistant_required?: boolean | null
     planned: string | null
     metrics: Metric[]
-    team?: { name: string | null; room: string | null }[]
+    team?: { assistant_required?: boolean | null; name: string | null; room: string | null }[]
     manual: boolean
   }[]
 }

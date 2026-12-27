@@ -3,7 +3,13 @@ export interface Shift {
   speciality?: string | null
   id: number
   status?: 'planned' | 'signed' | 'covered'
-  team?: { planned_avatar?: string; actual_avatar?: string; planned: string | null; actual: string | null }
+  team?: {
+    assistant_required?: boolean | null
+    planned_avatar?: string
+    actual_avatar?: string
+    planned: string | null
+    actual: string | null
+  }
   doctor: string | null
   room: string | null
   day: string
@@ -16,17 +22,16 @@ export const positions = {
   head_nurse: 'Старшая медсестра',
 }
 export type Position = keyof typeof positions
-export type Report = Record<`${'shifts' | 'given' | 'replacement' | 'manual'}_${'week' | 'month'}`, number>
 export interface Employee {
   avatar?: string | null
   id: number
   name: string | null
   roles: Position[]
-  report: Report
 }
 
 export type Job = { id?: number; role: Position; speciality: string; alias: string }
 export interface StaffRecord {
+  version?: number
   avatar?: string | null
   jobs: Job[]
   id: number | null
@@ -43,7 +48,6 @@ export interface Profile {
   can_take_shifts: boolean
   can_manage_roles: boolean
   can_view_team: boolean
-  report: Report
   roles: Position[]
   name: string | null
   role: string | null
@@ -76,7 +80,7 @@ export interface ActiveSlot {
   assistant: boolean
   manager: boolean
   current: { avatar?: string; id: number; name: string } | null
-  free: { avatar?: string; shift_id: number; label: string }[]
+  free: { assistant_required?: boolean; avatar?: string; shift_id: number; label: string }[]
   branches: { id: number; name: string }[]
   rooms: { id: number; name: string }[]
   doctors: { avatar?: string; id: number; name: string }[]
@@ -86,16 +90,18 @@ export interface ActiveSlot {
 export const api = {
   slot: () => request<ActiveSlot>('shifts'),
   changeSlot: (data: object) => request('shifts', data),
-  directory: () => request<StaffRecord[]>('staff/directory'),
+  directory: () => request<StaffRecord[]>('staff/directory?include_archived=true'),
   save: (row: StaffRecord) =>
     request('staff/directory' + (row.id === null ? '' : '/' + row.id), {
+      version: row.version,
       jobs: row.jobs,
       name: row.name,
       phone: row.phone,
       speciality: row.speciality ?? '',
       roles: row.roles,
     }),
-  toggle: (row: StaffRecord) => request(`staff/directory/${row.id}/toggle?active=${!row.active}`, {}),
+  toggle: (row: StaffRecord) =>
+    request(`staff/directory/${row.id}/toggle?active=${!row.active}&version=${row.version}`, {}),
   staff: () => request<Employee[]>('staff'),
   assign: (id: number, roles: Position[], expected: Position[]) =>
     request<Position[]>(`staff/${id}/roles`, { roles, expected }),
